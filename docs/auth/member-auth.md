@@ -298,6 +298,7 @@ names the case; `CmssyGraphqlError.reason` carries the raw value.
 | `BUYER_CHANGED`         | The cart was restamped for another buyer (company switch, guest cart bound at sign-in) | Read the cart again, show the new total, let the buyer check out |
 | `PRODUCT_NOT_SOLD`      | A line's product is no longer sold or was unpublished; `updateItem` with a quantity above 0 raises it too, and that line's `currentPrice` is `null` | Remove that line (`checkoutErrorItemId(error)`)                  |
 | `TAX_TREATMENT_CHANGED` | The checkout address taxes the order unlike the cart (reverse charge, see below) | Set the address on the cart (`cart.setShippingAddress`), read the cart again, then check out |
+| `DISCOUNT_UNAVAILABLE`  | The applied discount code was used up, switched off, expired, deleted or changed since it was applied; checkout wrote no order and the cart is still active with the code on it | `cart.removeDiscount`, read the cart again, let the buyer check out |
 | `NO_PRICE_IN_CURRENCY`  | The product has no price in the channel's currency (see [Currency comes from the channel](#currency-comes-from-the-channel)); also raised by `addItem` | Do not offer the product on this channel                         |
 | `QUANTITY_BELOW_MIN`    | A line is below the buyer's minimum                                   | Set the line to an allowed quantity                              |
 | `QUANTITY_ABOVE_MAX`    | A line is above the buyer's maximum                                   | Set the line to an allowed quantity                              |

@@ -414,7 +414,8 @@ preview. See
 `checkoutErrorReason(error)` returns `CmssyCheckoutErrorReason` - one of
 `checkoutErrorReasonValues`: `CART_REPRICED`, `CART_CURRENCY_CHANGED`,
 `NO_PRICE_IN_CURRENCY` (the product has no price in the channel's currency -
-`addItem` raises it too), `BUYER_CHANGED`, `PRODUCT_NOT_SOLD`, `TAX_TREATMENT_CHANGED` or a
+`addItem` raises it too), `BUYER_CHANGED`, `PRODUCT_NOT_SOLD`, `TAX_TREATMENT_CHANGED`,
+`DISCOUNT_UNAVAILABLE` (the applied discount code can no longer be redeemed) or a
 `quantityRuleReasonValues` reason
 (`QUANTITY_BELOW_MIN`, `QUANTITY_ABOVE_MAX`, `QUANTITY_NOT_ON_STEP`) - when
 the API refused the cart for that reason, `undefined` otherwise.
