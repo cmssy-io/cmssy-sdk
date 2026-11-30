@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { checkPublicDocsLine } from "./check-public-docs-line.mjs";
 
@@ -85,4 +90,44 @@ test("a title or a full URL instead of a path fails", () => {
 
 test("a trailing separator fails", () => {
   assert.match(fail("Public docs: /docs/api/cli;"), /\[\]/);
+});
+
+const script = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "check-public-docs-line.mjs",
+);
+const run = (entry, args, body) =>
+  spawnSync(process.execPath, [entry, ...args], {
+    env: { ...process.env, PR_BODY: body },
+    encoding: "utf8",
+  });
+
+test("the CLI reads PR_BODY and exits 1 on a failure", () => {
+  const result = run(script, [], "no line here");
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /FAIL: no 'Public docs:' line/);
+});
+
+test("the CLI reads PR_BODY and exits 0 on a pass", () => {
+  const result = run(script, [], "Public docs: none - tooling");
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /PASS: Public docs: none - tooling/);
+});
+
+test("the CLI reads a body file given as an argument", () => {
+  const dir = mkdtempSync(join(tmpdir(), "public-docs-line-"));
+  const file = join(dir, "body.md");
+  writeFileSync(file, "Public docs: /docs/api/cli");
+  const result = run(script, [file], "no line here");
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /PASS: Public docs: \/docs\/api\/cli/);
+});
+
+test("the CLI still checks when started through a symlink", () => {
+  const dir = mkdtempSync(join(tmpdir(), "public-docs-line-"));
+  const link = join(dir, "check.mjs");
+  symlinkSync(script, link);
+  const result = run(link, [], "no line here");
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /FAIL/);
 });

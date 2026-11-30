@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const PREFIX = "Public docs:";
@@ -21,7 +21,7 @@ export function checkPublicDocsLine(body) {
     return {
       ok: false,
       message:
-        "FAIL: no 'Public docs:' line in the PR description (cmssy-docs skill in cmssy-web)",
+        "FAIL: no 'Public docs:' line in the PR description (CLAUDE.md, Public docs)",
     };
   }
   if (lines.length > 1) {
@@ -49,7 +49,8 @@ export function checkPublicDocsLine(body) {
   return { ok: true, message: `PASS: ${line}` };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+const entry = process.argv[1];
+if (entry && import.meta.url === pathToFileURL(realpathSync(entry)).href) {
   const file = process.argv[2];
   const body = file ? readFileSync(file, "utf8") : process.env.PR_BODY;
   const result = checkPublicDocsLine(body);
