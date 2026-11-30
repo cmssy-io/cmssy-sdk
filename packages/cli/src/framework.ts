@@ -284,14 +284,31 @@ const NEXT_CONFIG_FILES = [
   "next.config.cjs",
 ];
 
-export function nextUsesCacheComponents(root: string): boolean {
-  return NEXT_CONFIG_FILES.some((name) => {
+export type CacheComponentsSetting = "on" | "off" | "unknown";
+
+function withoutComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+}
+
+export function nextCacheComponents(root: string): CacheComponentsSetting {
+  let setting: CacheComponentsSetting = "off";
+  for (const name of NEXT_CONFIG_FILES) {
     const path = join(root, name);
-    return (
-      existsSync(path) &&
-      /\bcacheComponents\s*:\s*true\b/.test(readFileSync(path, "utf8"))
-    );
-  });
+    if (!existsSync(path)) continue;
+    const source = withoutComments(readFileSync(path, "utf8"));
+    if (/["']?\bcacheComponents["']?\s*:\s*true\b/.test(source)) return "on";
+    if (
+      /\bcacheComponents\b/.test(source) &&
+      !/["']?\bcacheComponents["']?\s*:\s*false\b/.test(source)
+    ) {
+      setting = "unknown";
+    }
+  }
+  return setting;
+}
+
+export function nextUsesCacheComponents(root: string): boolean {
+  return nextCacheComponents(root) === "on";
 }
 
 export function nextSrcPrefix(root: string): string {

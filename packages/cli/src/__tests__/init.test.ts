@@ -537,6 +537,42 @@ describe("runInit", () => {
     expect(lines.join("\n")).not.toContain("cacheComponents");
   });
 
+  it("warns instead of claiming the request-time catch-all when it skipped an existing one", () => {
+    const { deps, cwd, lines } = makeApp({
+      dependencies: { next: "^16.4.0", react: "^19.0.0" },
+    });
+    expect(runInit({}, deps)).toBe(0);
+    writeFileSync(
+      join(cwd, "next.config.ts"),
+      "export default { cacheComponents: true };\n",
+    );
+    lines.length = 0;
+    expect(runInit({}, deps)).toBe(0);
+    const output = lines.join("\n");
+    expect(output).not.toContain("wrote the request-time catch-all");
+    expect(output).toContain("app/[[...path]]/page.tsx already existed");
+    expect(
+      readFileSync(join(cwd, "app/[[...path]]/page.tsx"), "utf8"),
+    ).toContain("export const revalidate = 3600;");
+  });
+
+  it.each([
+    ["a commented-out flag", "export default {\n  // cacheComponents: true,\n};\n", false, false],
+    ["a quoted key", 'export default { "cacheComponents": true };\n', true, false],
+    ["a computed value", "export default { cacheComponents: process.env.CC === '1' };\n", false, true],
+  ])("reads cacheComponents from %s", (_, config, variant, unsure) => {
+    const { deps, cwd, lines } = makeApp({
+      dependencies: { next: "^16.4.0", react: "^19.0.0" },
+    });
+    writeFileSync(join(cwd, "next.config.mjs"), config);
+    expect(runInit({}, deps)).toBe(0);
+    const page = readFileSync(join(cwd, "app/[[...path]]/page.tsx"), "utf8");
+    expect(page.includes("await connection();")).toBe(variant);
+    expect(lines.join("\n").includes("not as a literal true or false")).toBe(
+      unsure,
+    );
+  });
+
   it("adds @types/node to an astro app, whose config reads process.env", () => {
     const { deps, cwd } = makeApp({ dependencies: { astro: "^7.0.0" } });
     expect(runInit({}, deps)).toBe(0);

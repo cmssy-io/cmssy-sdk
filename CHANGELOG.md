@@ -15,10 +15,11 @@ fixes, found by scaffolding fresh apps end to end:
   rejects the catch-all's `revalidate` and `dynamicParams` - every route
   answered 500. `cmssy init` now reads `next.config` and, when the flag is on,
   writes a request-time catch-all (no segment config, `await connection()`,
-  `instant = false`). Pages render per request with the delivery reads cached
+  `instant = false`, plus `unstable_instant`, its name before Next 16.3). Pages render per request with the delivery reads cached
   for an hour; an unknown path answers 200 with `noindex`, because Next sends the
   shell before the page decides. For ISR and a real 404, set
-  `cacheComponents: false` and rerun `cmssy init --force`. See
+  `cacheComponents: false`, delete the four catch-all files and rerun
+  `cmssy init` (not `--force`, which also overwrites your registry). See
   [wiring](docs/wiring.md#with-cachecomponents).
 - **React Router: a missing page answered 200 with "Not found".** The scaffolded
   loader now returns it with `data(payload, { status: 404 })`. To fix an existing

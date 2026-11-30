@@ -6,9 +6,9 @@ import { cmssy, type layout } from "@/cmssy.config";
 import { blocks } from "@/cmssy/blocks";
 import { CmssyEditor } from "@/cmssy/editor";
 import { EditableLayout } from "@/cmssy/editable-layout";
-import { publishedPaths } from "@/services/pages";
 
 export const instant = false;
+export const unstable_instant = false;
 
 type PageProps = {
   params: Promise<{ path?: string[] }>;
@@ -17,9 +17,8 @@ type PageProps = {
 
 const cache = { revalidate: 3600 };
 
-export async function generateStaticParams() {
-  const paths = await publishedPaths();
-  return paths.length > 0 ? paths : [{ path: [] }];
+export function generateStaticParams() {
+  return [{ path: [] }];
 }
 
 const CmssyPage = createCmssyPage(cmssy, blocks, {

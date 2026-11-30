@@ -318,15 +318,20 @@ request renders them and they are cached from then on.
 `revalidate` and `dynamicParams` - every route answers 500. `cmssy init` reads
 `next.config` and, when the flag is on, writes a request-time variant of the two
 catch-alls and their layouts: no segment config, `await connection()` before the
-delivery reads, `instant = false`, and `generateStaticParams` returning at least
-one param (Next requires one for a root param). Pages render per request; the
+delivery reads, `instant = false` (and `unstable_instant = false`, its name
+before Next 16.3), and `generateStaticParams` returning `[{ path: [] }]` - Next
+requires one param for a root param, and with every render at request time more
+would only be empty shells. Pages render per request; the
 delivery reads stay in the data cache for an hour and the revalidate webhook
 still expires them.
 
 One cost: Next sends the shell before the page decides, so an unknown path
 answers `200` with `<meta name="robots" content="noindex">` instead of `404`.
-For ISR and a real `404`, set `cacheComponents: false` and rerun
-`cmssy init --force`.
+For ISR and a real `404`, set `cacheComponents: false`, delete the four
+catch-all files (`page.tsx` and `layout.tsx` under `app/[[...path]]` and
+`app/cmssy-edit/[[...path]]`) and rerun `cmssy init` - it rewrites only the
+files that are missing, so your registry and blocks stay. `--force` would
+overwrite those too.
 
 **What caching costs you, stated plainly.** With `revalidate = 3600`, an edit
 published in the CMS takes up to an hour to appear. And because an unknown path

@@ -5,6 +5,7 @@ import { cmssy } from "@/cmssy.config";
 import { SiteProviders } from "@/cmssy/site-providers";
 
 export const instant = false;
+export const unstable_instant = false;
 
 type LayoutProps = {
   children: ReactNode;

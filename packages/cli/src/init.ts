@@ -21,6 +21,7 @@ import { formatResult } from "./format";
 import {
   detectFramework,
   nextSrcPrefix,
+  nextCacheComponents,
   nextUsesCacheComponents,
   readPackageJson,
   type FrameworkDef,
@@ -158,16 +159,31 @@ function detectInstallCommand(root: string): string {
 function frameworkNotes(
   framework: FrameworkDef,
   root: string,
+  written: string[],
   skipped: string[],
 ): PreflightResult[] {
   const notes: PreflightResult[] = [];
   if (framework.name === "next") {
     const prefix = nextSrcPrefix(root);
-    if (nextUsesCacheComponents(root)) {
+    const catchAll = `${prefix}app/[[...path]]/page.tsx`;
+    const cacheComponents = nextCacheComponents(root);
+    if (cacheComponents === "on" && written.includes(catchAll)) {
+      notes.push({
+        status: "unknown",
+        message: `next.config enables cacheComponents - wrote the request-time catch-all: pages render per request with delivery fetches cached for an hour, and an unknown path answers 200 with noindex because Next sends the shell before the page decides. For ISR and a real 404: set cacheComponents: false, delete ${prefix}app/[[...path]]/page.tsx, layout.tsx and the two under ${prefix}app/cmssy-edit/[[...path]], then rerun cmssy init`,
+      });
+    }
+    if (cacheComponents === "on" && skipped.includes(catchAll)) {
+      notes.push({
+        status: "unknown",
+        message: `next.config enables cacheComponents but ${catchAll} already existed - if it exports revalidate or dynamicParams every route answers 500. Delete ${prefix}app/[[...path]]/page.tsx, layout.tsx and the two under ${prefix}app/cmssy-edit/[[...path]], then rerun cmssy init`,
+      });
+    }
+    if (cacheComponents === "unknown") {
       notes.push({
         status: "unknown",
         message:
-          "next.config enables cacheComponents - wrote the request-time catch-all: pages render per request with delivery fetches cached for an hour, and an unknown path answers 200 with noindex because Next sends the shell before the page decides. Set cacheComponents: false and rerun with --force for ISR and a real 404",
+          "next.config mentions cacheComponents but not as a literal true or false - wrote the ISR catch-all, which Next rejects with cacheComponents on (every route 500). If it is on, delete the four catch-all files and rerun cmssy init with cacheComponents: true written literally",
       });
     }
     for (const layout of ["app/[[...path]]", "app/cmssy-edit/[[...path]]"]) {
@@ -302,7 +318,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
     }
 
     for (const note of [
-      ...frameworkNotes(framework, root, skipped),
+      ...frameworkNotes(framework, root, written, skipped),
       ...eslint.notes,
     ]) {
       log(formatResult(note));
