@@ -71,10 +71,16 @@ describe("isCmssyEditRequest (CMS-948)", () => {
     ).toBe(false);
   });
 
-  it("accepts the draft-mode cookie without any query params", async () => {
+  it("refuses a draft-mode cookie on its own, whose value it cannot verify (CMS-2340)", async () => {
     expect(
       await isCmssyEditRequest(makeRequest({ draftCookie: true }), CONFIG),
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      await isCmssyEditRequest(
+        makeRequest({ draftCookie: true, cmssyEdit: ["1"], cmssySecret: "wrong" }),
+        CONFIG,
+      ),
+    ).toBe(false);
   });
 
   it("ignores a secret without the cmssyEdit flag", async () => {
