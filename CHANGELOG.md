@@ -6,6 +6,14 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.38.1
+
+**Only if you call `isCmssyEditRequest` yourself.** It no longer returns true
+for a request that merely carries a `__prerender_bypass` cookie: anyone can set
+that cookie, and only Next's `draftMode()` checks its value. Edit mode now needs
+the verified `cmssyEdit` + `cmssySecret` pair, as `cmssyEditRewrite` already
+did. For draft preview behind the cookie, read `(await draftMode()).isEnabled`.
+
 ## 19.38.0
 
 **Nothing to do, one case worth handling.** `checkoutErrorReason(error)` names
