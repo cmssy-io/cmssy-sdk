@@ -1776,6 +1776,11 @@ input CreateShipmentInput {
   carrier: String
 
   """
+  When the parcel was delivered. Only with status delivered; not earlier than shippedAt. Omitted means the write time. Must not be more than 5 minutes in the future (a value within that is stored as now) nor earlier than the workspace's creation.
+  """
+  deliveredAt: DateTime
+
+  """
   At most one shipment per order carries a given key. A second call with the same key adds nothing and returns the order with the shipment the first call made, so an integration can claim the parcel before buying its label. A keyed shipment counts toward fulfillment only once it has a tracking number, so a claim whose label is never bought does not mark the order fulfilled.
   """
   idempotencyKey: String
@@ -1787,6 +1792,11 @@ input CreateShipmentInput {
   labelUrl: String
   note: String
   orderId: ID!
+
+  """
+  When the parcel was handed to the carrier. Only for a shipped status (in_transit, out_for_delivery, delivered). Omitted means deliveredAt, else the write time. Must not be more than 5 minutes in the future (a value within that is stored as now) nor earlier than the workspace's creation.
+  """
+  shippedAt: DateTime
 
   """
   Defaults to label_purchased with a tracking number, else pending (a claim that does not fulfil anything yet).
@@ -2763,6 +2773,11 @@ input ManualOrderItemInput {
 input MarkOrderPaidInput {
   amount: Int!
   orderId: ID!
+
+  """
+  When the payment happened, stored as OrderPayment.at. Omitted means the write time. Must not be more than 5 minutes in the future (a value within that is stored as now) nor earlier than the workspace's creation.
+  """
+  paidAt: DateTime
   provider: String!
   reference: String!
 }
@@ -3887,10 +3902,16 @@ type OrderInventoryShortfall {
 An invoice an external invoicing system issued for the order: the invoice itself, or a correction issued after it.
 """
 type OrderInvoice {
+  """
+  The invoice's issue date: the issuedAt the integration gave, else the time cmssy recorded it.
+  """
   issuedAt: DateTime!
   kind: OrderInvoiceKind!
   number: String!
   provider: String
+
+  """When cmssy recorded the invoice (server write time)."""
+  recordedAt: DateTime!
   url: String
 }
 
@@ -4080,8 +4101,15 @@ type OrderPayment {
   Minor units of the order's currency - payments and refunds carry no currency of their own.
   """
   amount: Int!
+
+  """
+  When the payment happened: the paidAt the integration gave, else the time cmssy recorded it.
+  """
   at: DateTime!
   provider: String
+
+  """When cmssy recorded the payment (server write time)."""
+  recordedAt: DateTime!
   reference: String!
 }
 
@@ -4170,6 +4198,66 @@ type OrderQueries {
   nextNumber: Int!
   pipeline: OrderPipeline!
   queueCounts: OrderQueueCounts!
+
+  """
+  Order lines of the workspace summed by SKU, company or month, one row per group and currency. Net sales in minor units: line value excluding VAT, before the order discount and shipping; refunds and returns are not deducted. VAT is recomputed per line, so an order rounded per_rate can differ from its invoice by 1 minor unit per line. Unpaid orders count; only canceled orders are left out by default.
+  """
+  salesReport(
+    """
+    Only orders of this company - the key of a COMPANY row or companyId of an order.
+    """
+    companyId: ID
+
+    """Only orders placed in this currency (ISO 4217)."""
+    currency: String
+
+    """Only orders of this customer."""
+    customerId: ID
+
+    """
+    Only orders created at or after this moment (order createdAt, inclusive).
+    """
+    dateFrom: DateTime
+
+    """
+    Only orders created at or before this moment (order createdAt, inclusive).
+    """
+    dateTo: DateTime
+
+    """
+    Only orders with this fulfillment status: unfulfilled, partially_fulfilled, fulfilled, not_required.
+    """
+    fulfillmentStatus: String
+    groupBy: SalesReportGroupBy!
+
+    """Rows per page, 50 by default and at most 100."""
+    limit: Int
+
+    """
+    Only orders with this payment status: unpaid, partially_paid, authorized, paid, partially_refunded, refunded.
+    """
+    paymentStatus: String
+
+    """
+    Rows to skip. A skip above 10,000 is refused. The report has no cursor.
+    """
+    skip: Int
+
+    """
+    Only lines with exactly this SKU count, under every groupBy. Lines without a SKU cannot be selected.
+    """
+    sku: String
+
+    """
+    Row order for SKU and COMPANY reports, NET_AMOUNT by default. Ignored for MONTH, which is always chronological.
+    """
+    sortBy: SalesReportSort
+
+    """
+    Only orders in this state. Without it every order except canceled ones counts; canceled reports canceled orders only.
+    """
+    state: OrderState
+  ): SalesReport!
 }
 
 enum OrderQueue {
@@ -6772,6 +6860,10 @@ type RecordMutations {
 }
 
 input RecordOrderInvoiceInput {
+  """
+  The issue date on the external document. Omitted means the write time. A correction's issuedAt must not be earlier than the invoice it corrects. Must not be more than 5 minutes in the future (a value within that is stored as now) nor earlier than the workspace's creation.
+  """
+  issuedAt: DateTime
   number: String!
   orderId: ID!
   provider: String
@@ -6781,6 +6873,11 @@ input RecordOrderInvoiceInput {
 input RecordOrderPaymentInput {
   amount: Int!
   orderId: ID!
+
+  """
+  When the payment happened, stored as OrderPayment.at. Omitted means the write time. Must not be more than 5 minutes in the future (a value within that is stored as now) nor earlier than the workspace's creation.
+  """
+  paidAt: DateTime
   provider: String
   reference: String!
 }
@@ -7133,6 +7230,59 @@ type SalesChannelQueries {
 
   """Every sales channel of the workspace, by key."""
   list: [SalesChannel!]!
+}
+
+type SalesReport {
+  hasMore: Boolean!
+  rows: [SalesReportRow!]!
+
+  """Number of rows in the report, not an amount."""
+  total: Int!
+}
+
+"""
+What a sales report row sums: one SKU (lines without a SKU group by name, key null), one company (orders without a company form one row, key null) or one calendar month of the order's creation in UTC.
+"""
+enum SalesReportGroupBy {
+  COMPANY
+  MONTH
+  SKU
+}
+
+"""
+Order lines summed for one group key in one currency. Amounts are never added across currencies.
+"""
+type SalesReportRow {
+  currency: String!
+
+  """
+  The SKU, the company id or the month (YYYY-MM, UTC). Null for lines without a SKU or orders without a company.
+  """
+  key: String
+
+  """
+  Line name of the most recent order for a SKU, company name for a company, the same as key for a month.
+  """
+  label: String
+
+  """
+  Net sales in minor units: line value excluding VAT, before the order discount and shipping; refunds and returns are not deducted. VAT is recomputed per line, so an order rounded per_rate can differ from its invoice by 1 minor unit per line.
+  """
+  netAmount: Float!
+
+  """Distinct orders contributing to the row."""
+  orderCount: Int!
+
+  """Sum of line quantities."""
+  quantity: Float!
+}
+
+"""
+Order of SKU and COMPANY rows: by net sales or by quantity, largest first. MONTH rows are always chronological.
+"""
+enum SalesReportSort {
+  NET_AMOUNT
+  QUANTITY
 }
 
 input SaveDevDraftInput {
@@ -8019,6 +8169,11 @@ input UpdateShipmentInput {
   carrier: String
 
   """
+  When the parcel was delivered, applied on the write that moves it into delivered; not earlier than shippedAt. Given while the parcel is already delivered, it changes nothing; a parcel that leaves delivered loses its deliveredAt and takes a new one when it is delivered again. Omitted or null means the write time. Must not be more than 5 minutes in the future (a value within that is stored as now) nor earlier than the workspace's creation.
+  """
+  deliveredAt: DateTime
+
+  """
   Optimistic-concurrency precondition: the parcel's updatedAt as the caller last read it. When given and the parcel changed since, the update fails with VERSION_CONFLICT and nothing is written.
   """
   expectedUpdatedAt: DateTime
@@ -8030,6 +8185,11 @@ input UpdateShipmentInput {
   note: String
   orderId: ID!
   shipmentId: ID!
+
+  """
+  When the parcel was handed to the carrier, applied on the write that moves it into a shipped status (in_transit, out_for_delivery, delivered). A stored shippedAt is never overwritten; given for a status the parcel already holds, it changes nothing. Omitted or null means deliveredAt, else the write time. Must not be more than 5 minutes in the future (a value within that is stored as now) nor earlier than the workspace's creation.
+  """
+  shippedAt: DateTime
   status: ShipmentStatus
 
   """Omitted leaves it unchanged; null clears it."""
