@@ -152,7 +152,7 @@ request instead of after `revalidate` seconds.
 ## 6. Give the editor its own route
 
 The cmssy editor frames your site at the page's own URL with
-`?cmssyEdit=1&cmssySecret=<draft secret>`. A static public page never sees that
+`?cmssyEdit=1&cmssySecret=<draft secret or edit token>`. A static public page never sees that
 query string, so the editor needs two more files. **Both are required** -
 without either one the editor shows "the preview did not respond".
 
@@ -198,7 +198,7 @@ published data. Do **not** read it on a public route: it calls `headers()`, and
 one such read makes the route uncacheable for good.
 
 > **Security.** A bare `?cmssyEdit=1` does not enter edit mode: the proxy
-> rewrites only when `cmssySecret` matches your server-held `draftSecret`, and
+> rewrites only when `cmssySecret` matches your server-held `draftSecret` (or is an unexpired edit token minted from it), and
 > `/cmssy-edit` itself answers 404 to any request without a matching secret.
 
 That is a working headless site: published pages render server-side, and editors

@@ -38,9 +38,15 @@ export const loader = createCmssyLoader(cmssy);
 export const headers = createCmssyHeaders(cmssy);
 
 export default function CmssyPage({ loaderData }: Route.ComponentProps) {
-  const { page, locale, isEdit, editorOrigin } = loaderData;
+  const { page, locale, isEdit, editorOrigin, acceptsEditToken } = loaderData;
   if (isEdit)
-    return <CmssyEditor page={page} locale={locale} edit={{ editorOrigin }} />;
+    return (
+      <CmssyEditor
+        page={page}
+        locale={locale}
+        edit={{ editorOrigin, acceptsEditToken }}
+      />
+    );
   return <Blocks page={page} locale={locale} />;
 }
 ```
@@ -50,7 +56,7 @@ export default function CmssyPage({ loaderData }: Route.ComponentProps) {
 The Next adapter needs one because a Next page can be **static**, and a static
 page never sees the query string that would put it in edit mode. React Router
 renders on every request, so the editor is served from the page itself - verified
-exactly the same way (`cmssyEdit=1` **and** a matching `cmssySecret`, CMS-948),
+exactly the same way (`cmssyEdit=1` **and** a matching `cmssySecret` - the draft secret or an edit token minted from it, CMS-948),
 on the same protocol, with less machinery.
 
 The framework decides how much machinery the same idea costs. That is what an
@@ -67,8 +73,10 @@ export const loader = createCmssyLoader(cmssy, { blocks });
 ```
 
 The loader data carries `layoutRegions` - your declaration - so the route can
-pass it to `CmssyEditor` as `edit={{ editorOrigin, layoutRegions }}`; that is
-how the editor learns which regions this site has.
+pass it to `CmssyEditor` as `edit={{ editorOrigin, layoutRegions, blockDataToken, acceptsEditToken }}`; that is
+how the editor learns which regions this site has. `acceptsEditToken` tells the
+cmssy editor this server verifies edit tokens in `cmssySecret`, so it stops
+putting the raw draft secret in the URL.
 
 `editorData` is keyed by region, because the header and the footer hold
 different blocks and resolve to different data. Hand it to the slot:

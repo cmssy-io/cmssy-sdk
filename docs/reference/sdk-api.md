@@ -280,6 +280,16 @@ there.
 | `DEFAULT_CMSSY_EDITOR_ORIGINS`                                          | `string[]`                                                        |
 | `isVerifiedEditUrl`                                                     | `(url, config) => Promise<boolean>`                               |
 | `CMSSY_EDIT_HEADER` `CMSSY_EDIT_QUERY_PARAM` `CMSSY_SECRET_QUERY_PARAM` | constants                                                         |
+| `CMSSY_EDIT_TOKEN_CAPABILITY` `CMSSY_DRAFT_TOKEN_CAPABILITY` `CMSSY_EDIT_URL_TOKEN_PAGE` | constants - the `cmssy:ready` capabilities and the token namespace |
+
+`cmssySecret` carries the draft secret or an edit token minted from it with
+`mintCmssyEditToken(secret, { page: CMSSY_EDIT_URL_TOKEN_PAGE })`.
+`isVerifiedEditUrl` and every adapter accept both. The bridge announces
+`edit-token` in `cmssy:ready` only when the server adapter passed
+`acceptsEditToken: true` in `edit`, and `draft-token` when it passed
+`acceptsDraftToken: true` (`createCmssyEditPage` passes both; `createDraftRoute`
+accepts the token as `secret`). The cmssy admin then sends tokens instead of
+the secret to that site.
 
 Message types: `AppToEditorMessage`, `EditorToAppMessage`, `ReadyMessage`,
 `SelectMessage`, `PatchMessage`, `ClickMessage`, `BoundsMessage`,

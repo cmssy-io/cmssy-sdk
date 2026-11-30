@@ -246,6 +246,9 @@ export {
   CMSSY_EDIT_HEADER,
   CMSSY_EDIT_QUERY_PARAM,
   CMSSY_SECRET_QUERY_PARAM,
+  CMSSY_DRAFT_TOKEN_CAPABILITY,
+  CMSSY_EDIT_TOKEN_CAPABILITY,
+  CMSSY_EDIT_URL_TOKEN_PAGE,
   isVerifiedEditUrl,
 } from "./edit-request";
 export { applyCmssyCsp } from "./csp";

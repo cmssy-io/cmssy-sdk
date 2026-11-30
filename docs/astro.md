@@ -106,12 +106,16 @@ const {
   enabledLocales,
   editorData,
   layoutRegions,
+  blockDataToken,
+  acceptsEditToken,
 } = await loadCmssyPage(cmssy, Astro.request, Astro.url, { blocks });
 ```
 
 `layoutRegions` is your declaration, handed back so the edit page can pass it
-to `CmssyEditor` as `edit={{ editorOrigin, layoutRegions }}` - that is how the
-editor learns which regions this site has.
+to `CmssyEditor` as `edit={{ editorOrigin, layoutRegions, blockDataToken, acceptsEditToken }}` - that is how the
+editor learns which regions this site has. `acceptsEditToken` tells the cmssy
+editor this server verifies edit tokens in `cmssySecret`, so it stops putting
+the raw draft secret in the URL.
 
 `editorData` is keyed by region, because the header and the footer hold
 different blocks and resolve to different data. Hand it to the slot:

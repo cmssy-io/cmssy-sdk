@@ -201,12 +201,16 @@ describe("shortcut forwarding over the bridge", () => {
     setParent(window);
   });
 
-  function renderPage() {
+  function renderPage(acceptsEditToken?: boolean, acceptsDraftToken?: boolean) {
     return render(
       <CmssyEditablePage
         page={page}
         locale="en"
-        edit={{ editorOrigin }}
+        edit={{
+          editorOrigin,
+          ...(acceptsEditToken ? { acceptsEditToken } : {}),
+          ...(acceptsDraftToken ? { acceptsDraftToken } : {}),
+        }}
         blocks={blocks}
       />,
     );
@@ -215,6 +219,21 @@ describe("shortcut forwarding over the bridge", () => {
   it("declares the shortcuts capability in cmssy:ready", () => {
     renderPage();
     expect(readyMessage().capabilities).toContain("shortcuts");
+  });
+
+  it("declares edit tokens only when the server adapter says it verifies them (CMS-2348)", () => {
+    renderPage();
+    expect(readyMessage().capabilities).not.toContain("edit-token");
+    cleanup();
+    mockParent.postMessage.mockClear();
+    renderPage(true);
+    expect(readyMessage().capabilities).toContain("edit-token");
+    expect(readyMessage().capabilities).not.toContain("draft-token");
+  });
+
+  it("declares draft tokens only when the server adapter says its draft route verifies them (CMS-2348)", () => {
+    renderPage(true, true);
+    expect(readyMessage().capabilities).toContain("draft-token");
   });
 
   it("posts the action and swallows the keystroke", () => {

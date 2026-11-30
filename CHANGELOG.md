@@ -6,6 +6,34 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.39.0
+
+**Next: nothing to do, unless your proxy checks `cmssySecret` itself. Astro and
+React Router: pass one more prop.** The cmssy editor puts a credential in
+`cmssySecret` when it frames your site, and in `secret` when it opens
+`/api/draft`. Every check of them (`cmssyEditRewrite`, `createCmssyEditPage`,
+`createDraftRoute`, `isVerifiedEditUrl`, the Astro and Remix adapters) now also
+accepts a short-lived token minted from `CMSSY_DRAFT_SECRET` (the cmssy admin
+mints two-hour ones; a token claiming more than a day is refused). The bridge announces this in `cmssy:ready` only when the
+server adapter says it verifies tokens. The cmssy admin then sends the token
+instead of the raw secret, so the secret stops landing in access logs, browser
+history and analytics.
+
+- Next: `createCmssyEditPage` announces it for you, for both the edit route and
+  `/api/draft`. If your proxy compares `cmssySecret` itself instead of calling
+  `cmssyEditRewrite` or `isVerifiedEditUrl`, switch to `isVerifiedEditUrl`; if
+  your `/api/draft` route compares `secret` itself instead of using
+  `createDraftRoute`, switch to `createDraftRoute`.
+- Astro and React Router: `loadCmssyPage` / `createCmssyLoader` now return
+  `acceptsEditToken` next to `blockDataToken`. Hand both to the bridge:
+  `edit={{ editorOrigin, layoutRegions, blockDataToken, acceptsEditToken }}`.
+  `cmssy init` templates do this.
+
+Without the prop the editor keeps sending the raw secret, which is still
+accepted, so nothing breaks. The block data route refuses the URL token.
+`checkCmssyEditMode` now also checks that the edit route accepts a token, and
+the dev diagnostics say when a token expired.
+
 ## 19.38.1
 
 **Only if you call `isCmssyEditRequest` yourself.** It no longer returns true

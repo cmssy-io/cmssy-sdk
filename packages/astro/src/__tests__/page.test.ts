@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CMSSY_EDIT_HEADER,
+  CMSSY_EDIT_URL_TOKEN_PAGE,
   defineCmssyLayout,
+  mintCmssyEditToken,
   verifyCmssyEditToken,
   type CmssyConfig,
   type CmssyPageData,
@@ -132,6 +134,7 @@ describe("loadCmssyPage", () => {
     );
 
     expect(result.blockDataToken).toBeUndefined();
+    expect(result.acceptsEditToken).toBeUndefined();
   });
 
   it("hands the declared layout regions to the page, and nothing when undeclared", async () => {
@@ -240,6 +243,30 @@ describe("loadCmssyPage path handling", () => {
 });
 
 describe("loadCmssyPage edit-mode detection", () => {
+  it("treats an edit token in the URL as edit mode, and asks the API with the server's own secret (CMS-2348)", async () => {
+    resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
+      Promise.resolve(slotFor(options.region, options.editMode)),
+    );
+    fetchPage.mockResolvedValue(PAGE);
+    const token = await mintCmssyEditToken(DRAFT_SECRET, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+
+    const url = new URL(
+      `https://site.test/cmssy-edit/about?cmssyEdit=1&cmssySecret=${encodeURIComponent(token)}`,
+    );
+    const result = await loadCmssyPage(CONFIG, new Request(url), url, {
+      blocks: [],
+    });
+
+    expect(result.isEdit).toBe(true);
+    expect(result.acceptsEditToken).toBe(true);
+    expect(fetchPage).toHaveBeenCalledWith(CONFIG, ["about"], {
+      previewSecret: DRAFT_SECRET,
+      retry: "build",
+    });
+  });
+
   it("treats a verified edit URL as edit mode, with no header at all", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
       Promise.resolve(slotFor(options.region, options.editMode)),

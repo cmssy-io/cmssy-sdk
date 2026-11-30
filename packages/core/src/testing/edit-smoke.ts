@@ -1,3 +1,5 @@
+import { CMSSY_EDIT_URL_TOKEN_PAGE } from "../edit-request";
+import { mintCmssyEditToken } from "../edit-token";
 import { checkFrameAncestors } from "../preflight";
 
 export interface EditSmokeOptions {
@@ -121,6 +123,20 @@ export async function checkCmssyEditMode(
     } else if (counts.every((count) => count === 0)) {
       failures.push(
         `edit ${path}: every layout slot resolved 0 blocks for the editor. The slot is mounted but was not rendered in edit mode - the canvas gets nothing and the fetch ran without the preview secret, so you are editing the published page. Check that the verified request reaches the edit route with its edit signal intact.`,
+      );
+    }
+  }
+
+  if (secret) {
+    const editToken = await mintCmssyEditToken(secret, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+    const tokenEdit = await html(
+      url(`${path}?cmssyEdit=1&cmssySecret=${encodeURIComponent(editToken)}`),
+    );
+    if (!EDITOR_MARKER.test(tokenEdit.body)) {
+      failures.push(
+        `edit ${path}: no editor for an edit token - the cmssy editor sends a token instead of the secret to sites that announce it, so every check of cmssySecret must accept one (use isVerifiedEditUrl)`,
       );
     }
   }

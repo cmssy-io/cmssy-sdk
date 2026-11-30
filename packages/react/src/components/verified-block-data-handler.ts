@@ -1,5 +1,9 @@
 import type { CmssyClientConfig, CmssyFormDefinition } from "@cmssy/core";
-import { CMSSY_EDIT_TOKEN_HEADER, verifyCmssyEditToken } from "@cmssy/core";
+import {
+  CMSSY_EDIT_TOKEN_HEADER,
+  CMSSY_EDIT_URL_TOKEN_PAGE,
+  verifyCmssyEditToken,
+} from "@cmssy/core";
 import type { BlockDefinition } from "../registry";
 import { handleBlockDataRequest } from "./block-data-request";
 
@@ -38,11 +42,14 @@ export function createBlockDataHandler(
         { status: 400 },
       );
     }
-    const authorized = await verifyCmssyEditToken(
-      request.headers.get(CMSSY_EDIT_TOKEN_HEADER),
-      config.draftSecret,
-      { page: pageOf(body) },
-    );
+    const page = pageOf(body);
+    const authorized =
+      page !== CMSSY_EDIT_URL_TOKEN_PAGE &&
+      (await verifyCmssyEditToken(
+        request.headers.get(CMSSY_EDIT_TOKEN_HEADER),
+        config.draftSecret,
+        { page },
+      ));
     if (!authorized) {
       return new Response(
         "cmssy: block data needs the edit token the editor page was rendered with",

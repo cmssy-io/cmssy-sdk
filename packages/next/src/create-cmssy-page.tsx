@@ -25,7 +25,7 @@ import {
   splitLocaleFromPath,
   isDevelopment,
   toCspOrigin,
-  cmssySecretsMatch,
+  cmssyEditCredentialMatches,
 } from "@cmssy/core/internal";
 import {
   resolveEditorOrigin,
@@ -90,7 +90,7 @@ async function resolveEditorRequest(
   if (!hasEditFlag(query[CMSSY_EDIT_QUERY_PARAM])) return false;
   const provided = firstValue(query[CMSSY_SECRET_QUERY_PARAM]);
   if (!provided || !draftSecret) return false;
-  return cmssySecretsMatch(provided, draftSecret);
+  return cmssyEditCredentialMatches(provided, draftSecret);
 }
 
 export function createCmssyPage(
@@ -243,6 +243,8 @@ function buildCmssyPageRenderer(
             enabledLocales={enabledLocales}
             edit={{
               editorOrigin: bridgeOrigin,
+              acceptsEditToken: true,
+              acceptsDraftToken: true,
               ...(config.layout
                 ? { layoutRegions: config.layout.regions }
                 : {}),

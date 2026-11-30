@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   CMSSY_EDIT_TOKEN_HEADER,
+  CMSSY_EDIT_URL_TOKEN_PAGE,
   fields,
   mintCmssyEditToken,
 } from "@cmssy/core";
@@ -127,6 +128,21 @@ describe("createBlockDataHandler", () => {
     );
 
     expect(response.status).toBe(400);
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("refuses the editor URL token, which may sit in access logs (CMS-2348)", async () => {
+    ran.mockClear();
+    const handle = createBlockDataHandler(CONFIG, [grid]);
+
+    const response = await handle(
+      post(
+        { [CMSSY_EDIT_TOKEN_HEADER]: await tokenFor(CMSSY_EDIT_URL_TOKEN_PAGE) },
+        { ...payload, page: { slug: CMSSY_EDIT_URL_TOKEN_PAGE, id: "p1" } },
+      ),
+    );
+
+    expect(response.status).toBe(403);
     expect(ran).not.toHaveBeenCalled();
   });
 });

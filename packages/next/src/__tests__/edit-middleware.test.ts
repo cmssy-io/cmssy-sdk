@@ -5,6 +5,7 @@ import {
   cmssyEditRewrite,
   createCmssyEditMiddleware,
 } from "../edit-middleware";
+import { CMSSY_EDIT_URL_TOKEN_PAGE, mintCmssyEditToken } from "@cmssy/core";
 
 const CONFIG = { draftSecret: "draft-secret-1234" };
 
@@ -54,6 +55,31 @@ describe("cmssyEditRewrite", () => {
     expect(res!.headers.get("x-middleware-rewrite")).not.toContain(
       `${CMSSY_EDIT_PATH_PREFIX}//`,
     );
+  });
+
+  it("rewrites an edit URL that carries a short-lived edit token instead of the secret (CMS-2348)", async () => {
+    const token = await mintCmssyEditToken(CONFIG.draftSecret, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+    const res = await cmssyEditRewrite(
+      request(`/about?cmssyEdit=1&cmssySecret=${encodeURIComponent(token)}`),
+      CONFIG,
+    );
+    expect(res).not.toBeNull();
+    expect(res!.headers.get("x-middleware-rewrite")).toContain(
+      `${CMSSY_EDIT_PATH_PREFIX}/about`,
+    );
+  });
+
+  it("does not rewrite a block data token, which is bound to a page path (CMS-2348)", async () => {
+    const token = await mintCmssyEditToken(CONFIG.draftSecret, {
+      page: "/about",
+    });
+    const res = await cmssyEditRewrite(
+      request(`/about?cmssyEdit=1&cmssySecret=${encodeURIComponent(token)}`),
+      CONFIG,
+    );
+    expect(res).toBeNull();
   });
 
   it("does not rewrite a bare cmssyEdit=1 (CMS-948: unverified)", async () => {

@@ -1,5 +1,7 @@
 import type { FetchLike } from "./content/content-client";
 import { DEFAULT_CMSSY_EDITOR_ORIGINS } from "./config";
+import { CMSSY_EDIT_URL_TOKEN_PAGE } from "./edit-request";
+import { verifyCmssyEditToken } from "./edit-token";
 import {
   checkDraftSecret,
   checkPreviewUrl,
@@ -123,6 +125,23 @@ export async function collectEditDiagnostics(
   return { workspace, checks };
 }
 
+const EDIT_TOKEN_SHAPE = /^(\d+)\.[0-9a-f]{64}$/;
+
+async function expiredEditTokenTime(
+  provided: string,
+  draftSecret: string,
+): Promise<number | null> {
+  const match = EDIT_TOKEN_SHAPE.exec(provided);
+  if (!match) return null;
+  const expiresAt = Number(match[1]);
+  if (expiresAt > Date.now()) return null;
+  const signedBySecret = await verifyCmssyEditToken(provided, draftSecret, {
+    page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    now: expiresAt - 1,
+  });
+  return signedBySecret ? expiresAt : null;
+}
+
 async function diagnoseSecret(
   preflight: {
     apiUrl?: string;
@@ -141,6 +160,18 @@ async function diagnoseSecret(
       message:
         "the request carried no cmssySecret - a bare cmssyEdit=1 is never trusted",
       fix: "open the page from the cmssy editor, which appends the cmssySecret itself",
+    };
+  }
+  const expiresAt = await expiredEditTokenTime(
+    providedSecret,
+    preflight.draftSecret,
+  );
+  if (expiresAt !== null) {
+    return {
+      name,
+      status: "fail",
+      message: `the cmssySecret is an edit token that expired at ${new Date(expiresAt).toISOString()}`,
+      fix: "reload the editor, which mints a fresh token - if it keeps expiring at once, check this machine's clock",
     };
   }
   const platform = await checkDraftSecret(preflight);

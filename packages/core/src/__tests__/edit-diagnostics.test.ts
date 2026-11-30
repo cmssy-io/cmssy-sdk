@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FetchLike } from "../content/content-client";
+import { CMSSY_EDIT_URL_TOKEN_PAGE } from "../edit-request";
+import { mintCmssyEditToken } from "../edit-token";
 import {
   collectEditDiagnostics,
   renderEditDiagnostics,
@@ -101,6 +103,64 @@ describe("collectEditDiagnostics", () => {
     );
     expect(secret?.status).toBe("fail");
     expect(secret?.message).toContain("does not match");
+  });
+
+  it("says an expired edit token expired instead of calling it a mismatch (CMS-2348)", async () => {
+    const diagnostics = await collectEditDiagnostics({
+      config: CONFIG,
+      providedSecret: await mintCmssyEditToken(CONFIG.draftSecret, {
+        page: CMSSY_EDIT_URL_TOKEN_PAGE,
+        now: 1_000,
+        ttlSeconds: 60,
+      }),
+      fetch: apiFetch({
+        siteConfig: REACHABLE,
+        draftSecret: { data: { public: { draftSecretValid: true } } },
+      }),
+    });
+
+    const secret = diagnostics.checks.find(
+      (check) => check.name === "draft secret",
+    );
+    expect(secret?.status).toBe("fail");
+    expect(secret?.message).toContain("edit token that expired");
+    expect(secret?.fix).toContain("reload the editor");
+  });
+
+  it("calls an expired token signed with another secret a mismatch, not an expiry (CMS-2348)", async () => {
+    const diagnostics = await collectEditDiagnostics({
+      config: CONFIG,
+      providedSecret: await mintCmssyEditToken("another-draft-secret-1234", {
+        page: CMSSY_EDIT_URL_TOKEN_PAGE,
+        now: 1_000,
+        ttlSeconds: 60,
+      }),
+      fetch: apiFetch({
+        siteConfig: REACHABLE,
+        draftSecret: { data: { public: { draftSecretValid: true } } },
+      }),
+    });
+
+    const secret = diagnostics.checks.find(
+      (check) => check.name === "draft secret",
+    );
+    expect(secret?.message).toContain("does not match it");
+  });
+
+  it("still calls an unexpired token that fails verification a mismatch (CMS-2348)", async () => {
+    const diagnostics = await collectEditDiagnostics({
+      config: CONFIG,
+      providedSecret: `${Date.now() + 60_000}.${"ab".repeat(32)}`,
+      fetch: apiFetch({
+        siteConfig: REACHABLE,
+        draftSecret: { data: { public: { draftSecretValid: true } } },
+      }),
+    });
+
+    const secret = diagnostics.checks.find(
+      (check) => check.name === "draft secret",
+    );
+    expect(secret?.message).toContain("does not match it");
   });
 
   it("points at the editor when CMSSY_DRAFT_SECRET itself is valid", async () => {

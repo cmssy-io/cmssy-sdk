@@ -52,7 +52,12 @@ vi.mock("@cmssy/core/internal", async (importActual) => {
   };
 });
 
-import { defineCmssyLayout, verifyCmssyEditToken } from "@cmssy/core";
+import {
+  CMSSY_EDIT_URL_TOKEN_PAGE,
+  defineCmssyLayout,
+  mintCmssyEditToken,
+  verifyCmssyEditToken,
+} from "@cmssy/core";
 import { createCmssyPage, createCmssyEditPage } from "../create-cmssy-page";
 
 const CONFIG = {
@@ -255,6 +260,8 @@ describe("createCmssyPage", () => {
     expect(element.props.page).toBe(PAGE);
     expect(element.props.edit).toStrictEqual({
       editorOrigin: "https://app.cmssy.io",
+      acceptsEditToken: true,
+      acceptsDraftToken: true,
       blockDataToken: expect.any(String),
     });
     expect(fetchPage).toHaveBeenCalledWith(expect.anything(), [], {
@@ -282,6 +289,8 @@ describe("createCmssyPage", () => {
     );
     expect(element.props.edit).toStrictEqual({
       editorOrigin: "https://app.cmssy.io",
+      acceptsEditToken: true,
+      acceptsDraftToken: true,
       layoutRegions: [{ id: "header" }, { id: "sidebar_left", label: "Aside" }],
       blockDataToken: expect.any(String),
     });
@@ -344,6 +353,25 @@ describe("createCmssyPage", () => {
           cmssyEdit: "1",
           cmssySecret: CONFIG.draftSecret,
         }),
+      }),
+    );
+    expect(element.type).toBe(Editor);
+    expect(fetchPage).toHaveBeenCalledWith(expect.anything(), ["about"], {
+      previewSecret: CONFIG.draftSecret,
+      retry: "interactive",
+    });
+  });
+
+  it("enters edit mode via cmssyEdit + an edit token in cmssySecret (CMS-2348)", async () => {
+    fetchPage.mockResolvedValue(PAGE);
+    const token = await mintCmssyEditToken(CONFIG.draftSecret, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+    const Page = createCmssyEditPage(CONFIG, BLOCKS, { editor: Editor });
+    const element = unwrap(
+      await Page({
+        params: params(["about"]),
+        searchParams: searchParams({ cmssyEdit: "1", cmssySecret: token }),
       }),
     );
     expect(element.type).toBe(Editor);
@@ -825,6 +853,8 @@ describe("createCmssyPage", () => {
     );
     expect(element.props.edit).toEqual({
       editorOrigin: ["https://app.cmssy.io", "https://staging.cmssy.io"],
+      acceptsEditToken: true,
+      acceptsDraftToken: true,
       blockDataToken: expect.any(String),
     });
     expect(warn).not.toHaveBeenCalled();

@@ -11,7 +11,7 @@ Three request shapes reach your app, and they need three different things:
 | ------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | A visitor                                                    | published content, server-rendered, static where possible        | speed, and the CMS staying out of the render path                               |
 | Draft preview (the `/api/draft` cookie)                      | **draft** content on the **public** route, no editor             | someone reviewing a change, not editing it                                      |
-| The editor iframe (`cmssyEdit=1` + a matching `cmssySecret`) | draft content **plus** the edit bridge, on its own dynamic route | a static page never sees the query string, so it cannot know it is being edited |
+| The editor iframe (`cmssyEdit=1` + a matching `cmssySecret`: the draft secret or an edit token minted from it) | draft content **plus** the edit bridge, on its own dynamic route | a static page never sees the query string, so it cannot know it is being edited |
 
 The third one is why `/cmssy-edit` exists. Everything below follows from it.
 

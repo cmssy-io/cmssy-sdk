@@ -16,6 +16,8 @@ const {
   enabledLocales,
   editorData,
   layoutRegions,
+  blockDataToken,
+  acceptsEditToken,
 } = await loadCmssyPage(cmssy, Astro.request, Astro.url, { blocks });
 const editorOrigin = resolveEditorOrigin(cmssy.editorOrigin);
 ---
@@ -44,7 +46,7 @@ const editorOrigin = resolveEditorOrigin(cmssy.editorOrigin);
       locale={locale}
       defaultLocale={defaultLocale}
       enabledLocales={enabledLocales}
-      edit={{ editorOrigin, layoutRegions }}
+      edit={{ editorOrigin, layoutRegions, blockDataToken, acceptsEditToken }}
     />
     <LayoutSlot
       client:load
