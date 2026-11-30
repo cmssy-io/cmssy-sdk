@@ -31,20 +31,35 @@ component. See [wiring §1](wiring.md#1-config).
 
 ```tsx
 // app/routes/page.tsx
-export const loader = createCmssyLoader(cmssy);
+const cmssyLoader = createCmssyLoader(cmssy, { blocks });
+
+export async function loader(args: Route.LoaderArgs) {
+  const data = await cmssyLoader(args);
+  // loader data for the first render; the draft secret only on a verified edit
+  const resolved = await resolveEditorBlockData({
+    page: data.page, blocks, locale: data.locale,
+    defaultLocale: data.defaultLocale, config: cmssy,
+    isPreview: data.isEdit,
+    previewSecret: data.isEdit ? cmssy.draftSecret : undefined,
+  });
+  return { ...data, blockData: resolved.data, blockContent: resolved.content };
+}
 
 // Without this the admin cannot frame your site, and the editor is an empty box
 // with no error anywhere.
 export const headers = createCmssyHeaders(cmssy);
 
 export default function CmssyPage({ loaderData }: Route.ComponentProps) {
-  const { page, locale, isEdit, editorOrigin, acceptsEditToken } = loaderData;
+  const { page, locale, isEdit, editorOrigin, blockDataToken, acceptsEditToken, blockData, blockContent } =
+    loaderData;
   if (isEdit)
     return (
       <CmssyEditor
         page={page}
         locale={locale}
-        edit={{ editorOrigin, acceptsEditToken }}
+        edit={{ editorOrigin, blockDataToken, acceptsEditToken }}
+        data={blockData}
+        resolvedContent={blockContent}
       />
     );
   return <Blocks page={page} locale={locale} />;

@@ -107,9 +107,12 @@ export const POST = createCmssyBlockDataEndpoint(cmssy, blocks);
 ```
 
 ```ts
-// react router: app/routes/api.cmssy.block-data.ts
+// react router: app/routes/block-data.ts
 import { createCmssyBlockDataAction } from "@cmssy/remix";
 export const action = createCmssyBlockDataAction(cmssy, blocks);
+
+// app/routes.ts - before the catch-all
+route("api/cmssy/block-data", "routes/block-data.ts"),
 ```
 
 `loadCmssyPage` (astro) and `createCmssyLoader` (react router) return
@@ -122,6 +125,24 @@ to the bridge alongside the origin:
 
 `acceptsEditToken` tells the cmssy editor that this server verifies edit tokens
 in `cmssySecret`, so it stops sending the raw draft secret in the URL.
+
+The route only reruns loaders after an edit. For the editor to open with loader
+data, resolve the page blocks yourself (Next's `createCmssyEditPage` does this
+for you) and pass both halves. Use the draft secret only on a verified edit
+request (`isEdit`): `/cmssy-edit/*` is reachable without one, and the secret
+would put unpublished records into the props the page serializes.
+
+```ts
+const pageBlocks = await resolveEditorBlockData({
+  page, blocks, locale, defaultLocale, enabledLocales, config: cmssy,
+  isPreview: isEdit,
+  previewSecret: isEdit ? cmssy.draftSecret : undefined,
+});
+// <CmssyEditor ... data={pageBlocks.data} resolvedContent={pageBlocks.content} />
+```
+
+`cmssy init` scaffolds the route for all three frameworks and this resolution
+for Astro and React Router.
 
 For a route you write yourself, `mintCmssyEditToken`, `verifyCmssyEditToken` and
 `CMSSY_EDIT_TOKEN_HEADER` are exported from `@cmssy/core`, and

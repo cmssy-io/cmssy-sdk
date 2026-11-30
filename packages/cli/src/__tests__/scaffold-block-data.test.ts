@@ -115,3 +115,48 @@ describe("scaffolded layout slots receive the routed page (CMS-1708)", () => {
 describe("every scaffold that renders layout blocks resolves them first", () => {
   expectResolvedFirst(layoutBlockRenderers, "resolveEditorLayoutBlockData");
 });
+
+describe("every scaffold mounts the editor's block data route (CMS-2349)", () => {
+  const routes = [
+    ["next/app/api/cmssy/block-data/route.ts", "createCmssyBlockDataRoute", "@cmssy/next/server", "const POST"],
+    ["astro/src/pages/api/cmssy/block-data.ts", "createCmssyBlockDataEndpoint", "@cmssy/astro", "const POST"],
+    ["remix/app/routes/block-data.ts", "createCmssyBlockDataAction", "@cmssy/remix", "const action"],
+  ] as const;
+  for (const [file, helper, pkg, exported] of routes) {
+    it(`${file} exports ${exported} = ${helper}(cmssy, blocks)`, () => {
+      const source = readFileSync(join(ASSETS, file), "utf8");
+      expect(source).toContain(`import { ${helper} } from "${pkg}";`);
+      expect(source).toContain(`export ${exported} = ${helper}(cmssy, blocks);`);
+    });
+  }
+
+  it("remix routes.ts mounts the action at /api/cmssy/block-data", () => {
+    const source = readFileSync(join(ASSETS, "remix/app/routes.ts"), "utf8");
+    expect(source).toContain(
+      'route("api/cmssy/block-data", "routes/block-data.ts")',
+    );
+  });
+});
+
+describe("scaffolded editors start with their page blocks' loader data (CMS-2349)", () => {
+  const editors = [
+    ["astro/src/pages/cmssy-edit/[...path].astro", "CmssyEditor"],
+    ["remix/app/routes/page.tsx", "CmssyEditor"],
+  ] as const;
+  for (const [file, component] of editors) {
+    it(`${file} hands data and resolvedContent to the editor`, () => {
+      const source = readFileSync(join(ASSETS, file), "utf8");
+      const element = source.match(
+        new RegExp(`<${component}\\b[\\s\\S]*?/>`),
+      )?.[0];
+      expect(element).toMatch(/\bdata=\{/);
+      expect(element).toMatch(/\bresolvedContent=\{/);
+      const call = source.match(/resolveEditorBlockData\(\{[\s\S]*?\}\)/)?.[0];
+      expect(call).toMatch(/isPreview: (data\.)?isEdit\b/);
+      expect(call).toMatch(
+        /previewSecret: (data\.)?isEdit \? cmssy\.draftSecret : undefined/,
+      );
+      expect(call).not.toMatch(/isPreview: true/);
+    });
+  }
+});
