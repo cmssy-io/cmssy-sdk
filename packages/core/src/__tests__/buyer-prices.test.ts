@@ -340,6 +340,16 @@ describe("checkoutErrorReason", () => {
     expect(checkoutErrorReason(error)).toBe("TAX_TREATMENT_CHANGED");
   });
 
+  it("names DISCOUNT_UNAVAILABLE, the applied code no longer redeemable at checkout", async () => {
+    const error = await checkoutFailure({
+      code: "NOT_APPLICABLE",
+      reason: "DISCOUNT_UNAVAILABLE",
+    });
+
+    expect(checkoutErrorReason(error)).toBe("DISCOUNT_UNAVAILABLE");
+    expect((error as CmssyGraphqlError).code).toBe("NOT_APPLICABLE");
+  });
+
   it("names NO_PRICE_IN_CURRENCY, a product with no price in the channel's currency, and keeps what it names", async () => {
     const error = (await checkoutFailure({
       code: "NOT_APPLICABLE",

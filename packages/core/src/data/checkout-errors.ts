@@ -19,6 +19,7 @@ export const checkoutErrorReasonValues = [
   "BUYER_CHANGED",
   "PRODUCT_NOT_SOLD",
   "TAX_TREATMENT_CHANGED",
+  "DISCOUNT_UNAVAILABLE",
   ...quantityRuleReasonValues,
 ] as const;
 

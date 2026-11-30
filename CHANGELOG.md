@@ -6,6 +6,17 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.38.0
+
+**Nothing to do, one case worth handling.** `checkoutErrorReason(error)` names
+`DISCOUNT_UNAVAILABLE`: cmssy now counts a discount use at checkout, not when
+the code is applied, so checkout refuses (`NOT_APPLICABLE`) when the applied
+code was used up, switched off, expired, deleted or changed since it was
+applied. No order is written and the cart stays active with the code on it -
+call `cart.removeDiscount`, read the cart again and let the buyer check out.
+Until cmssy ships this, the reason never appears. A `switch` over
+`CmssyCheckoutErrorReason` marked exhaustive needs the new case.
+
 ## 19.37.0
 
 **Nothing to do.** `CmssyWebhookEvent` gains the `job.ended` member: cmssy sends
