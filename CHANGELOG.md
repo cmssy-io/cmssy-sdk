@@ -6,6 +6,17 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.39.0
+
+**Nothing to do - upgrade to stop the draft secret travelling in URLs.** The
+editor puts a credential in `cmssySecret` when it frames your site. The SDK now
+also accepts a short-lived token minted from `CMSSY_DRAFT_SECRET` there
+(`cmssyEditRewrite`, `createCmssyEditPage`, `isVerifiedEditUrl`, the Astro and
+Remix adapters) and says so in `cmssy:ready`. The cmssy admin sends that token
+to sites that announce it, so the raw secret stops landing in access logs and
+analytics. The raw secret is still accepted, so nothing breaks before or after
+you upgrade.
+
 ## 19.38.1
 
 **Only if you call `isCmssyEditRequest` yourself.** It no longer returns true

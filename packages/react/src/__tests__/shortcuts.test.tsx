@@ -217,6 +217,11 @@ describe("shortcut forwarding over the bridge", () => {
     expect(readyMessage().capabilities).toContain("shortcuts");
   });
 
+  it("declares that cmssySecret may carry an edit token (CMS-2348)", () => {
+    renderPage();
+    expect(readyMessage().capabilities).toContain("edit-token");
+  });
+
   it("posts the action and swallows the keystroke", () => {
     renderPage();
     const event = pressKey({ key: "z", metaKey: true });

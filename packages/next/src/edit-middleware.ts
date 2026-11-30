@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { CMSSY_EDIT_QUERY_PARAM, CMSSY_SECRET_QUERY_PARAM } from "@cmssy/core";
-import { cmssySecretsMatch } from "@cmssy/core/internal";
+import { cmssyEditCredentialMatches } from "@cmssy/core/internal";
 
 export const CMSSY_EDIT_PATH_PREFIX = "/cmssy-edit";
 
@@ -16,7 +16,7 @@ export async function cmssyEditRewrite(
   if (!searchParams.getAll(CMSSY_EDIT_QUERY_PARAM).includes("1")) return null;
   const provided = searchParams.get(CMSSY_SECRET_QUERY_PARAM);
   if (!provided || !config.draftSecret) return null;
-  if (!(await cmssySecretsMatch(provided, config.draftSecret))) return null;
+  if (!(await cmssyEditCredentialMatches(provided, config.draftSecret))) return null;
   const url = request.nextUrl.clone();
   url.pathname = `${CMSSY_EDIT_PATH_PREFIX}${pathname === "/" ? "" : pathname}`;
   warnIfEditRouteMissing(url);

@@ -59,6 +59,7 @@ export { unreachableShowWhenTargets } from "./show-when-targets";
 
 export { resolveInitialTarget } from "./bridge/messages";
 export { cmssySecretsMatch } from "./secret-match";
+export { cmssyEditCredentialMatches } from "./edit-request";
 export { cmssyCspHeaders, toCspOrigin } from "./csp";
 export { isDevelopment } from "./config";
 

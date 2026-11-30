@@ -7,7 +7,11 @@ import {
   type BlockSchema,
   type LayoutRegion,
 } from "@cmssy/core";
-import { parseEditorMessage, postToEditor } from "@cmssy/core";
+import {
+  CMSSY_EDIT_TOKEN_CAPABILITY,
+  parseEditorMessage,
+  postToEditor,
+} from "@cmssy/core";
 import { resolveInitialTarget } from "@cmssy/core/internal";
 import {
   isMacPlatform,
@@ -211,8 +215,8 @@ export function useEditBridge(
             config.blockMeta ??
             (Object.create(null) as Record<string, BlockMeta>),
           capabilities: canDetectInvisibleBlocks()
-            ? ["shortcuts", "invisible-blocks"]
-            : ["shortcuts"],
+            ? ["shortcuts", "invisible-blocks", CMSSY_EDIT_TOKEN_CAPABILITY]
+            : ["shortcuts", CMSSY_EDIT_TOKEN_CAPABILITY],
           ...(config.layoutRegions
             ? { layoutRegions: layoutRegionsToBridge(config.layoutRegions) }
             : {}),
