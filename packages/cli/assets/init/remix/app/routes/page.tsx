@@ -37,9 +37,8 @@ export async function loader(args: Route.LoaderArgs) {
     defaultLocale: data.defaultLocale,
     enabledLocales: data.enabledLocales,
     config: cmssy,
-    ...(data.isEdit
-      ? { isPreview: true, previewSecret: cmssy.draftSecret }
-      : {}),
+    isPreview: data.isEdit,
+    previewSecret: data.isEdit ? cmssy.draftSecret : undefined,
   });
 
   const slotOptions = {

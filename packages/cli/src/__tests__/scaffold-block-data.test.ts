@@ -118,14 +118,15 @@ describe("every scaffold that renders layout blocks resolves them first", () => 
 
 describe("every scaffold mounts the editor's block data route (CMS-2349)", () => {
   const routes = [
-    ["next/app/api/cmssy/block-data/route.ts", "createCmssyBlockDataRoute"],
-    ["astro/src/pages/api/cmssy/block-data.ts", "createCmssyBlockDataEndpoint"],
-    ["remix/app/routes/block-data.ts", "createCmssyBlockDataAction"],
+    ["next/app/api/cmssy/block-data/route.ts", "createCmssyBlockDataRoute", "@cmssy/next/server", "const POST"],
+    ["astro/src/pages/api/cmssy/block-data.ts", "createCmssyBlockDataEndpoint", "@cmssy/astro", "const POST"],
+    ["remix/app/routes/block-data.ts", "createCmssyBlockDataAction", "@cmssy/remix", "const action"],
   ] as const;
-  for (const [file, helper] of routes) {
-    it(`${file} mounts ${helper} with the block registry`, () => {
+  for (const [file, helper, pkg, exported] of routes) {
+    it(`${file} exports ${exported} = ${helper}(cmssy, blocks)`, () => {
       const source = readFileSync(join(ASSETS, file), "utf8");
-      expect(source).toMatch(new RegExp(`${helper}\\(cmssy, blocks\\)`));
+      expect(source).toContain(`import { ${helper} } from "${pkg}";`);
+      expect(source).toContain(`export ${exported} = ${helper}(cmssy, blocks);`);
     });
   }
 
@@ -150,7 +151,12 @@ describe("scaffolded editors start with their page blocks' loader data (CMS-2349
       )?.[0];
       expect(element).toMatch(/\bdata=\{/);
       expect(element).toMatch(/\bresolvedContent=\{/);
-      expect(source).toMatch(/resolveEditorBlockData\(\{[\s\S]*?isPreview: true/);
+      const call = source.match(/resolveEditorBlockData\(\{[\s\S]*?\}\)/)?.[0];
+      expect(call).toMatch(/isPreview: (data\.)?isEdit\b/);
+      expect(call).toMatch(
+        /previewSecret: (data\.)?isEdit \? cmssy\.draftSecret : undefined/,
+      );
+      expect(call).not.toMatch(/isPreview: true/);
     });
   }
 });

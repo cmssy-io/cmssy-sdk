@@ -19,6 +19,7 @@ const {
   layoutRegions,
   blockDataToken,
   acceptsEditToken,
+  isEdit,
 } = await loadCmssyPage(cmssy, Astro.request, Astro.url, { blocks });
 const editorOrigin = resolveEditorOrigin(cmssy.editorOrigin);
 const pageBlocks = await resolveEditorBlockData({
@@ -27,9 +28,9 @@ const pageBlocks = await resolveEditorBlockData({
   locale,
   defaultLocale,
   enabledLocales,
-  isPreview: true,
+  isPreview: isEdit,
   config: cmssy,
-  previewSecret: cmssy.draftSecret,
+  previewSecret: isEdit ? cmssy.draftSecret : undefined,
 });
 ---
 

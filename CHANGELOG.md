@@ -19,8 +19,9 @@ stale data in all three.
 To fix an existing app, add the route from
 [server loaders](docs/building-blocks/server-loaders.md#resolving-loaders-as-the-editor-types)
 and, on Astro or React Router, pass `data` and `resolvedContent` from
-`resolveEditorBlockData({ ..., isPreview: true, previewSecret: cmssy.draftSecret })`
-to `CmssyEditor`.
+`resolveEditorBlockData({ ..., isPreview: isEdit, previewSecret: isEdit ? cmssy.draftSecret : undefined })`
+to `CmssyEditor` - the draft secret only on a verified edit request, or a
+visitor opening `/cmssy-edit/*` without one gets unpublished records.
 
 ## 19.39.0
 

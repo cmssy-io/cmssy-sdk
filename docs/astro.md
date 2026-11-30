@@ -80,12 +80,28 @@ if (!page) return Astro.redirect("/404");
 // src/pages/cmssy-edit/[...path].astro  ← the editor lands here
 export const prerender = false;
 import { loadCmssyPage } from "@cmssy/astro";
+import { resolveEditorBlockData } from "@cmssy/react";
 import { cmssy } from "../../cmssy.config";
+import { blocks } from "../../cmssy/blocks";
 import Editor from "../../components/Editor";   // a React island
 
-const { page, locale } = await loadCmssyPage(cmssy, Astro.request, Astro.url);
+const { page, locale, defaultLocale, isEdit } = await loadCmssyPage(
+  cmssy, Astro.request, Astro.url, { blocks },
+);
+// loader data for the first render; the draft secret only on a verified edit
+const pageBlocks = await resolveEditorBlockData({
+  page, blocks, locale, defaultLocale, config: cmssy,
+  isPreview: isEdit,
+  previewSecret: isEdit ? cmssy.draftSecret : undefined,
+});
 ---
-<Editor client:load page={page} locale={locale} />
+<Editor
+  client:load
+  page={page}
+  locale={locale}
+  data={pageBlocks.data}
+  resolvedContent={pageBlocks.content}
+/>
 ```
 
 **Skip the edit route and the editor preview is blank.** It is the single most
