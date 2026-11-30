@@ -107,7 +107,7 @@ describe("scaffolded layout slots receive the routed page (CMS-1708)", () => {
     it(`${relative(file)} builds the block context from the page it was given`, () => {
       const source = readFileSync(file, "utf8");
       expect(source).toMatch(/<CmssyLayoutRegion[\s\S]*?page=\{page\}/);
-      expect(source).toMatch(/<CmssyLazyLayout[\s\S]*?page=\{page\}/);
+      expect(source).toMatch(/<(CmssyLazyLayout|CmssyEditableLayout)\b[\s\S]*?page=\{page\}/);
     });
   }
 });
@@ -152,9 +152,9 @@ describe("scaffolded editors start with their page blocks' loader data (CMS-2349
       expect(element).toMatch(/\bdata=\{/);
       expect(element).toMatch(/\bresolvedContent=\{/);
       const call = source.match(/resolveEditorBlockData\(\{[\s\S]*?\}\)/)?.[0];
-      expect(call).toMatch(/isPreview: (data\.)?isEdit\b/);
+      expect(call).toMatch(/isPreview: (\w+\.)?isEdit\b/);
       expect(call).toMatch(
-        /previewSecret: (data\.)?isEdit \? cmssy\.draftSecret : undefined/,
+        /previewSecret: (\w+\.)?isEdit \? cmssy\.draftSecret : undefined/,
       );
       expect(call).not.toMatch(/isPreview: true/);
     });

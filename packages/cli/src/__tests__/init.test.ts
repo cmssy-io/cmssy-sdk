@@ -492,6 +492,112 @@ describe("runInit", () => {
     expect(lines.join("\n")).toContain("npx astro add react node");
   });
 
+  it("writes the request-time catch-all when next.config enables cacheComponents", () => {
+    const { deps, cwd, lines } = makeApp({
+      dependencies: { next: "^16.4.0", react: "^19.0.0" },
+    });
+    writeFileSync(
+      join(cwd, "next.config.ts"),
+      "const nextConfig = {\n  cacheComponents: true,\n};\nexport default nextConfig;\n",
+    );
+    expect(runInit({}, deps)).toBe(0);
+    for (const file of NEXT_FILES) {
+      expect(existsSync(join(cwd, file)), file).toBe(true);
+    }
+    for (const file of [
+      "app/[[...path]]/layout.tsx",
+      "app/[[...path]]/page.tsx",
+      "app/cmssy-edit/[[...path]]/layout.tsx",
+      "app/cmssy-edit/[[...path]]/page.tsx",
+    ]) {
+      const source = readFileSync(join(cwd, file), "utf8");
+      expect(source, file).not.toMatch(
+        /export const (revalidate|dynamicParams|dynamic|fetchCache)\b/,
+      );
+      expect(source, file).toContain("await connection();");
+      expect(source, file).toContain("export const instant = false;");
+    }
+    const output = lines.join("\n");
+    expect(output).toContain("next.config enables cacheComponents");
+    expect(output).toContain("the public catch-all for cacheComponents");
+  });
+
+  it("keeps the ISR catch-all when cacheComponents is off", () => {
+    const { deps, cwd, lines } = makeApp({
+      dependencies: { next: "^16.4.0", react: "^19.0.0" },
+    });
+    writeFileSync(
+      join(cwd, "next.config.mjs"),
+      "export default { cacheComponents: false };\n",
+    );
+    expect(runInit({}, deps)).toBe(0);
+    const page = readFileSync(join(cwd, "app/[[...path]]/page.tsx"), "utf8");
+    expect(page).toContain("export const revalidate = 3600;");
+    expect(page).not.toContain("connection");
+    expect(lines.join("\n")).not.toContain("cacheComponents");
+  });
+
+  it("warns instead of claiming the request-time catch-all when it skipped an existing one", () => {
+    const { deps, cwd, lines } = makeApp({
+      dependencies: { next: "^16.4.0", react: "^19.0.0" },
+    });
+    expect(runInit({}, deps)).toBe(0);
+    writeFileSync(
+      join(cwd, "next.config.ts"),
+      "export default { cacheComponents: true };\n",
+    );
+    lines.length = 0;
+    expect(runInit({}, deps)).toBe(0);
+    const output = lines.join("\n");
+    expect(output).not.toContain("wrote the request-time catch-all");
+    expect(output).toContain("app/[[...path]]/page.tsx already existed");
+    expect(
+      readFileSync(join(cwd, "app/[[...path]]/page.tsx"), "utf8"),
+    ).toContain("export const revalidate = 3600;");
+  });
+
+  it.each([
+    ["a commented-out flag", "export default {\n  // cacheComponents: true,\n};\n", false, false],
+    ["a quoted key", 'export default { "cacheComponents": true };\n', true, false],
+    ["a computed value", "export default { cacheComponents: process.env.CC === '1' };\n", false, true],
+  ])("reads cacheComponents from %s", (_, config, variant, unsure) => {
+    const { deps, cwd, lines } = makeApp({
+      dependencies: { next: "^16.4.0", react: "^19.0.0" },
+    });
+    writeFileSync(join(cwd, "next.config.mjs"), config);
+    expect(runInit({}, deps)).toBe(0);
+    const page = readFileSync(join(cwd, "app/[[...path]]/page.tsx"), "utf8");
+    expect(page.includes("await connection();")).toBe(variant);
+    expect(lines.join("\n").includes("not as a literal true or false")).toBe(
+      unsure,
+    );
+  });
+
+  it("adds @types/node to an astro app, whose config reads process.env", () => {
+    const { deps, cwd } = makeApp({ dependencies: { astro: "^7.0.0" } });
+    expect(runInit({}, deps)).toBe(0);
+    expect(readPkg(cwd).devDependencies?.["@types/node"]).toBe("^22.0.0");
+  });
+
+  it("leaves an app's own @types/node alone", () => {
+    const { deps, cwd } = makeApp({
+      dependencies: { astro: "^7.0.0" },
+      devDependencies: { "@types/node": "^24.0.0" },
+    });
+    expect(runInit({}, deps)).toBe(0);
+    expect(readPkg(cwd).devDependencies?.["@types/node"]).toBe("^24.0.0");
+  });
+
+  it("names react router without a major it may not be on", () => {
+    const { deps, lines } = makeApp({
+      dependencies: { "react-router": "^8.5.0" },
+    });
+    expect(runInit({}, deps)).toBe(0);
+    const detected = lines.find((line) => line.includes("detected"));
+    expect(detected).toContain("detected React Router / Remix");
+    expect(detected).not.toMatch(/React Router \d/);
+  });
+
   it("detects react-router from devDependencies and warns about an existing routes.ts", () => {
     const { deps, cwd, lines } = makeApp({
       dependencies: { "react-router": "^7.5.0" },
@@ -608,6 +714,34 @@ describe("init templates", () => {
       if (previous === undefined) delete process.env.CMSSY_ORG_SLUG;
       else process.env.CMSSY_ORG_SLUG = previous;
     }
+  });
+
+  it("answers a missing react router page with a 404, not a soft 200", () => {
+    const page = read("remix/app/routes/page.tsx");
+    expect(page).toMatch(/import \{ data \} from "react-router"/);
+    expect(page).toMatch(
+      /!route\.page && !route\.isEdit && !route\.diagnostics/,
+    );
+    expect(page).toMatch(/notFound \? \{ status: 404 \} : undefined/);
+  });
+
+  it("loads the react router editor bridge only through a dynamic import", () => {
+    const sources = [
+      "remix/app/routes/page.tsx",
+      "remix/app/cmssy/layout-slot.tsx",
+    ].map(read);
+    for (const source of sources) {
+      expect(source).not.toMatch(/^import [^;]*["'](\.\.\/cmssy)?\.?\/editor["']/m);
+      expect(source).not.toMatch(/@cmssy\/react\/client/);
+      expect(source).not.toMatch(/import\(["']\.\/blocks["']\)/);
+      expect(source).toMatch(/lazy\(\(\) =>\s*import\(["'](\.\.\/cmssy)?\.?\/editor["']\)/);
+    }
+  });
+
+  it("types the astro editor's props instead of spreading never", () => {
+    const editor = read("astro/src/cmssy/editor.tsx");
+    expect(editor).not.toContain("as never");
+    expect(editor).toContain('Omit<CmssyLazyEditorProps, "load">');
   });
 
   it("keeps node built-ins out of the astro config, which the middleware bundles", () => {

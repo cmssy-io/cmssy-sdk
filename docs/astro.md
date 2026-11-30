@@ -241,6 +241,13 @@ Astro renders whatever you like. Two honest options:
   block components you already have. The **edit bridge is a React island** either
   way, because the editor talks over `postMessage` to a client component.
 
+The scaffolded `src/components/Blocks.tsx` is rendered with no `client:`
+directive, so every block it renders is server HTML with no JavaScript.
+`"use client"` does not change that - it is a React Server Components directive,
+and Astro ignores it: a block with state or effects renders its first HTML and
+never hydrates. Give such a component its own island (`client:load` or
+`client:visible` on it in an `.astro` file) instead.
+
 The protocol is in `@cmssy/core`, so a Vue bridge would speak it too. That is the
 whole point of the layering.
 

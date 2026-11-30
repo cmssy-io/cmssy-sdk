@@ -1,4 +1,4 @@
-# cmssy on React Router 7 (Remix)
+# cmssy on React Router (Remix)
 
 `@cmssy/remix` depends on `@cmssy/core` and `@cmssy/react`. It never touches Next
 
@@ -31,6 +31,8 @@ component. See [wiring §1](wiring.md#1-config).
 
 ```tsx
 // app/routes/page.tsx
+import { data as routerData } from "react-router";
+
 const cmssyLoader = createCmssyLoader(cmssy, { blocks });
 
 export async function loader(args: Route.LoaderArgs) {
@@ -42,7 +44,9 @@ export async function loader(args: Route.LoaderArgs) {
     isPreview: data.isEdit,
     previewSecret: data.isEdit ? cmssy.draftSecret : undefined,
   });
-  return { ...data, blockData: resolved.data, blockContent: resolved.content };
+  const payload = { ...data, blockData: resolved.data, blockContent: resolved.content };
+  const notFound = !data.page && !data.isEdit && !data.diagnostics;
+  return notFound ? routerData(payload, { status: 404 }) : payload;
 }
 
 // Without this the admin cannot frame your site, and the editor is an empty box
@@ -65,6 +69,18 @@ export default function CmssyPage({ loaderData }: Route.ComponentProps) {
   return <Blocks page={page} locale={locale} />;
 }
 ```
+
+A page that does not exist answers `404`, the way the Astro scaffold does - not
+a `200` that says "Not found".
+
+## What reaches the browser
+
+React Router hydrates the route it rendered, so the block registry - every block
+component the page renders - is in the client bundle, and so is whatever a block
+file imports, a block loader included. What stays out is the edit
+bridge: the scaffolded `app/cmssy/editor.tsx` is reached only through
+`lazy(() => import("../cmssy/editor"))`, so its chunk loads on an edit request
+and never on a visitor's.
 
 ## Why there is no `/cmssy-edit` route here
 
