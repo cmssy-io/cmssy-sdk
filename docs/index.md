@@ -40,7 +40,7 @@ npx @cmssy/cli@latest link   # connects it to your workspace
 | `@cmssy/react`         | Rendering: block registry (`defineBlock`, `fields`), `CmssyServerPage`, the edit bridge, hooks.                                                                                                                                                                                           |
 | `@cmssy/next`          | Next.js. One entry per runtime: `/server` (RSC + route handlers), `/middleware` (edge), `/client` (browser).                                                                                                                                                                              |
 | `@cmssy/astro`         | Astro: middleware, page loader, sitemap, robots. Depends on `@cmssy/core` alone - no React, no Next.                                                                                                                                                                                      |
-| `@cmssy/remix`         | React Router 7: loader, framing CSP, sitemap, robots.                                                                                                                                                                                                                                     |
+| `@cmssy/remix`         | React Router 7+: loader, framing CSP, sitemap, robots.                                                                                                                                                                                                                                     |
 | `@cmssy/eslint-plugin` | Catches what a build cannot: a client component reaching the cmssy config - written with `defineCmssyConfig` or by hand - or reading a `CMSSY_*` variable itself, and a provider mounted on the public root but not on `/cmssy-edit`. `cmssy init` wires it into the app's eslint config. |
 | `@cmssy/codemod`       | `npx @cmssy/codemod v8 .` - rewrites imports across a major.                                                                                                                                                                                                                              |
 | `@cmssy/cli`           | `cmssy init` generates the cmssy wiring into an existing app; `cmssy add block` scaffolds and registers a new block; `cmssy link` connects the app to a workspace; `cmssy sync-manifest` pushes the block and layout manifest from the build.                                             |
@@ -53,7 +53,7 @@ npx @cmssy/cli@latest link   # connects it to your workspace
 - **Frameworks**
   - [Next.js wiring](./wiring.md) - the complete, correct way to mount cmssy. Copy it whole.
   - [Astro](./astro.md) - the adapter that proves the core is framework-free.
-  - [React Router 7 / Remix](./remix.md) - and why it needs no `/cmssy-edit` route.
+  - [React Router / Remix](./remix.md) - and why it needs no `/cmssy-edit` route.
   - [React + Vite](./vite.md) - SPA and Vite SSR, with no adapter package.
 - **Building Blocks**
   - [Authoring a block](./building-blocks/authoring-blocks.md) - `defineBlock`, `fields`, the component contract.

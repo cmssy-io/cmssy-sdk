@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+import { data } from "react-router";
 import {
   CmssyBlocks,
   resolveEditorBlockData,
@@ -12,11 +14,14 @@ import {
 } from "@cmssy/remix";
 import { cmssy, type layout } from "../../cmssy.config";
 import { blocks } from "../cmssy/blocks";
-import { CmssyEditor } from "../cmssy/editor";
 import { LayoutSlot } from "../cmssy/layout-slot";
 import type { Route } from "./+types/page";
 
 const cmssyLoader = createCmssyLoader(cmssy, { blocks });
+
+const CmssyEditor = lazy(() =>
+  import("../cmssy/editor").then((editor) => ({ default: editor.CmssyEditor })),
+);
 
 type Region = CmssyRegion<typeof layout>;
 
@@ -29,40 +34,44 @@ async function resolveSlot(
 }
 
 export async function loader(args: Route.LoaderArgs) {
-  const data = await cmssyLoader(args);
+  const route = await cmssyLoader(args);
   const resolved: EditorBlockData = await resolveEditorBlockData({
-    page: data.page,
+    page: route.page,
     blocks,
-    locale: data.locale,
-    defaultLocale: data.defaultLocale,
-    enabledLocales: data.enabledLocales,
+    locale: route.locale,
+    defaultLocale: route.defaultLocale,
+    enabledLocales: route.enabledLocales,
     config: cmssy,
-    isPreview: data.isEdit,
-    previewSecret: data.isEdit ? cmssy.draftSecret : undefined,
+    isPreview: route.isEdit,
+    previewSecret: route.isEdit ? cmssy.draftSecret : undefined,
   });
 
   const slotOptions = {
-    groups: data.layouts,
-    page: data.pageContext,
+    groups: route.layouts,
+    page: route.pageContext,
     blocks,
-    locale: data.locale,
-    defaultLocale: data.defaultLocale,
-    enabledLocales: data.enabledLocales,
+    locale: route.locale,
+    defaultLocale: route.defaultLocale,
+    enabledLocales: route.enabledLocales,
     config: cmssy,
   };
-  const [header, footer] = data.isEdit
-    ? [data.editorData?.header, data.editorData?.footer]
+  const [header, footer] = route.isEdit
+    ? [route.editorData?.header, route.editorData?.footer]
     : await Promise.all([
         resolveSlot(slotOptions, "header"),
         resolveSlot(slotOptions, "footer"),
       ]);
 
-  return {
-    ...data,
-    blockData: resolved.data,
-    blockContent: resolved.content,
-    layoutData: { header, footer },
-  };
+  const notFound = !route.page && !route.isEdit && !route.diagnostics;
+  return data(
+    {
+      ...route,
+      blockData: resolved.data,
+      blockContent: resolved.content,
+      layoutData: { header, footer },
+    },
+    notFound ? { status: 404 } : undefined,
+  );
 }
 
 export const headers = createCmssyHeaders(cmssy);
@@ -108,20 +117,22 @@ export default function CmssyPage({ loaderData }: Route.ComponentProps) {
     return (
       <>
         {slot("header")}
-        <CmssyEditor
-          page={page}
-          locale={locale}
-          defaultLocale={defaultLocale}
-          enabledLocales={enabledLocales}
-          edit={{
-            editorOrigin,
-            layoutRegions,
-            blockDataToken,
-            acceptsEditToken,
-          }}
-          data={blockData}
-          resolvedContent={blockContent}
-        />
+        <Suspense fallback={null}>
+          <CmssyEditor
+            page={page}
+            locale={locale}
+            defaultLocale={defaultLocale}
+            enabledLocales={enabledLocales}
+            edit={{
+              editorOrigin,
+              layoutRegions,
+              blockDataToken,
+              acceptsEditToken,
+            }}
+            data={blockData}
+            resolvedContent={blockContent}
+          />
+        </Suspense>
         {slot("footer")}
       </>
     );

@@ -21,6 +21,7 @@ import { formatResult } from "./format";
 import {
   detectFramework,
   nextSrcPrefix,
+  nextUsesCacheComponents,
   readPackageJson,
   type FrameworkDef,
   type PackageManifest,
@@ -53,19 +54,27 @@ interface InitFile {
   purpose: string;
 }
 
+const CACHE_COMPONENTS_ASSETS = "next-cache-components";
+
 function frameworkFiles(framework: FrameworkDef, root: string): InitFile[] {
-  const srcPrefix = framework.name === "next" ? nextSrcPrefix(root) : "";
+  const isNext = framework.name === "next";
+  const srcPrefix = isNext ? nextSrcPrefix(root) : "";
+  const cacheComponents = isNext && nextUsesCacheComponents(root);
+  const assetOf = (path: string) =>
+    cacheComponents && existsSync(join(ASSETS_DIR, CACHE_COMPONENTS_ASSETS, path))
+      ? join(CACHE_COMPONENTS_ASSETS, path)
+      : join(framework.name, path);
   const files = [
     {
-      asset: "env.example",
+      asset: join(framework.name, "env.example"),
       target: ".env.example",
       purpose:
         "the variables the config reads - copy it to .env.local and fill them in",
     },
-    ...framework.files.map(({ path, purpose }) => ({
-      asset: path,
-      target: framework.name === "next" ? `${srcPrefix}${path}` : path,
-      purpose,
+    ...framework.files.map(({ path, purpose, cacheComponentsPurpose }) => ({
+      asset: assetOf(path),
+      target: isNext ? `${srcPrefix}${path}` : path,
+      purpose: (cacheComponents && cacheComponentsPurpose) || purpose,
     })),
   ];
   return files;
@@ -94,30 +103,39 @@ function addDependencies(
 ): string[] {
   const present = { ...pkg.dependencies, ...pkg.devDependencies };
   const absent = (name: string) => present[name] === undefined;
-  const missing = framework.dependencies.filter(absent);
-  const missingDev = development.filter(absent);
-  if (missing.length === 0 && missingDev.length === 0) return [];
-
   const range = `^${cliVersion()}`;
-  const pinned = (names: string[]) =>
-    Object.fromEntries(names.map((name) => [name, range]));
-  if (missing.length > 0) {
-    pkg.dependencies = sortedEntries({
-      ...pkg.dependencies,
-      ...pinned(missing),
-    });
+  const missing: Record<string, string> = Object.fromEntries(
+    framework.dependencies.filter(absent).map((name) => [name, range]),
+  );
+  const missingDev: Record<string, string> = Object.fromEntries([
+    ...development.filter(absent).map((name) => [name, range]),
+    ...Object.entries(framework.devDependencies ?? {}).filter(([name]) =>
+      absent(name),
+    ),
+  ]);
+  if (
+    Object.keys(missing).length === 0 &&
+    Object.keys(missingDev).length === 0
+  ) {
+    return [];
   }
-  if (missingDev.length > 0) {
+
+  if (Object.keys(missing).length > 0) {
+    pkg.dependencies = sortedEntries({ ...pkg.dependencies, ...missing });
+  }
+  if (Object.keys(missingDev).length > 0) {
     pkg.devDependencies = sortedEntries({
       ...pkg.devDependencies,
-      ...pinned(missingDev),
+      ...missingDev,
     });
   }
   writeFileSync(
     join(root, "package.json"),
     `${JSON.stringify(pkg, null, 2)}\n`,
   );
-  return [...missing, ...missingDev].map((name) => `${name}@${range}`);
+  return Object.entries({ ...missing, ...missingDev }).map(
+    ([name, version]) => `${name}@${version}`,
+  );
 }
 
 function detectInstallCommand(root: string): string {
@@ -145,6 +163,13 @@ function frameworkNotes(
   const notes: PreflightResult[] = [];
   if (framework.name === "next") {
     const prefix = nextSrcPrefix(root);
+    if (nextUsesCacheComponents(root)) {
+      notes.push({
+        status: "unknown",
+        message:
+          "next.config enables cacheComponents - wrote the request-time catch-all: pages render per request with delivery fetches cached for an hour, and an unknown path answers 200 with noindex because Next sends the shell before the page decides. Set cacheComponents: false and rerun with --force for ISR and a real 404",
+      });
+    }
     for (const layout of ["app/[[...path]]", "app/cmssy-edit/[[...path]]"]) {
       if (skipped.includes(`${prefix}${layout}/layout.tsx`)) {
         notes.push({
@@ -227,7 +252,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
         continue;
       }
       mkdirSync(dirname(target), { recursive: true });
-      copyFileSync(join(ASSETS_DIR, framework.name, file.asset), target);
+      copyFileSync(join(ASSETS_DIR, file.asset), target);
       written.push(file.target);
       log(formatResult({ status: "ok", message: `wrote ${file.target}` }));
       log(`    ${file.purpose}`);

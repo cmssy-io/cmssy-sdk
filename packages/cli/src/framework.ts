@@ -8,6 +8,7 @@ export type FrameworkName = "next" | "astro" | "remix";
 export interface ScaffoldFile {
   path: string;
   purpose: string;
+  cacheComponentsPurpose?: string;
 }
 
 export interface FrameworkDef {
@@ -16,6 +17,7 @@ export interface FrameworkDef {
   createCommand: string;
   detect: string[];
   dependencies: string[];
+  devDependencies?: Record<string, string>;
   files: ScaffoldFile[];
   warnings: string[];
 }
@@ -81,6 +83,8 @@ export const FRAMEWORKS: FrameworkDef[] = [
         path: "app/[[...path]]/page.tsx",
         purpose:
           "the public catch-all: generateStaticParams plus dynamicParams decide whether this site is cached at all",
+        cacheComponentsPurpose:
+          "the public catch-all for cacheComponents: renders per request with the delivery fetches cached for an hour, because Next rejects revalidate and dynamicParams there",
       },
       {
         path: "app/cmssy-edit/[[...path]]/layout.tsx",
@@ -120,6 +124,7 @@ export const FRAMEWORKS: FrameworkDef[] = [
     createCommand: "npm create astro@latest",
     detect: ["astro"],
     dependencies: ["@cmssy/astro", "@cmssy/react", "@cmssy/core"],
+    devDependencies: { "@types/node": "^22.0.0" },
     files: [
       {
         path: "src/cmssy.config.ts",
@@ -152,7 +157,7 @@ export const FRAMEWORKS: FrameworkDef[] = [
       {
         path: "src/components/Blocks.tsx",
         purpose:
-          "renders React blocks on the server with no client JS - the visitor gets HTML",
+          "renders React blocks on the server with no client JS - the visitor gets HTML; a block that needs state or effects is an island you mount with client:load",
       },
       {
         path: "src/pages/[...path].astro",
@@ -177,7 +182,7 @@ export const FRAMEWORKS: FrameworkDef[] = [
   },
   {
     name: "remix",
-    label: "React Router 7 / Remix",
+    label: "React Router / Remix",
     createCommand: "npx create-react-router@latest",
     detect: ["react-router", "@react-router/dev", "@remix-run/react"],
     dependencies: ["@cmssy/remix", "@cmssy/react", "@cmssy/core"],
@@ -204,7 +209,7 @@ export const FRAMEWORKS: FrameworkDef[] = [
       {
         path: "app/cmssy/editor.tsx",
         purpose:
-          "the edit bridge - the postMessage protocol lives in @cmssy/core, not in the framework",
+          "the edit bridge, loaded only on an edit request so the public bundle never carries it; the block registry itself is in the client bundle, because React Router hydrates the blocks it renders",
       },
       {
         path: "app/cmssy/layout-slot.tsx",
@@ -269,6 +274,24 @@ export function detectFramework(pkg: PackageManifest): FrameworkDef {
     );
   }
   return match;
+}
+
+const NEXT_CONFIG_FILES = [
+  "next.config.ts",
+  "next.config.mts",
+  "next.config.mjs",
+  "next.config.js",
+  "next.config.cjs",
+];
+
+export function nextUsesCacheComponents(root: string): boolean {
+  return NEXT_CONFIG_FILES.some((name) => {
+    const path = join(root, name);
+    return (
+      existsSync(path) &&
+      /\bcacheComponents\s*:\s*true\b/.test(readFileSync(path, "utf8"))
+    );
+  });
 }
 
 export function nextSrcPrefix(root: string): string {

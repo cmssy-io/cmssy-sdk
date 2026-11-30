@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/remix",
-  "version": "19.39.1",
+  "version": "19.39.2",
   "engines": {
     "node": ">=20"
   },
@@ -59,7 +59,7 @@
   },
   "peerDependencies": {
     "react-router": ">=7",
-    "@cmssy/react": "^19.39.1"
+    "@cmssy/react": "^19.39.2"
   },
   "devDependencies": {
     "@cmssy/react": "workspace:*",

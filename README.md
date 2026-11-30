@@ -26,7 +26,7 @@ npx @cmssy/cli@latest link   # connects it to your workspace
 | `@cmssy/core`          | No framework, no Node built-ins: the gateway, config, secrets, webhooks, the versioned postMessage protocol.                                                                     |
 | `@cmssy/react`         | Rendering: block registry, field controls, `CmssyServerPage`, the edit bridge.                                                                                                   |
 | `@cmssy/next`          | Next.js bindings, one entry per runtime: `/server`, `/middleware`, `/testing`.                                                                                                   |
-| `@cmssy/remix`         | React Router 7 bindings: page loader, framing CSP. No edit route needed - a React Router page always sees its query string.                                                      |
+| `@cmssy/remix`         | React Router 7+ bindings: page loader, framing CSP. No edit route needed - a React Router page always sees its query string.                                                      |
 | `@cmssy/astro`         | Astro bindings: middleware, page loader. Depends on `@cmssy/core`; `@cmssy/react` is a peer - blocks render as React islands.                                                    |
 | `@cmssy/eslint-plugin` | Catches the crash a build cannot: a client component reaching the cmssy config.                                                                                                  |
 | `@cmssy/codemod`       | `npx @cmssy/codemod v5 .` - rewrites imports across a major.                                                                                                                     |

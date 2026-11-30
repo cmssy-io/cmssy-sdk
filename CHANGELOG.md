@@ -6,6 +6,40 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.39.2
+
+**Nothing to do for an existing app, unless one of these is yours.** `cmssy init`
+fixes, found by scaffolding fresh apps end to end:
+
+- **Next with `cacheComponents`.** `create-next-app` now enables it, and Next
+  rejects the catch-all's `revalidate` and `dynamicParams` - every route
+  answered 500. `cmssy init` now reads `next.config` and, when the flag is on,
+  writes a request-time catch-all (no segment config, `await connection()`,
+  `instant = false`). Pages render per request with the delivery reads cached
+  for an hour; an unknown path answers 200 with `noindex`, because Next sends the
+  shell before the page decides. For ISR and a real 404, set
+  `cacheComponents: false` and rerun `cmssy init --force`. See
+  [wiring](docs/wiring.md#with-cachecomponents).
+- **React Router: a missing page answered 200 with "Not found".** The scaffolded
+  loader now returns it with `data(payload, { status: 404 })`. To fix an existing
+  app, do the same in `app/routes/page.tsx` when
+  `!page && !isEdit && !diagnostics`.
+- **React Router: the editor's lazy import did nothing.** The registry is
+  statically imported for hydration, so `import("./blocks")` only produced an
+  `INEFFECTIVE_DYNAMIC_IMPORT` warning. The scaffold now lazy-loads
+  `app/cmssy/editor.tsx` itself, so the edit bridge stays out of a visitor's
+  bundle. The block registry is in the client bundle on React Router by design -
+  [remix](docs/remix.md#what-reaches-the-browser).
+- **Astro: `tsc --noEmit` failed on a fresh scaffold.** `init` adds
+  `@types/node` (the config reads `process.env`) and the editor types its props
+  instead of spreading `props as never`.
+- The CLI says "React Router / Remix", not "React Router 7 / Remix", on React
+  Router 8.
+
+On Astro, `"use client"` in a block does not hydrate it - Astro ignores the
+directive, and `Blocks.tsx` renders server HTML only. Mount an interactive
+component as its own island ([astro](docs/astro.md#rendering-blocks)).
+
 ## 19.39.1
 
 **Nothing to do, unless your app was scaffolded by `cmssy init` and has blocks

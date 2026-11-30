@@ -1,14 +1,17 @@
-import { CmssyLazyEditor, type EditBridgeConfig } from "@cmssy/react/client";
-import type { CmssyPageData } from "@cmssy/core";
+import {
+  CmssyLazyEditor,
+  CmssyLazyLayout,
+  type CmssyLazyEditorProps,
+  type CmssyLazyLayoutProps,
+} from "@cmssy/react/client";
+import { blocks } from "./blocks";
 
-export function CmssyEditor(props: {
-  page: CmssyPageData | null;
-  locale: string;
-  defaultLocale: string;
-  enabledLocales: string[];
-  edit: EditBridgeConfig;
-  data?: Record<string, unknown>;
-  resolvedContent?: Record<string, Record<string, unknown>>;
-}) {
-  return <CmssyLazyEditor {...props} load={() => import("./blocks")} />;
+const load = async () => ({ blocks });
+
+export function CmssyEditor(props: Omit<CmssyLazyEditorProps, "load">) {
+  return <CmssyLazyEditor {...props} load={load} />;
+}
+
+export function CmssyEditableLayout(props: Omit<CmssyLazyLayoutProps, "load">) {
+  return <CmssyLazyLayout {...props} load={load} />;
 }

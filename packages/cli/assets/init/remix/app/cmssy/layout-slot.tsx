@@ -1,12 +1,18 @@
+import { lazy, Suspense } from "react";
 import {
   CmssyLayoutRegion,
   type CmssyBlockPage,
   type CmssyLayoutGroup,
 } from "@cmssy/react";
-import { CmssyLazyLayout } from "@cmssy/react/client";
 import type { CmssyRegion } from "@cmssy/remix";
 import type { layout } from "../../cmssy.config";
 import { blocks } from "./blocks";
+
+const CmssyEditableLayout = lazy(() =>
+  import("./editor").then((editor) => ({
+    default: editor.CmssyEditableLayout,
+  })),
+);
 
 export interface LayoutSlotProps {
   groups: CmssyLayoutGroup[];
@@ -33,18 +39,19 @@ export function LayoutSlot({
 }: LayoutSlotProps) {
   if (edit) {
     return (
-      <CmssyLazyLayout
-        groups={groups}
-        region={region}
-        page={page}
-        locale={locale}
-        defaultLocale={defaultLocale}
-        enabledLocales={enabledLocales}
-        edit={edit}
-        data={data}
-        resolvedContent={resolvedContent}
-        load={() => import("./blocks")}
-      />
+      <Suspense fallback={null}>
+        <CmssyEditableLayout
+          groups={groups}
+          region={region}
+          page={page}
+          locale={locale}
+          defaultLocale={defaultLocale}
+          enabledLocales={enabledLocales}
+          edit={edit}
+          data={data}
+          resolvedContent={resolvedContent}
+        />
+      </Suspense>
     );
   }
 
