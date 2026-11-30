@@ -40,6 +40,7 @@ const NEXT_FILES = [
   "app/cmssy-edit/[[...path]]/page.tsx",
   "app/api/draft/route.ts",
   "app/api/revalidate/route.ts",
+  "app/api/cmssy/block-data/route.ts",
 ];
 
 function makeApp(pkg: Record<string, unknown>): {
@@ -481,6 +482,7 @@ describe("runInit", () => {
       "src/components/Blocks.tsx",
       "src/pages/[...path].astro",
       "src/pages/cmssy-edit/[...path].astro",
+      "src/pages/api/cmssy/block-data.ts",
     ]) {
       expect(existsSync(join(cwd, file)), file).toBe(true);
     }
@@ -506,6 +508,7 @@ describe("runInit", () => {
       "app/cmssy/layout-slot.tsx",
       "app/cmssy/hero.tsx",
       "app/routes/page.tsx",
+      "app/routes/block-data.ts",
     ]) {
       expect(existsSync(join(cwd, file)), file).toBe(true);
     }
@@ -513,6 +516,7 @@ describe("runInit", () => {
     expect(output).toContain("detected React Router");
     expect(output).toContain("app/routes.ts exists, skipped");
     expect(output).toContain("app/routes.ts already existed");
+    expect(output).toContain("routes/block-data.ts (at api/cmssy/block-data)");
     expect(readFileSync(join(cwd, "app/routes.ts"), "utf8")).toBe(
       "export default [];\n",
     );

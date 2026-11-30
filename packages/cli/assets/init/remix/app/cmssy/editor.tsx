@@ -7,6 +7,8 @@ export function CmssyEditor(props: {
   defaultLocale: string;
   enabledLocales: string[];
   edit: EditBridgeConfig;
+  data?: Record<string, unknown>;
+  resolvedContent?: Record<string, Record<string, unknown>>;
 }) {
   return <CmssyLazyEditor {...props} load={() => import("./blocks")} />;
 }

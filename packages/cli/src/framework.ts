@@ -102,6 +102,11 @@ export const FRAMEWORKS: FrameworkDef[] = [
         purpose:
           "the content.changed webhook lands here and expires the cmssy-content data cache, so a publish shows up now instead of after revalidate seconds",
       },
+      {
+        path: "app/api/cmssy/block-data/route.ts",
+        purpose:
+          "the editor posts here to rerun block loaders as you edit; without it a block with a loader keeps the data the page was opened with",
+      },
     ],
     warnings: [
       'pass process.env values raw into defineCmssyConfig - a `?? ""` fallback turns a missing variable into an empty one and the error surfaces somewhere unrelated',
@@ -159,6 +164,11 @@ export const FRAMEWORKS: FrameworkDef[] = [
         purpose:
           "where the editor iframe lands - must stay dynamic, because a prerendered page never sees the query string",
       },
+      {
+        path: "src/pages/api/cmssy/block-data.ts",
+        purpose:
+          "the editor posts here to rerun block loaders as you edit; without it a block with a loader keeps the data the page was opened with",
+      },
     ],
     warnings: [
       'pass env values raw into defineCmssyConfig - a `?? ""` fallback hides a missing variable until it breaks somewhere unrelated',
@@ -209,6 +219,11 @@ export const FRAMEWORKS: FrameworkDef[] = [
         path: "app/routes/page.tsx",
         purpose:
           "one route for both modes - a React Router page always sees its query string, so there is no separate edit route; its headers are what let the admin frame the site",
+      },
+      {
+        path: "app/routes/block-data.ts",
+        purpose:
+          "the editor posts to /api/cmssy/block-data to rerun block loaders as you edit; routes.ts mounts it, and without it a block with a loader keeps the data the page was opened with",
       },
     ],
     warnings: [

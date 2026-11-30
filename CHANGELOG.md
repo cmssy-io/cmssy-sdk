@@ -6,6 +6,22 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.39.1
+
+**Nothing to do, unless your app was scaffolded by `cmssy init` and has blocks
+with a loader.** The init templates now mount the block data route the editor
+posts to as you edit (`/api/cmssy/block-data`), for Next, Astro and React
+Router, and the Astro and React Router edit routes hand the editor its page
+blocks' loader data, as Next's `createCmssyEditPage` already did. Before, a
+block with a loader opened empty in the Astro and React Router editor and kept
+stale data in all three.
+
+To fix an existing app, add the route from
+[server loaders](docs/building-blocks/server-loaders.md#resolving-loaders-as-the-editor-types)
+and, on Astro or React Router, pass `data` and `resolvedContent` from
+`resolveEditorBlockData({ ..., isPreview: true, previewSecret: cmssy.draftSecret })`
+to `CmssyEditor`.
+
 ## 19.39.0
 
 **Next: nothing to do, unless your proxy checks `cmssySecret` itself. Astro and

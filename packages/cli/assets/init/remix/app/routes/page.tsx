@@ -30,16 +30,17 @@ async function resolveSlot(
 
 export async function loader(args: Route.LoaderArgs) {
   const data = await cmssyLoader(args);
-  const resolved: EditorBlockData = data.isEdit
-    ? { data: {}, content: {} }
-    : await resolveEditorBlockData({
-        page: data.page,
-        blocks,
-        locale: data.locale,
-        defaultLocale: data.defaultLocale,
-        enabledLocales: data.enabledLocales,
-        config: cmssy,
-      });
+  const resolved: EditorBlockData = await resolveEditorBlockData({
+    page: data.page,
+    blocks,
+    locale: data.locale,
+    defaultLocale: data.defaultLocale,
+    enabledLocales: data.enabledLocales,
+    config: cmssy,
+    ...(data.isEdit
+      ? { isPreview: true, previewSecret: cmssy.draftSecret }
+      : {}),
+  });
 
   const slotOptions = {
     groups: data.layouts,
@@ -119,6 +120,8 @@ export default function CmssyPage({ loaderData }: Route.ComponentProps) {
             blockDataToken,
             acceptsEditToken,
           }}
+          data={blockData}
+          resolvedContent={blockContent}
         />
         {slot("footer")}
       </>

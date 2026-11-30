@@ -115,3 +115,42 @@ describe("scaffolded layout slots receive the routed page (CMS-1708)", () => {
 describe("every scaffold that renders layout blocks resolves them first", () => {
   expectResolvedFirst(layoutBlockRenderers, "resolveEditorLayoutBlockData");
 });
+
+describe("every scaffold mounts the editor's block data route (CMS-2349)", () => {
+  const routes = [
+    ["next/app/api/cmssy/block-data/route.ts", "createCmssyBlockDataRoute"],
+    ["astro/src/pages/api/cmssy/block-data.ts", "createCmssyBlockDataEndpoint"],
+    ["remix/app/routes/block-data.ts", "createCmssyBlockDataAction"],
+  ] as const;
+  for (const [file, helper] of routes) {
+    it(`${file} mounts ${helper} with the block registry`, () => {
+      const source = readFileSync(join(ASSETS, file), "utf8");
+      expect(source).toMatch(new RegExp(`${helper}\\(cmssy, blocks\\)`));
+    });
+  }
+
+  it("remix routes.ts mounts the action at /api/cmssy/block-data", () => {
+    const source = readFileSync(join(ASSETS, "remix/app/routes.ts"), "utf8");
+    expect(source).toContain(
+      'route("api/cmssy/block-data", "routes/block-data.ts")',
+    );
+  });
+});
+
+describe("scaffolded editors start with their page blocks' loader data (CMS-2349)", () => {
+  const editors = [
+    ["astro/src/pages/cmssy-edit/[...path].astro", "CmssyEditor"],
+    ["remix/app/routes/page.tsx", "CmssyEditor"],
+  ] as const;
+  for (const [file, component] of editors) {
+    it(`${file} hands data and resolvedContent to the editor`, () => {
+      const source = readFileSync(join(ASSETS, file), "utf8");
+      const element = source.match(
+        new RegExp(`<${component}\\b[\\s\\S]*?/>`),
+      )?.[0];
+      expect(element).toMatch(/\bdata=\{/);
+      expect(element).toMatch(/\bresolvedContent=\{/);
+      expect(source).toMatch(/resolveEditorBlockData\(\{[\s\S]*?isPreview: true/);
+    });
+  }
+});

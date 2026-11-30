@@ -123,6 +123,22 @@ to the bridge alongside the origin:
 `acceptsEditToken` tells the cmssy editor that this server verifies edit tokens
 in `cmssySecret`, so it stops sending the raw draft secret in the URL.
 
+The route only reruns loaders after an edit. For the editor to open with loader
+data, resolve the page blocks on the edit request yourself (Next's
+`createCmssyEditPage` does this for you) and pass both halves:
+
+```ts
+const pageBlocks = await resolveEditorBlockData({
+  page, blocks, locale, defaultLocale, enabledLocales,
+  isPreview: true, config: cmssy, previewSecret: cmssy.draftSecret,
+});
+// <CmssyEditor ... data={pageBlocks.data} resolvedContent={pageBlocks.content} />
+```
+
+`cmssy init` scaffolds the route and this resolution for all three frameworks;
+in React Router it mounts the action in `app/routes.ts` as
+`route("api/cmssy/block-data", "routes/block-data.ts")`.
+
 For a route you write yourself, `mintCmssyEditToken`, `verifyCmssyEditToken` and
 `CMSSY_EDIT_TOKEN_HEADER` are exported from `@cmssy/core`, and
 `handleBlockDataRequest` from `@cmssy/react` runs the loaders once you have
