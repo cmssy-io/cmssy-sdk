@@ -1,7 +1,7 @@
 import { draftMode } from "next/headers";
 import { redirect } from "next/navigation";
 import type { CmssyConfig } from "@cmssy/core";
-import { cmssySecretsMatch } from "@cmssy/core/internal";
+import { cmssyEditCredentialMatches } from "@cmssy/core/internal";
 
 export type CmssyDraftRouteConfig = Pick<CmssyConfig, "draftSecret"> & {
   defaultRedirect?: string;
@@ -48,7 +48,10 @@ export function createDraftRoute(config: CmssyDraftRouteConfig) {
       );
     }
     const secret = url.searchParams.get("secret");
-    if (!secret || !(await cmssySecretsMatch(secret, config.draftSecret))) {
+    if (
+      !secret ||
+      !(await cmssyEditCredentialMatches(secret, config.draftSecret))
+    ) {
       return new Response("Invalid draft secret", { status: 401 });
     }
     const location = safeRedirect(

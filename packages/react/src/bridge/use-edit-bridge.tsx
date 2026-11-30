@@ -8,6 +8,7 @@ import {
   type LayoutRegion,
 } from "@cmssy/core";
 import {
+  CMSSY_DRAFT_TOKEN_CAPABILITY,
   CMSSY_EDIT_TOKEN_CAPABILITY,
   parseEditorMessage,
   postToEditor,
@@ -29,6 +30,7 @@ export interface EditBridgeConfig {
   blockDataUrl?: string;
   blockDataToken?: string;
   acceptsEditToken?: boolean;
+  acceptsDraftToken?: boolean;
 }
 
 export type PatchMap = Partial<Record<string, Record<string, unknown>>>;
@@ -219,6 +221,7 @@ export function useEditBridge(
             "shortcuts",
             ...(canDetectInvisibleBlocks() ? ["invisible-blocks"] : []),
             ...(config.acceptsEditToken ? [CMSSY_EDIT_TOKEN_CAPABILITY] : []),
+            ...(config.acceptsDraftToken ? [CMSSY_DRAFT_TOKEN_CAPABILITY] : []),
           ],
           ...(config.layoutRegions
             ? { layoutRegions: layoutRegionsToBridge(config.layoutRegions) }

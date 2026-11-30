@@ -78,6 +78,8 @@ export default function CmssyPage({ loaderData }: Route.ComponentProps) {
     isEdit,
     editorOrigin,
     layoutRegions,
+    blockDataToken,
+    acceptsEditToken,
     diagnostics,
     layoutData,
     blockData,
@@ -111,7 +113,12 @@ export default function CmssyPage({ loaderData }: Route.ComponentProps) {
           locale={locale}
           defaultLocale={defaultLocale}
           enabledLocales={enabledLocales}
-          edit={{ editorOrigin, layoutRegions }}
+          edit={{
+            editorOrigin,
+            layoutRegions,
+            blockDataToken,
+            acceptsEditToken,
+          }}
         />
         {slot("footer")}
       </>

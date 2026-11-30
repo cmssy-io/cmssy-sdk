@@ -134,6 +134,7 @@ describe("loadCmssyPage", () => {
     );
 
     expect(result.blockDataToken).toBeUndefined();
+    expect(result.acceptsEditToken).toBeUndefined();
   });
 
   it("hands the declared layout regions to the page, and nothing when undeclared", async () => {

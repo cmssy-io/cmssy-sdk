@@ -261,6 +261,7 @@ describe("createCmssyPage", () => {
     expect(element.props.edit).toStrictEqual({
       editorOrigin: "https://app.cmssy.io",
       acceptsEditToken: true,
+      acceptsDraftToken: true,
       blockDataToken: expect.any(String),
     });
     expect(fetchPage).toHaveBeenCalledWith(expect.anything(), [], {
@@ -289,6 +290,7 @@ describe("createCmssyPage", () => {
     expect(element.props.edit).toStrictEqual({
       editorOrigin: "https://app.cmssy.io",
       acceptsEditToken: true,
+      acceptsDraftToken: true,
       layoutRegions: [{ id: "header" }, { id: "sidebar_left", label: "Aside" }],
       blockDataToken: expect.any(String),
     });
@@ -852,6 +854,7 @@ describe("createCmssyPage", () => {
     expect(element.props.edit).toEqual({
       editorOrigin: ["https://app.cmssy.io", "https://staging.cmssy.io"],
       acceptsEditToken: true,
+      acceptsDraftToken: true,
       blockDataToken: expect.any(String),
     });
     expect(warn).not.toHaveBeenCalled();

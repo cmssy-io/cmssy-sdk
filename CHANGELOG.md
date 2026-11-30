@@ -8,20 +8,29 @@ nowhere.
 
 ## 19.39.0
 
-**Next: nothing to do. Astro and React Router: pass one more prop to stop the
-draft secret travelling in URLs.** The editor puts a credential in
-`cmssySecret` when it frames your site. Every check of it (`cmssyEditRewrite`,
-`createCmssyEditPage`, `isVerifiedEditUrl`, the Astro and Remix adapters) now
-also accepts a one-hour token minted from `CMSSY_DRAFT_SECRET`. The bridge
-announces that in `cmssy:ready` only when the server adapter says it verifies
-tokens; the cmssy admin then sends the token instead of the raw secret, so the
-secret stops landing in access logs and analytics. `createCmssyEditPage` does it
-for you. On Astro and React Router, `loadCmssyPage` / `createCmssyLoader` now
-return `acceptsEditToken` next to `blockDataToken` - hand it to the bridge:
-`edit={{ editorOrigin, blockDataToken, acceptsEditToken }}`. Without it the
-editor keeps sending the raw secret, which is still accepted, so nothing breaks.
-The block data route refuses the URL token. `checkCmssyEditMode` now also checks
-that the edit route accepts a token.
+**Next: nothing to do, unless your proxy checks `cmssySecret` itself. Astro and
+React Router: pass one more prop.** The cmssy editor puts a credential in
+`cmssySecret` when it frames your site, and in `secret` when it opens
+`/api/draft`. Every check of them (`cmssyEditRewrite`, `createCmssyEditPage`,
+`createDraftRoute`, `isVerifiedEditUrl`, the Astro and Remix adapters) now also
+accepts a short-lived token minted from `CMSSY_DRAFT_SECRET` (the cmssy admin
+mints two-hour ones). The bridge announces this in `cmssy:ready` only when the
+server adapter says it verifies tokens. The cmssy admin then sends the token
+instead of the raw secret, so the secret stops landing in access logs, browser
+history and analytics.
+
+- Next: `createCmssyEditPage` announces it for you. If your proxy compares
+  `cmssySecret` itself instead of calling `cmssyEditRewrite` or
+  `isVerifiedEditUrl`, switch to `isVerifiedEditUrl`.
+- Astro and React Router: `loadCmssyPage` / `createCmssyLoader` now return
+  `acceptsEditToken` next to `blockDataToken`. Hand both to the bridge:
+  `edit={{ editorOrigin, layoutRegions, blockDataToken, acceptsEditToken }}`.
+  `cmssy init` templates do this.
+
+Without the prop the editor keeps sending the raw secret, which is still
+accepted, so nothing breaks. The block data route refuses the URL token.
+`checkCmssyEditMode` now also checks that the edit route accepts a token, and
+the dev diagnostics say when a token expired.
 
 ## 19.38.1
 

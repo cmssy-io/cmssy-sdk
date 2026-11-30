@@ -244,6 +244,7 @@ function buildCmssyPageRenderer(
             edit={{
               editorOrigin: bridgeOrigin,
               acceptsEditToken: true,
+              acceptsDraftToken: true,
               ...(config.layout
                 ? { layoutRegions: config.layout.regions }
                 : {}),

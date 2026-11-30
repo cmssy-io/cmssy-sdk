@@ -38,9 +38,15 @@ export const loader = createCmssyLoader(cmssy);
 export const headers = createCmssyHeaders(cmssy);
 
 export default function CmssyPage({ loaderData }: Route.ComponentProps) {
-  const { page, locale, isEdit, editorOrigin } = loaderData;
+  const { page, locale, isEdit, editorOrigin, acceptsEditToken } = loaderData;
   if (isEdit)
-    return <CmssyEditor page={page} locale={locale} edit={{ editorOrigin }} />;
+    return (
+      <CmssyEditor
+        page={page}
+        locale={locale}
+        edit={{ editorOrigin, acceptsEditToken }}
+      />
+    );
   return <Blocks page={page} locale={locale} />;
 }
 ```
@@ -67,8 +73,10 @@ export const loader = createCmssyLoader(cmssy, { blocks });
 ```
 
 The loader data carries `layoutRegions` - your declaration - so the route can
-pass it to `CmssyEditor` as `edit={{ editorOrigin, layoutRegions }}`; that is
-how the editor learns which regions this site has.
+pass it to `CmssyEditor` as `edit={{ editorOrigin, layoutRegions, blockDataToken, acceptsEditToken }}`; that is
+how the editor learns which regions this site has. `acceptsEditToken` tells the
+cmssy editor this server verifies edit tokens in `cmssySecret`, so it stops
+putting the raw draft secret in the URL.
 
 `editorData` is keyed by region, because the header and the footer hold
 different blocks and resolve to different data. Hand it to the slot:

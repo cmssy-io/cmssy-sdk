@@ -6,6 +6,7 @@ export const CMSSY_EDIT_QUERY_PARAM = "cmssyEdit";
 export const CMSSY_SECRET_QUERY_PARAM = "cmssySecret";
 export const CMSSY_EDIT_URL_TOKEN_PAGE = "cmssy:edit-url";
 export const CMSSY_EDIT_TOKEN_CAPABILITY = "edit-token";
+export const CMSSY_DRAFT_TOKEN_CAPABILITY = "draft-token";
 
 interface EditSearchParams {
   getAll: (name: string) => string[];

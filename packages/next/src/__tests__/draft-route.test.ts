@@ -14,6 +14,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", () => ({ redirect }));
 
+import { CMSSY_EDIT_URL_TOKEN_PAGE, mintCmssyEditToken } from "@cmssy/core";
 import { createDraftRoute } from "../create-draft-route";
 
 const SECRET = "s3cret-value-1234";
@@ -47,6 +48,33 @@ describe("createDraftRoute", () => {
     expect(() =>
       createDraftRoute({ draftSecret: SECRET, defaultRedirect: "//evil.test" }),
     ).toThrow(/same-origin path/);
+  });
+
+  it("enables draft mode for an edit token minted from the secret (CMS-2348)", async () => {
+    const token = await mintCmssyEditToken(SECRET, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+    const GET = createDraftRoute({ draftSecret: SECRET });
+    await expect(
+      GET(
+        new Request(
+          `https://pilot.test/api/draft?secret=${encodeURIComponent(token)}`,
+        ),
+      ),
+    ).rejects.toThrow("NEXT_REDIRECT:/");
+    expect(enable).toHaveBeenCalled();
+  });
+
+  it("rejects a block data token, which is bound to a page (CMS-2348)", async () => {
+    const token = await mintCmssyEditToken(SECRET, { page: "/about" });
+    const GET = createDraftRoute({ draftSecret: SECRET });
+    const res = await GET(
+      new Request(
+        `https://pilot.test/api/draft?secret=${encodeURIComponent(token)}`,
+      ),
+    );
+    expect(res.status).toBe(401);
+    expect(enable).not.toHaveBeenCalled();
   });
 
   it("rejects a missing secret with 401", async () => {

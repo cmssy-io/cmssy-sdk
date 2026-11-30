@@ -127,16 +127,18 @@ export async function checkCmssyEditMode(
     }
   }
 
-  const editToken = await mintCmssyEditToken(secret, {
-    page: CMSSY_EDIT_URL_TOKEN_PAGE,
-  });
-  const tokenEdit = await html(
-    url(`${path}?cmssyEdit=1&cmssySecret=${encodeURIComponent(editToken)}`),
-  );
-  if (!EDITOR_MARKER.test(tokenEdit.body)) {
-    failures.push(
-      `edit ${path}: no editor for an edit token - the cmssy editor sends a token instead of the secret to sites that announce it, so every check of cmssySecret must accept one (cmssyEditCredentialMatches)`,
+  if (secret) {
+    const editToken = await mintCmssyEditToken(secret, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+    const tokenEdit = await html(
+      url(`${path}?cmssyEdit=1&cmssySecret=${encodeURIComponent(editToken)}`),
     );
+    if (!EDITOR_MARKER.test(tokenEdit.body)) {
+      failures.push(
+        `edit ${path}: no editor for an edit token - the cmssy editor sends a token instead of the secret to sites that announce it, so every check of cmssySecret must accept one (use isVerifiedEditUrl)`,
+      );
+    }
   }
 
   const query = `cmssyEdit=1&cmssySecret=${encodeURIComponent(secret)}`;

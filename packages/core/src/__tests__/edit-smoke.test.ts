@@ -82,6 +82,17 @@ describe("checkCmssyEditMode", () => {
     expect(result.failures.join(" ")).toContain("no editor for an edit token");
   });
 
+  it("reports failures instead of throwing when the secret is missing (CMS-2348)", async () => {
+    serve({
+      [`${BASE}/`]: PUBLIC_HTML,
+      [`${BASE}/?cmssyEdit=1`]: PUBLIC_HTML,
+    });
+
+    const result = await checkCmssyEditMode({ baseUrl: BASE, secret: "" });
+
+    expect(result.ok).toBe(false);
+  });
+
   it("does not require layout blocks: a site with no header or footer is valid", async () => {
     const bare = "<html><main>hi</main></html>";
     serve({
