@@ -44,6 +44,26 @@ describe("cmssyEditCredentialMatches", () => {
     );
   });
 
+  it("refuses a token that claims to live longer than a day, so a fast editor clock cannot mint long-lived URL credentials", async () => {
+    const token = await mintCmssyEditToken(SECRET, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+      ttlSeconds: 25 * 60 * 60,
+    });
+    await expect(cmssyEditCredentialMatches(token, SECRET)).resolves.toBe(
+      false,
+    );
+  });
+
+  it("accepts a token that lives exactly a day", async () => {
+    vi.useFakeTimers({ now: NOW });
+    const token = await mintCmssyEditToken(SECRET, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+      ttlSeconds: 24 * 60 * 60,
+      now: NOW,
+    });
+    await expect(cmssyEditCredentialMatches(token, SECRET)).resolves.toBe(true);
+  });
+
   it("refuses a block data token, which is bound to a page path", async () => {
     const token = await mintCmssyEditToken(SECRET, { page: "/about" });
     await expect(cmssyEditCredentialMatches(token, SECRET)).resolves.toBe(

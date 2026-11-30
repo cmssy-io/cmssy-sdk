@@ -14,14 +14,16 @@ React Router: pass one more prop.** The cmssy editor puts a credential in
 `/api/draft`. Every check of them (`cmssyEditRewrite`, `createCmssyEditPage`,
 `createDraftRoute`, `isVerifiedEditUrl`, the Astro and Remix adapters) now also
 accepts a short-lived token minted from `CMSSY_DRAFT_SECRET` (the cmssy admin
-mints two-hour ones). The bridge announces this in `cmssy:ready` only when the
+mints two-hour ones; a token claiming more than a day is refused). The bridge announces this in `cmssy:ready` only when the
 server adapter says it verifies tokens. The cmssy admin then sends the token
 instead of the raw secret, so the secret stops landing in access logs, browser
 history and analytics.
 
-- Next: `createCmssyEditPage` announces it for you. If your proxy compares
-  `cmssySecret` itself instead of calling `cmssyEditRewrite` or
-  `isVerifiedEditUrl`, switch to `isVerifiedEditUrl`.
+- Next: `createCmssyEditPage` announces it for you, for both the edit route and
+  `/api/draft`. If your proxy compares `cmssySecret` itself instead of calling
+  `cmssyEditRewrite` or `isVerifiedEditUrl`, switch to `isVerifiedEditUrl`; if
+  your `/api/draft` route compares `secret` itself instead of using
+  `createDraftRoute`, switch to `createDraftRoute`.
 - Astro and React Router: `loadCmssyPage` / `createCmssyLoader` now return
   `acceptsEditToken` next to `blockDataToken`. Hand both to the bridge:
   `edit={{ editorOrigin, layoutRegions, blockDataToken, acceptsEditToken }}`.
