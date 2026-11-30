@@ -50,7 +50,7 @@ export default function CmssyPage({ loaderData }: Route.ComponentProps) {
 The Next adapter needs one because a Next page can be **static**, and a static
 page never sees the query string that would put it in edit mode. React Router
 renders on every request, so the editor is served from the page itself - verified
-exactly the same way (`cmssyEdit=1` **and** a matching `cmssySecret`, CMS-948),
+exactly the same way (`cmssyEdit=1` **and** a matching `cmssySecret` - the draft secret or an edit token minted from it, CMS-948),
 on the same protocol, with less machinery.
 
 The framework decides how much machinery the same idea costs. That is what an

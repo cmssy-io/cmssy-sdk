@@ -5,8 +5,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CMSSY_EDIT_URL_TOKEN_PAGE,
   DEFAULT_CMSSY_EDITOR_ORIGINS,
   defineCmssyLayout,
+  mintCmssyEditToken,
   verifyCmssyEditToken,
   type CmssyConfig,
 } from "@cmssy/core";
@@ -109,6 +111,35 @@ describe("createCmssyLoader", () => {
     });
 
     expect(data.isEdit).toBe(true);
+  });
+
+  it("enters edit mode for an edit token, and still asks the API with the server's own secret (CMS-2348)", async () => {
+    const calls = stubApi();
+    const token = await mintCmssyEditToken(CONFIG.draftSecret, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+    const data = await createCmssyLoader(CONFIG)({
+      request: new Request(
+        `https://shop.test/about?cmssyEdit=1&cmssySecret=${encodeURIComponent(token)}`,
+      ),
+    });
+
+    expect(data.isEdit).toBe(true);
+    expect(data.acceptsEditToken).toBe(true);
+    const secrets = calls
+      .map((variables) => variables.previewSecret)
+      .filter((value) => value !== undefined);
+    expect(secrets.length).toBeGreaterThan(0);
+    expect(new Set(secrets)).toEqual(new Set([CONFIG.draftSecret]));
+  });
+
+  it("does not claim edit tokens outside edit mode (CMS-2348)", async () => {
+    stubApi();
+    const data = await createCmssyLoader(CONFIG)({
+      request: new Request("https://shop.test/about"),
+    });
+
+    expect(data.acceptsEditToken).toBeUndefined();
   });
 
   it("mints a block data token the route will accept for this page and no other", async () => {

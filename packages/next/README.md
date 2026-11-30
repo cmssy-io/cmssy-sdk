@@ -45,7 +45,8 @@ the edit route and proxy below. A published build does **not** require
 ## Let the editor frame your site
 
 The cmssy editor frames the page's own URL with
-`?cmssyEdit=1&cmssySecret=<draft secret>`. The proxy verifies the secret and
+`?cmssyEdit=1&cmssySecret=<credential>`, where the credential is the draft
+secret or a short-lived edit token minted from it. The proxy verifies it and
 rewrites that request to `/cmssy-edit/...`, which renders draft content with
 your `editor`. Both files are required; without them the editor reports that
 the preview did not respond.

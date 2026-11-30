@@ -113,12 +113,15 @@ export const action = createCmssyBlockDataAction(cmssy, blocks);
 ```
 
 `loadCmssyPage` (astro) and `createCmssyLoader` (react router) return
-`blockDataToken` on a verified editor request. Hand it to the bridge alongside
-the origin:
+`blockDataToken` and `acceptsEditToken` on a verified editor request. Hand them
+to the bridge alongside the origin:
 
 ```tsx
-<CmssyEditablePage edit={{ editorOrigin, blockDataToken }} ... />
+<CmssyEditablePage edit={{ editorOrigin, blockDataToken, acceptsEditToken }} ... />
 ```
+
+`acceptsEditToken` tells the cmssy editor that this server verifies edit tokens
+in `cmssySecret`, so it stops sending the raw draft secret in the URL.
 
 For a route you write yourself, `mintCmssyEditToken`, `verifyCmssyEditToken` and
 `CMSSY_EDIT_TOKEN_HEADER` are exported from `@cmssy/core`, and

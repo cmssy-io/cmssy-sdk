@@ -28,6 +28,7 @@ export interface EditBridgeConfig {
   layoutRegions?: readonly LayoutRegion[] | undefined;
   blockDataUrl?: string;
   blockDataToken?: string;
+  acceptsEditToken?: boolean;
 }
 
 export type PatchMap = Partial<Record<string, Record<string, unknown>>>;
@@ -214,9 +215,11 @@ export function useEditBridge(
           blockMeta:
             config.blockMeta ??
             (Object.create(null) as Record<string, BlockMeta>),
-          capabilities: canDetectInvisibleBlocks()
-            ? ["shortcuts", "invisible-blocks", CMSSY_EDIT_TOKEN_CAPABILITY]
-            : ["shortcuts", CMSSY_EDIT_TOKEN_CAPABILITY],
+          capabilities: [
+            "shortcuts",
+            ...(canDetectInvisibleBlocks() ? ["invisible-blocks"] : []),
+            ...(config.acceptsEditToken ? [CMSSY_EDIT_TOKEN_CAPABILITY] : []),
+          ],
           ...(config.layoutRegions
             ? { layoutRegions: layoutRegionsToBridge(config.layoutRegions) }
             : {}),

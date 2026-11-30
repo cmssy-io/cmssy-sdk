@@ -8,14 +8,20 @@ nowhere.
 
 ## 19.39.0
 
-**Nothing to do - upgrade to stop the draft secret travelling in URLs.** The
-editor puts a credential in `cmssySecret` when it frames your site. The SDK now
-also accepts a short-lived token minted from `CMSSY_DRAFT_SECRET` there
-(`cmssyEditRewrite`, `createCmssyEditPage`, `isVerifiedEditUrl`, the Astro and
-Remix adapters) and says so in `cmssy:ready`. The cmssy admin sends that token
-to sites that announce it, so the raw secret stops landing in access logs and
-analytics. The raw secret is still accepted, so nothing breaks before or after
-you upgrade.
+**Next: nothing to do. Astro and React Router: pass one more prop to stop the
+draft secret travelling in URLs.** The editor puts a credential in
+`cmssySecret` when it frames your site. Every check of it (`cmssyEditRewrite`,
+`createCmssyEditPage`, `isVerifiedEditUrl`, the Astro and Remix adapters) now
+also accepts a one-hour token minted from `CMSSY_DRAFT_SECRET`. The bridge
+announces that in `cmssy:ready` only when the server adapter says it verifies
+tokens; the cmssy admin then sends the token instead of the raw secret, so the
+secret stops landing in access logs and analytics. `createCmssyEditPage` does it
+for you. On Astro and React Router, `loadCmssyPage` / `createCmssyLoader` now
+return `acceptsEditToken` next to `blockDataToken` - hand it to the bridge:
+`edit={{ editorOrigin, blockDataToken, acceptsEditToken }}`. Without it the
+editor keeps sending the raw secret, which is still accepted, so nothing breaks.
+The block data route refuses the URL token. `checkCmssyEditMode` now also checks
+that the edit route accepts a token.
 
 ## 19.38.1
 

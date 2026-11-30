@@ -30,6 +30,7 @@ export interface CmssyRouteData {
   enabledLocales: string[];
   isEdit: boolean;
   blockDataToken?: string;
+  acceptsEditToken?: boolean;
   editorOrigin: string | string[];
   diagnostics?: string;
   editorData?: Record<string, CmssyLayoutEditorData>;
@@ -147,6 +148,7 @@ export function createCmssyLoader(
             blockDataToken: await mintCmssyEditToken(config.draftSecret, {
               page: slot.page.slug,
             }),
+            acceptsEditToken: true,
           }
         : {}),
       editorOrigin: resolveEditorOrigin(config.editorOrigin),

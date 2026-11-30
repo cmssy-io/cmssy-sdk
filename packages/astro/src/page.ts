@@ -34,6 +34,7 @@ export interface CmssyPageResult {
   enabledLocales: string[];
   isEdit: boolean;
   blockDataToken?: string;
+  acceptsEditToken?: boolean;
   editorData?: Record<string, CmssyLayoutEditorData>;
   editorOrigin?: string | string[];
   layoutRegions?: readonly LayoutRegion[];
@@ -125,6 +126,7 @@ export async function loadCmssyPage(
           blockDataToken: await mintCmssyEditToken(config.draftSecret, {
             page: slot.page.slug,
           }),
+          acceptsEditToken: true,
         }
       : {}),
     editorData,

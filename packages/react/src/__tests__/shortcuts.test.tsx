@@ -201,12 +201,15 @@ describe("shortcut forwarding over the bridge", () => {
     setParent(window);
   });
 
-  function renderPage() {
+  function renderPage(acceptsEditToken?: boolean) {
     return render(
       <CmssyEditablePage
         page={page}
         locale="en"
-        edit={{ editorOrigin }}
+        edit={{
+          editorOrigin,
+          ...(acceptsEditToken ? { acceptsEditToken } : {}),
+        }}
         blocks={blocks}
       />,
     );
@@ -217,8 +220,12 @@ describe("shortcut forwarding over the bridge", () => {
     expect(readyMessage().capabilities).toContain("shortcuts");
   });
 
-  it("declares that cmssySecret may carry an edit token (CMS-2348)", () => {
+  it("declares edit tokens only when the server adapter says it verifies them (CMS-2348)", () => {
     renderPage();
+    expect(readyMessage().capabilities).not.toContain("edit-token");
+    cleanup();
+    mockParent.postMessage.mockClear();
+    renderPage(true);
     expect(readyMessage().capabilities).toContain("edit-token");
   });
 

@@ -243,6 +243,7 @@ function buildCmssyPageRenderer(
             enabledLocales={enabledLocales}
             edit={{
               editorOrigin: bridgeOrigin,
+              acceptsEditToken: true,
               ...(config.layout
                 ? { layoutRegions: config.layout.regions }
                 : {}),

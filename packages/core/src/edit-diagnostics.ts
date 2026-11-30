@@ -123,6 +123,15 @@ export async function collectEditDiagnostics(
   return { workspace, checks };
 }
 
+const EDIT_TOKEN_SHAPE = /^(\d+)\.[0-9a-f]{64}$/;
+
+function expiredEditTokenTime(provided: string): number | null {
+  const match = EDIT_TOKEN_SHAPE.exec(provided);
+  if (!match) return null;
+  const expiresAt = Number(match[1]);
+  return expiresAt <= Date.now() ? expiresAt : null;
+}
+
 async function diagnoseSecret(
   preflight: {
     apiUrl?: string;
@@ -141,6 +150,15 @@ async function diagnoseSecret(
       message:
         "the request carried no cmssySecret - a bare cmssyEdit=1 is never trusted",
       fix: "open the page from the cmssy editor, which appends the cmssySecret itself",
+    };
+  }
+  const expiresAt = expiredEditTokenTime(providedSecret);
+  if (expiresAt !== null) {
+    return {
+      name,
+      status: "fail",
+      message: `the cmssySecret is an edit token that expired at ${new Date(expiresAt).toISOString()}`,
+      fix: "reload the editor, which mints a fresh token - if it keeps expiring at once, check this machine's clock",
     };
   }
   const platform = await checkDraftSecret(preflight);

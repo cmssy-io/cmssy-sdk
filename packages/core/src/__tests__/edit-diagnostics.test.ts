@@ -103,6 +103,40 @@ describe("collectEditDiagnostics", () => {
     expect(secret?.message).toContain("does not match");
   });
 
+  it("says an expired edit token expired instead of calling it a mismatch (CMS-2348)", async () => {
+    const diagnostics = await collectEditDiagnostics({
+      config: CONFIG,
+      providedSecret: `1000.${"ab".repeat(32)}`,
+      fetch: apiFetch({
+        siteConfig: REACHABLE,
+        draftSecret: { data: { public: { draftSecretValid: true } } },
+      }),
+    });
+
+    const secret = diagnostics.checks.find(
+      (check) => check.name === "draft secret",
+    );
+    expect(secret?.status).toBe("fail");
+    expect(secret?.message).toContain("edit token that expired");
+    expect(secret?.fix).toContain("reload the editor");
+  });
+
+  it("still calls an unexpired token that fails verification a mismatch (CMS-2348)", async () => {
+    const diagnostics = await collectEditDiagnostics({
+      config: CONFIG,
+      providedSecret: `${Date.now() + 60_000}.${"ab".repeat(32)}`,
+      fetch: apiFetch({
+        siteConfig: REACHABLE,
+        draftSecret: { data: { public: { draftSecretValid: true } } },
+      }),
+    });
+
+    const secret = diagnostics.checks.find(
+      (check) => check.name === "draft secret",
+    );
+    expect(secret?.message).toContain("does not match it");
+  });
+
   it("points at the editor when CMSSY_DRAFT_SECRET itself is valid", async () => {
     const diagnostics = await collectEditDiagnostics({
       config: CONFIG,

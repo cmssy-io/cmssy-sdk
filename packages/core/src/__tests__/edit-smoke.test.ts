@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cmssyEditCredentialMatches } from "../edit-request";
 import { checkCmssyEditMode } from "../testing/edit-smoke";
 
 const BASE = "http://localhost:3000";
@@ -17,8 +18,19 @@ const EDIT_HTML_SLOT_EMPTY =
 const EDIT_HTML_SLOT_NO_COUNT =
   '<html><div data-cmssy-editor="1" hidden></div><div data-cmssy-layout-slot="header" hidden></div><main>hi</main></html>';
 
-function serve(routes: Record<string, string>, blocked: string[] = []) {
-  const fetchStub = vi.fn(async (url: string) => {
+const EDIT_TOKEN = /cmssySecret=(\d+\.[0-9a-f]{64})/;
+
+function serve(
+  routes: Record<string, string>,
+  blocked: string[] = [],
+  { acceptTokens = true }: { acceptTokens?: boolean } = {},
+) {
+  const fetchStub = vi.fn(async (requested: string) => {
+    const token = EDIT_TOKEN.exec(requested)?.[1];
+    const url =
+      token && acceptTokens && (await cmssyEditCredentialMatches(token, SECRET))
+        ? requested.replace(EDIT_TOKEN, `cmssySecret=${SECRET}`)
+        : requested;
     const body = routes[url];
     return {
       status: body === undefined ? 404 : 200,
@@ -51,6 +63,23 @@ describe("checkCmssyEditMode", () => {
 
     expect(result.failures).toEqual([]);
     expect(result.ok).toBe(true);
+  });
+
+  it("fails a site whose edit route accepts the secret but not an edit token (CMS-2348)", async () => {
+    serve(
+      {
+        [`${BASE}/`]: PUBLIC_HTML,
+        [`${BASE}/?cmssyEdit=1`]: PUBLIC_HTML,
+        [verifiedUrl()]: EDIT_HTML,
+      },
+      [],
+      { acceptTokens: false },
+    );
+
+    const result = await checkCmssyEditMode({ baseUrl: BASE, secret: SECRET });
+
+    expect(result.ok).toBe(false);
+    expect(result.failures.join(" ")).toContain("no editor for an edit token");
   });
 
   it("does not require layout blocks: a site with no header or footer is valid", async () => {
@@ -185,7 +214,8 @@ describe("checkCmssyEditMode", () => {
   });
 
   it("does not call a route unframeable for carrying no CSP at all", async () => {
-    const noHeaders = vi.fn(async (url: string) => {
+    const noHeaders = vi.fn(async (requested: string) => {
+      const url = requested.replace(EDIT_TOKEN, `cmssySecret=${SECRET}`);
       const routes: Record<string, string> = {
         [`${BASE}/`]: PUBLIC_HTML,
         [`${BASE}/?cmssyEdit=1`]: PUBLIC_HTML,
