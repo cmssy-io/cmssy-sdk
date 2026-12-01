@@ -205,7 +205,7 @@ type AdminCartQueries {
 }
 
 """
-Workspace-scoped discount (promo code) row for the admin UI. Mirrors the storage shape - code/type/currency are immutable after first apply (currentUses > 0).
+Workspace-scoped discount (promo code) row for the admin UI. Mirrors the storage shape - code/type/currency are immutable once an order has redeemed the code (currentUses > 0).
 """
 type AdminDiscount {
   code: String!
@@ -1430,7 +1430,7 @@ type CartMutations {
   applyDiscount(channel: String, code: String!, workspaceId: ID!): Cart!
 
   """
-  Convert the active cart into an order (public, rate-limited). Attaches the site member as customer when logged in; otherwise a guest order with the supplied customerEmail.
+  Convert the active cart into an order (public, rate-limited). Attaches the site member as customer when logged in; otherwise a guest order with the supplied customerEmail. A discount use is counted here, not on applyDiscount: when the applied code was used up, switched off, expired, deleted or changed since it was applied, checkout fails with NOT_APPLICABLE and reason DISCOUNT_UNAVAILABLE, writes no order and leaves the cart active - remove the code and check out again.
   """
   checkout(input: CheckoutInput!): PublicOrder!
 
@@ -2140,7 +2140,7 @@ type DiscountMutations {
   setEnabled(enabled: Boolean!, id: ID!): AdminDiscount!
 
   """
-  Partial update. NOT_FOUND when the discount doesn't exist. NOT_APPLICABLE (CONFLICT-class) when the input touches code/type/currency on a discount with currentUses > 0 - those fields are frozen post-first-apply so historical cart/order snapshots stay valid.
+  Partial update. NOT_FOUND when the discount doesn't exist. NOT_APPLICABLE (CONFLICT-class) when the input touches code/type/currency on a discount with currentUses > 0 - those fields are frozen once an order redeems the code so historical order snapshots stay valid.
   """
   update(id: ID!, input: UpdateDiscountInput!): AdminDiscount!
 }
@@ -7921,7 +7921,7 @@ input UpdateCartItemInput {
 }
 
 """
-Partial-update payload. All fields optional - caller passes only what changes. `code`, `type`, `currency` are immutable after first apply (repo enforces `currentUses=0` filter when those are touched).
+Partial-update payload. All fields optional - caller passes only what changes. `code`, `type`, `currency` are immutable once an order has redeemed the code (repo enforces `currentUses=0` filter when those are touched); a cart still holding the old shape is refused at checkout.
 """
 input UpdateDiscountInput {
   code: String
