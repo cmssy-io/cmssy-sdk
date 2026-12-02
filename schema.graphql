@@ -3570,6 +3570,7 @@ input OAuthLoginInput {
   idToken: String!
   locale: String
   marketingConsent: Boolean
+  mfaCode: String
   name: String
   provider: String!
 }
