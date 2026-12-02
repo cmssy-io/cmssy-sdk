@@ -845,6 +845,13 @@ enum BackgroundJobVia {
   spotlight
 }
 
+enum BillingAuthority {
+  CMSSY
+  FREE
+  STRIPE
+  TRIAL
+}
+
 """
 One structured block advisory. blockAdvisories[i] is the source of blockWarnings[i] on the same write result.
 """
@@ -870,6 +877,7 @@ enum BlockAdvisoryCode {
   FIELD_COPY_DROPPED
   FIELD_IN_WRONG_BUCKET
   FIELD_MOVED
+  MEDIA_ALT_IGNORED
   PATTERN_NEVER_RUN
   RESTORED_MEDIA_UNMATCHED
   RULE_VIOLATION
@@ -4682,21 +4690,26 @@ type OrganizationAuditLogQueries {
 type OrganizationBilling {
   addonOffer: OrganizationAddonOffer
   addons: OrganizationAddons!
+
+  """
+  Who decides this organization's plan: a Stripe subscription, cmssy (a plan set up without a subscription), a cardless trial, or nobody (Free). Delivery keeps serving past the Content API request and transfer limits only for STRIPE and CMSSY.
+  """
+  authority: BillingAuthority!
   billingCycle: String
   cancelAtPeriodEnd: Boolean!
   currency: String
   currentPeriodEnd: DateTime
+
+  """
+  Whether the organization has a Stripe customer, and so may have invoices to show.
+  """
+  hasStripeCustomer: Boolean!
   interval: String
   isTrial: Boolean!
   paymentMethod: PaymentMethod
   pendingCycleChange: PendingBillingCycleChange
   pendingPlanChange: PendingPlanChange
   priceAmount: Int
-
-  """
-  Whether a paid subscription backs this organization. Only then does delivery keep serving past the Content API request and transfer limits.
-  """
-  provisioned: Boolean!
   renewsAt: DateTime
   seatsIncluded: Int
   subscriptionStatus: String
