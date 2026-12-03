@@ -506,7 +506,7 @@ type ApiToken {
 type ApiTokenMutations {
   create(input: CreateApiTokenInput!): ApiTokenWithSecret!
   delete(id: ID!): DeletionResult!
-  regenerate(id: ID!): ApiTokenWithSecret!
+  regenerate(currentPassword: String, id: ID!, mfaCode: String): ApiTokenWithSecret!
   update(id: ID!, input: UpdateApiTokenInput!): ApiToken!
 }
 
@@ -537,7 +537,7 @@ type AssetToken {
 }
 
 type AssetTokenMutations {
-  create(expiresAt: DateTime, name: String!): AssetTokenWithSecret!
+  create(currentPassword: String, expiresAt: DateTime, mfaCode: String, name: String!): AssetTokenWithSecret!
   delete(id: String!): DeletionResult!
 }
 
@@ -622,6 +622,8 @@ enum AuditLogAction {
   WEBHOOK_UPDATED
   WORKSPACE_BRAND_CONTEXT_UPDATED
   WORKSPACE_DRAFT_SECRET_REGENERATED
+  WORKSPACE_EXPORT_DOWNLOADED
+  WORKSPACE_EXPORT_STARTED
   WORKSPACE_SETTINGS_UPDATED
 }
 
@@ -666,7 +668,7 @@ type AuthMutations {
   oauthLogin(input: OAuthLoginInput!): AuthResponse!
   refreshToken(refreshToken: String!): AuthResponse!
   requestPasswordReset(email: String!): UserAuthResponse!
-  resetPassword(newPassword: String!, token: String!): UserAuthResponse!
+  resetPassword(newPassword: String!, revokeApiTokens: Boolean = true, token: String!): UserAuthResponse!
   signup(input: SignupInput!): AuthResponse!
   ssoCallback(code: String!, locale: String, state: String!): AuthResponse!
   ssoStart(email: String!): SsoStart!
@@ -1313,7 +1315,7 @@ type CartConfig {
   maxQuantityPerItem: Int!
   orderFields: [OrderField!]!
   pricesIncludeTax: Boolean!
-  reservationTtlMinutes: Int
+  reservationTtlMinutes: Int!
 
   """
   Days after delivery a buyer can still request a return; null means no limit.
@@ -1358,6 +1360,10 @@ input CartConfigInput {
   """
   orderFields: [OrderFieldInput!]
   pricesIncludeTax: Boolean
+
+  """
+  How long a storefront checkout order holds its stock without a payment, in minutes, 1 to 43200 (30 days). Null is refused; omitted leaves the stored value unchanged.
+  """
   reservationTtlMinutes: Int
   returnWindowDays: Int
 
@@ -1438,7 +1444,7 @@ type CartMutations {
   applyDiscount(channel: String, code: String!, workspaceId: ID!): Cart!
 
   """
-  Convert the active cart into an order (public, rate-limited). Attaches the site member as customer when logged in; otherwise a guest order with the supplied customerEmail. A discount use is counted here, not on applyDiscount: when the applied code was used up, switched off, expired, deleted or changed since it was applied, checkout fails with NOT_APPLICABLE and reason DISCOUNT_UNAVAILABLE, writes no order and leaves the cart active - remove the code and check out again.
+  Convert the active cart into an order (public, rate-limited). Attaches the site member as customer when logged in; otherwise a guest order with the supplied customerEmail. A discount use is counted here, not on applyDiscount: when the applied code was used up, switched off, expired, deleted or changed since it was applied, checkout fails with NOT_APPLICABLE and reason DISCOUNT_UNAVAILABLE, writes no order and leaves the cart active - remove the code and check out again. One email address (compared without case, +tags and Gmail dots) may place 5 orders an hour per workspace; once 5 are placed, further checkouts fail with TOO_MANY_REQUESTS (checkouts sent at the same moment can each get through). A checkout that writes no order does not count.
   """
   checkout(input: CheckoutInput!): PublicOrder!
 
@@ -1597,7 +1603,9 @@ type CompanyRoleDefinition {
 }
 
 input CreateApiTokenInput {
+  currentPassword: String
   expiresInDays: Int
+  mfaCode: String
   name: String!
   workspaceId: ID
 }
@@ -3475,6 +3483,7 @@ type Mutation {
   viewer: ViewerMutations!
   webhook: WebhookMutations!
   workspace: WorkspaceMutations!
+  workspaceExport: WorkspaceExportMutations!
   workspaceOAuthApps: WorkspaceOAuthAppMutations!
 }
 
@@ -3546,7 +3555,7 @@ type OAuthConnectableWorkspace {
 
 type OAuthConsentMutations {
   """Approves the request and returns the URL to send the browser to."""
-  approve(requestId: ID!, scopes: [String!]!, workspaceIds: [ID!]!): String!
+  approve(currentPassword: String, mfaCode: String, requestId: ID!, scopes: [String!]!, workspaceIds: [ID!]!): String!
 
   """Refuses the request and returns the URL to send the browser to."""
   deny(requestId: ID!): String!
@@ -4741,7 +4750,7 @@ type OrganizationLimits {
   maxMembers: Int!
 
   """
-  Orders the organization may take per usage period, pooled across its workspaces. Null is unlimited.
+  Paid orders the organization may take per usage period, pooled across its workspaces: an order placed in the period counts once it has a payment and is not canceled. Checked when an order is placed, as a soft cap - a payment is never refused. Null is unlimited.
   """
   maxOrdersMonth: Int
 
@@ -4870,7 +4879,7 @@ type OrganizationWorkspaceUsage {
   membersCount: Int!
 
   """
-  Orders this workspace created in the organization's current usage period and did not cancel.
+  Paid orders this workspace placed in the organization's current usage period and did not cancel - an order counts once it has a payment.
   """
   ordersCount: Int!
   pagesCount: Int!
@@ -5269,7 +5278,7 @@ type PooledUsage {
   membersCount: Int!
 
   """
-  Orders created since the organization's usage period started and not cancelled, pooled across its workspaces.
+  Paid orders placed since the organization's usage period started and not canceled, pooled across its workspaces - an order counts once it has a payment.
   """
   ordersCount: Int!
   pagesCount: Int!
@@ -6620,6 +6629,7 @@ type Query {
   viewer: ViewerQueries!
   webhook: WebhookQueries!
   workspace: WorkspaceQueries!
+  workspaceExport: WorkspaceExportQueries!
   workspaceOAuthApps: WorkspaceOAuthAppQueries!
 }
 
@@ -8349,6 +8359,11 @@ type User {
   """
   pendingEmail: String
   profile: UserProfile!
+
+  """
+  Whether confirming it is you takes the password, not a recent sign-in. Only on the signed-in account itself; null for anyone else.
+  """
+  proofNeedsPassword: Boolean
   updatedAt: DateTime!
   username: String
 
@@ -8421,7 +8436,7 @@ type ViewerMutations {
   """
   Change the password, or set one on an account that has none. Signs out every other device and returns fresh tokens for this one.
   """
-  changePassword(currentPassword: String, mfaCode: String, newPassword: String!): AuthResponse!
+  changePassword(currentPassword: String, mfaCode: String, newPassword: String!, revokeApiTokens: Boolean = true): AuthResponse!
   confirmMfa(code: String!): [String!]!
   deleteAccount: DeletionResult!
   disableMfa(code: String!): MfaStatus!
@@ -8439,7 +8454,7 @@ type ViewerMutations {
   setMarketingConsent(granted: Boolean!): User!
 
   """End every session of this account, on every device."""
-  signOutEverywhere: Boolean!
+  signOutEverywhere(revokeApiTokens: Boolean = false): Boolean!
   updateLocale(locale: String!): User!
   updateProfile(input: UpdateProfileInput!): User!
 }
@@ -8597,6 +8612,95 @@ The currencies the workspace prices in, resolved the way pricing resolves them -
 type WorkspaceCurrencies {
   additionalCurrencies: [String!]!
   defaultCurrency: String!
+}
+
+"""
+One zip archive of a workspace's content and media, built in the background. Kept for 7 days after it is ready.
+"""
+type WorkspaceExport {
+  error: String
+  expiresAt: DateTime
+  failureReason: WorkspaceExportFailureReason
+  fileName: String!
+  finishedAt: DateTime
+  id: ID!
+  progress: WorkspaceExportProgress!
+  requestedByName: String
+  sizeBytes: Float
+  startedAt: DateTime!
+  status: WorkspaceExportStatus!
+}
+
+type WorkspaceExportDownload {
+  expiresAt: DateTime!
+  url: String!
+}
+
+"""
+Why an export stopped: `stalled` made no progress for too long, `deadline` was not ready within 24 hours, `mediaChanged` saw a media file replaced or removed while it was being copied, `storageUnavailable` could not reach storage, `unexpected` failed on an error the admin cannot act on.
+"""
+enum WorkspaceExportFailureReason {
+  deadline
+  mediaChanged
+  stalled
+  storageUnavailable
+  unexpected
+}
+
+type WorkspaceExportList {
+  hasMore: Boolean!
+
+  """Whether an export of this workspace is queued or running, on any page."""
+  inProgress: Boolean!
+  items: [WorkspaceExport!]!
+
+  """When the next export may start; null when one may start now."""
+  nextStartAllowedAt: DateTime
+  total: Int!
+}
+
+type WorkspaceExportMutations {
+  """
+  A short-lived link to a ready export's archive. Each call is recorded in the audit log; a failed audit write is logged and does not withhold the link.
+  """
+  downloadUrl(id: ID!): WorkspaceExportDownload!
+
+  """
+  Starts a zip export of the current workspace. One may run at a time, and a new one may start 24 hours after the last.
+  """
+  start: WorkspaceExport!
+}
+
+enum WorkspaceExportPhase {
+  close
+  collections
+  media
+  workspace
+}
+
+type WorkspaceExportProgress {
+  collectionsDone: Int!
+  collectionsTotal: Int!
+  mediaDone: Int!
+
+  """Media files to copy; counted when the media phase starts."""
+  mediaTotal: Int!
+  phase: WorkspaceExportPhase!
+}
+
+type WorkspaceExportQueries {
+  """
+  Exports of the current workspace, newest first. Requires workspace:export.
+  """
+  list(limit: Int = 10, offset: Int = 0): WorkspaceExportList!
+}
+
+enum WorkspaceExportStatus {
+  expired
+  failed
+  queued
+  ready
+  running
 }
 
 """
