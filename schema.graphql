@@ -7559,6 +7559,7 @@ input SignupAttributionInput {
 
 input SignupInput {
   attribution: SignupAttributionInput
+  captchaToken: String
   email: String!
   locale: String
   marketingConsent: Boolean
