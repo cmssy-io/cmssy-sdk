@@ -585,6 +585,8 @@ enum AuditLogAction {
   PAGE_PUBLISHED
   PAGE_PURGED
   PAGE_RESTORED
+  PAGE_SCHEDULE_CHANGED
+  PAGE_SCHEDULE_FAILED
   PAGE_SETTINGS_UPDATED
   PAGE_STAGE_CHANGED
   PAGE_UNPUBLISHED
@@ -658,6 +660,7 @@ The machine surface the write came through. Absent on a write made in a browser 
 """
 enum AuditLogVia {
   MCP
+  SCHEDULE
   SPOTLIGHT
 }
 
@@ -4931,6 +4934,14 @@ type Page {
 
   """Region settings as last published."""
   publishedLayoutRegionSettings: [LayoutRegionSettings!]!
+  scheduleFailure: PageScheduleFailure
+
+  """
+  The user who set the pending publish schedule, or the pending unpublish schedule when no publish is pending. Fire time acts on their behalf.
+  """
+  scheduledBy: ID
+  scheduledPublishAt: DateTime
+  scheduledUnpublishAt: DateTime
   schemaPropertyMap: JSON
   schemaType: String
   seoDescription: JSON
@@ -5085,10 +5096,20 @@ type PageMutations {
   revertToPublished(id: ID!): Page
   save(input: SavePageInput!): Page
   saveDevDraft(input: SaveDevDraftInput!): PageDevDraft!
+
+  """
+  Schedule this page to be published and/or unpublished at a future time. An omitted argument leaves that schedule unchanged; null clears it.
+  """
+  schedulePublish(id: ID!, publishAt: DateTime, unpublishAt: DateTime): Page
   setDevPreviewMode(active: Boolean!): Boolean!
   takeOverLock(pageId: ID!): PagePresenceState!
   togglePublish(id: ID!): Page
   transitionStage(pageId: ID!, stageId: String!): Page
+
+  """
+  Take the page off the site. Unlike togglePublish it never publishes a page that is already down.
+  """
+  unpublish(id: ID!): Page
   updateLayout(input: UpdatePageLayoutInput!): Page
   updateSettings(input: UpdatePageSettingsInput!): Page
 }
@@ -5126,6 +5147,28 @@ type PageQueries {
   presence(pageId: ID!): PagePresenceState!
   resolvedLayouts(pageId: ID!, usePublished: Boolean): [ResolvedLayout!]!
   trash: [TrashedPage!]!
+}
+
+enum PageScheduleAction {
+  PUBLISH
+  UNPUBLISH
+}
+
+"""
+Why the last scheduled publish or unpublish of this page could not be carried out. Cleared by a new schedule or a manual publish or unpublish of the same kind.
+"""
+type PageScheduleFailure {
+  action: PageScheduleAction!
+  at: DateTime!
+  message: String!
+  reason: PageScheduleFailureReason!
+}
+
+enum PageScheduleFailureReason {
+  BLOCK_RULES
+  NOT_FOUND
+  PERMISSION
+  STAGE
 }
 
 input PageSelectorFilterInput {
