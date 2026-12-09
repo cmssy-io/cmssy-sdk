@@ -919,7 +919,6 @@ input BlockDataInput {
   advanced: JSON
   blockVersion: String
   content: JSON
-  defaultLanguage: String
   id: String!
   metadata: JSON
   settings: JSON
@@ -2518,9 +2517,26 @@ type FormMutations {
 
 type FormQueries {
   get(formId: ID!): Form
-  list(limit: Int = 50, skip: Int = 0, status: String): FormListResponse!
+  list(
+    """Rows per page, 50 by default and at most 100."""
+    limit: Int = 50
+    search: String
+
+    """Rows to skip. A skip above 10,000 is refused."""
+    skip: Int = 0
+    status: String
+  ): FormListResponse!
   submission(submissionId: ID!): FormSubmission
-  submissions(formId: ID, limit: Int = 50, skip: Int = 0, status: String): FormSubmissionListResponse!
+  submissions(
+    formId: ID
+
+    """Rows per page, 50 by default and at most 100."""
+    limit: Int = 50
+
+    """Rows to skip. A skip above 10,000 is refused."""
+    skip: Int = 0
+    status: String
+  ): FormSubmissionListResponse!
   submissionsForContext(formId: ID!, limit: Int = 20, offset: Int = 0, status: String): PublicFormSubmissionListResult!
 }
 
@@ -2709,7 +2725,6 @@ input LayoutBlockInput {
   advanced: JSON
   blockVersion: String
   content: JSON
-  defaultLanguage: String
   id: String!
   isActive: Boolean
   metadata: JSON
@@ -7364,14 +7379,14 @@ input SavePageInput {
   displayName: JSON
   expectedVersion: Int
   id: String
-  name: String!
+  name: String
   pageType: String
   parentId: String
   published: Boolean
   seoDescription: JSON
   seoKeywords: [String!]
   seoTitle: JSON
-  slug: String!
+  slug: String
 }
 
 """SEO analysis result for a page"""
