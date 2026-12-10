@@ -4917,6 +4917,7 @@ type Page {
   """
   blockWarnings: [String!]
   blocks: [BlockData!]!
+  contentVersion: Int!
   createdAt: DateTime!
   createdBy: String!
   customFields: [PageCustomField!]!
@@ -4926,6 +4927,7 @@ type Page {
   hasUnpublishedLayoutChanges: Boolean!
   id: String!
   inheritsLayout: Boolean!
+  lastChangeSource: PageChangeSource
   layoutBlocks: [LayoutBlock!]!
 
   """
@@ -5020,6 +5022,15 @@ type PageBulkSkipped {
   reason: PageBulkSkipReason!
 }
 
+enum PageChangeSource {
+  ai
+  api
+  bulk
+  editor
+  restore
+  schedule
+}
+
 type PageComment {
   author: CommentUser!
   blockId: String
@@ -5100,15 +5111,15 @@ type PageMutations {
   move(input: MovePageInput!): Page
   patchBlockContent(input: PatchBlockContentInput!): Page
   promoteDevDraft(input: PromoteDevDraftInput!): Page
-  publish(expectedVersion: Int, id: ID!): Page
+  publish(expectedVersion: Int, id: ID!, idempotencyKey: String): Page
   publishContent(id: ID!): Page
   publishLayout(id: ID!): Page
   purgeTrash(id: ID!): DeletionResult!
   restore(id: ID!): Page!
-  restoreVersion(expectedVersion: Int!, pageId: ID!, version: Int!): Page
+  restoreVersion(expectedVersion: Int!, idempotencyKey: String, pageId: ID!, version: Int!): Page
   revertContentToPublished(id: ID!): Page
   revertLayoutToPublished(id: ID!): Page
-  revertToPublished(id: ID!): Page
+  revertToPublished(expectedVersion: Int, id: ID!, idempotencyKey: String): Page
   save(input: SavePageInput!): Page
   saveDevDraft(input: SaveDevDraftInput!): PageDevDraft!
 
@@ -5119,18 +5130,20 @@ type PageMutations {
   setDevPreviewMode(active: Boolean!): Boolean!
   takeOverLock(pageId: ID!): PagePresenceState!
   togglePublish(id: ID!): Page
-  transitionStage(pageId: ID!, stageId: String!): Page
+  transitionStage(expectedVersion: Int, idempotencyKey: String, pageId: ID!, stageId: String!): Page
 
   """
   Take the page off the site. Unlike togglePublish it never publishes a page that is already down.
   """
-  unpublish(id: ID!): Page
+  unpublish(expectedVersion: Int, id: ID!, idempotencyKey: String): Page
   updateLayout(input: UpdatePageLayoutInput!): Page
   updateSettings(input: UpdatePageSettingsInput!): Page
 }
 
 type PagePresenceState {
+  contentVersion: Int!
   editors: [PagePresenceUser!]!
+  lastChangeSource: PageChangeSource
   lockHeldByMe: Boolean!
   lockHolderId: ID
   lockHolderName: String
@@ -7377,8 +7390,14 @@ input SavePageInput {
   customFields: [PageCustomFieldInput!]
   description: String
   displayName: JSON
+  expectedContentVersion: Int
   expectedVersion: Int
   id: String
+
+  """
+  Makes a retry of an update to an existing page replay instead of writing twice. Ignored when the save creates a page (no id).
+  """
+  idempotencyKey: String
   name: String
   pageType: String
   parentId: String
@@ -8163,7 +8182,9 @@ input UpdateOrganizationSettingsInput {
 }
 
 input UpdatePageLayoutInput {
+  expectedContentVersion: Int
   expectedVersion: Int
+  idempotencyKey: String
   inheritsLayout: Boolean
   layoutBlocks: [LayoutBlockInput!]
   layoutOverrides: [LayoutOverrideInput!]
@@ -8176,8 +8197,10 @@ input UpdatePageSettingsInput {
   customFields: JSON
   description: String
   displayName: JSON
+  expectedContentVersion: Int
   expectedVersion: Int
   id: String!
+  idempotencyKey: String
   name: String
   order: Int
   pageType: String
