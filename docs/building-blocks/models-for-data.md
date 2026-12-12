@@ -174,9 +174,13 @@ import { CmssyRecordPreview } from "@cmssy/react/client";
 import { cmssy } from "@/cmssy.config";
 
 export const revalidate = 3600;
+const cache = { revalidate };
 
 export async function generateStaticParams() {
-  const products = await getCmssyRecords(cmssy, "product", { limit: 100 });
+  const products = await getCmssyRecords(cmssy, "product", {
+    limit: 100,
+    cache,
+  });
   return products.items.map((product) => ({ slug: String(product.data.slug) }));
 }
 
@@ -186,7 +190,7 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const product = await getCmssyRecord(cmssy, "product", { slug });
+  const product = await getCmssyRecord(cmssy, "product", { slug }, { cache });
   if (!product) notFound();
 
   return (
@@ -211,8 +215,12 @@ What happens when an editor opens the record:
 Visitors get the static page: `getCmssyRecord` reads `draftMode()`, which does
 not make a route dynamic, and a draft render is never written to the page cache.
 
-Three things to know:
+Five things to know:
 
+- **Pass `cache`.** It tags the read with the tag `/api/revalidate` clears, so
+  a record that is saved, published or unpublished reaches this page when the
+  `content.changed` webhook fires. Without it the page waits out `revalidate`,
+  and an unpublished record stays public until then.
 - **The draft route must exist.** The proxy turns draft mode on through
   `app/api/draft/route.ts` (`createDraftRoute`, written by `cmssy init`). With
   the route somewhere else, pass `createCmssyProxy(cmssy, { draftRoute })`.
