@@ -22,8 +22,8 @@ export function CmssyRecordPreview(props: CmssyRecordPreviewProps) {
     [router],
   );
   const navigate = useCallback(
-    (url: string, options: { refresh: boolean }) => {
-      const moved = url !== window.location.href;
+    (url: string, options: { refresh: boolean; from: string }) => {
+      const moved = url !== options.from;
       if (moved) router.replace(url, { scroll: false });
       if (options.refresh || !moved) router.refresh();
     },

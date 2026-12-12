@@ -57,7 +57,10 @@ describe("@cmssy/next/client CmssyRecordPreview", () => {
 
 describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
   interface DraftPassed {
-    navigate: (url: string, options: { refresh: boolean }) => void;
+    navigate: (
+      url: string,
+      options: { refresh: boolean; from: string },
+    ) => void;
     applied?: { id: string; digest: string | null; fields: string[] };
   }
 
@@ -72,9 +75,16 @@ describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
   const DRAFT = `${HERE}&cmssyDraft=abc&cmssyDraftToken=1.ab`;
 
   it("shows a draft by moving to its address in place, without scrolling or asking twice", () => {
-    draftPassed().navigate(DRAFT, { refresh: false });
+    draftPassed().navigate(DRAFT, { refresh: false, from: HERE });
 
     expect(router.replace.mock.calls).toEqual([[DRAFT, { scroll: false }]]);
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("clears a draft it is still heading to by moving back, not by refreshing the address it is on", () => {
+    draftPassed().navigate(HERE, { refresh: false, from: DRAFT });
+
+    expect(router.replace.mock.calls).toEqual([[HERE, { scroll: false }]]);
     expect(router.refresh).not.toHaveBeenCalled();
   });
 
@@ -82,7 +92,7 @@ describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
     vi.stubGlobal("window", { location: { href: DRAFT } });
     const element = CmssyRecordPreview({}) as ReactElement<DraftPassed>;
 
-    element.props.navigate(HERE, { refresh: true });
+    element.props.navigate(HERE, { refresh: true, from: DRAFT });
 
     expect(router.replace.mock.calls).toEqual([[HERE, { scroll: false }]]);
     expect(router.refresh).toHaveBeenCalledTimes(1);
@@ -92,7 +102,7 @@ describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
   });
 
   it("fetches the page again when the address does not change", () => {
-    draftPassed().navigate(HERE, { refresh: false });
+    draftPassed().navigate(HERE, { refresh: false, from: HERE });
 
     expect(router.refresh).toHaveBeenCalledTimes(1);
     expect(router.replace).not.toHaveBeenCalled();

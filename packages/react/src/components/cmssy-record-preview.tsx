@@ -36,7 +36,7 @@ export interface CmssyRecordDraftApplied {
 export interface CmssyRecordPreviewProps {
   editorOrigin?: string | string[];
   refresh?: (url: string) => void;
-  navigate?: (url: string, options: { refresh: boolean }) => void;
+  navigate?: (url: string, options: { refresh: boolean; from: string }) => void;
   applied?: CmssyRecordDraftApplied;
 }
 
@@ -146,6 +146,7 @@ export function CmssyRecordPreview({
   const originsRef = useRef(origins);
   originsRef.current = origins;
   const editorRef = useRef<string | null>(null);
+  const requestedRef = useRef<{ from: string; url: string } | null>(null);
   const canDraft = navigate !== undefined && applied !== undefined;
   const appliedId = applied?.id;
 
@@ -159,6 +160,22 @@ export function CmssyRecordPreview({
       event.preventDefault();
     };
     const onSubmit = (event: SubmitEvent) => event.preventDefault();
+    const heading = (): string => {
+      const here = window.location.href;
+      const requested = requestedRef.current;
+      if (requested && requested.from === here) return requested.url;
+      requestedRef.current = null;
+      return here;
+    };
+    const move = (
+      go: NonNullable<CmssyRecordPreviewProps["navigate"]>,
+      from: string,
+      url: string,
+      refresh: boolean,
+    ) => {
+      requestedRef.current = { from: window.location.href, url };
+      go(url, { refresh, from });
+    };
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window.parent) return;
       const saved = parseRecordSavedMessage(event.data, event.origin, allowed);
@@ -172,24 +189,26 @@ export function CmssyRecordPreview({
         );
         if (!draft) return;
         editorRef.current = event.origin;
-        go(
+        const from = heading();
+        move(
+          go,
+          from,
           recordDraftUrl(
-            window.location.href,
+            from,
             draft.draft !== undefined && draft.token !== undefined
               ? { draft: draft.draft, token: draft.token }
               : null,
             draft.credential,
           ),
-          { refresh: false },
+          false,
         );
         return;
       }
       editorRef.current = event.origin;
       postRecordRefreshing(window.parent, event.origin);
-      if (go && hasRecordDraftParams(window.location.href)) {
-        go(recordDraftUrl(window.location.href, null, saved.credential), {
-          refresh: true,
-        });
+      const from = go ? heading() : window.location.href;
+      if (go && hasRecordDraftParams(from)) {
+        move(go, from, recordDraftUrl(from, null, saved.credential), true);
         return;
       }
       const soft = refreshRef.current;

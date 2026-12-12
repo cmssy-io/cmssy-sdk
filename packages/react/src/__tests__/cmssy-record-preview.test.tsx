@@ -457,10 +457,12 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
     tell(draft, EDITOR);
 
     const base = `${page()}?cmssyPreview=1&cmssySecret=old`;
+    const one = `${base}&cmssyDraft=one&cmssyDraftToken=1.aa`;
+    const two = `${base}&cmssyDraft=two&cmssyDraftToken=2.bb`;
     expect(navigate.mock.calls).toEqual([
-      [`${base}&cmssyDraft=one&cmssyDraftToken=1.aa`, { refresh: false }],
-      [`${base}&cmssyDraft=two&cmssyDraftToken=2.bb`, { refresh: false }],
-      [base, { refresh: false }],
+      [one, { refresh: false, from: base }],
+      [two, { refresh: false, from: one }],
+      [base, { refresh: false, from: two }],
     ]);
     expect(refresh).not.toHaveBeenCalled();
     expect(kept()).toBeNull();
@@ -474,12 +476,16 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
     tell({ ...draft, draft: "one", token: "1.aa", credential: "new" }, EDITOR);
     tell({ ...draft, credential: "newer" }, EDITOR);
 
+    const one = `${page()}?cmssyPreview=1&cmssySecret=new&cmssyDraft=one&cmssyDraftToken=1.aa`;
     expect(navigate.mock.calls).toEqual([
       [
-        `${page()}?cmssyPreview=1&cmssySecret=new&cmssyDraft=one&cmssyDraftToken=1.aa`,
-        { refresh: false },
+        one,
+        { refresh: false, from: `${page()}?cmssyPreview=1&cmssySecret=old` },
       ],
-      [`${page()}?cmssyPreview=1&cmssySecret=newer`, { refresh: false }],
+      [
+        `${page()}?cmssyPreview=1&cmssySecret=newer`,
+        { refresh: false, from: one },
+      ],
     ]);
   });
 
@@ -528,11 +534,69 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
     tell({ ...saved, credential: "new" }, EDITOR);
 
     expect(navigate.mock.calls).toEqual([
-      [`${page()}?cmssyPreview=1&cmssySecret=new`, { refresh: true }],
+      [
+        `${page()}?cmssyPreview=1&cmssySecret=new`,
+        {
+          refresh: true,
+          from: `${page()}?cmssyPreview=1&cmssySecret=old&cmssyDraft=one&cmssyDraftToken=1.aa`,
+        },
+      ],
     ]);
     expect(refresh).not.toHaveBeenCalled();
     expect(kept()).toBeNull();
     expect(editor.postMessage.mock.calls).toEqual([[refreshing, EDITOR]]);
+  });
+
+  it("clears a draft whose navigation has not reached the address yet", () => {
+    const navigate = vi.fn();
+    mountWith("?cmssyPreview=1&cmssySecret=old", { navigate, applied: none });
+    const base = `${page()}?cmssyPreview=1&cmssySecret=old`;
+    const one = `${base}&cmssyDraft=one&cmssyDraftToken=1.aa`;
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+    tell(draft, EDITOR);
+
+    expect(window.location.href).toBe(base);
+    expect(navigate.mock.calls).toEqual([
+      [one, { refresh: false, from: base }],
+      [base, { refresh: false, from: one }],
+    ]);
+  });
+
+  it("after a save drops a draft whose navigation has not reached the address yet", () => {
+    const navigate = vi.fn();
+    const refresh = vi.fn();
+    mountWith("?cmssyPreview=1&cmssySecret=old", {
+      navigate,
+      refresh,
+      applied: none,
+    });
+    const base = `${page()}?cmssyPreview=1&cmssySecret=old`;
+    const one = `${base}&cmssyDraft=one&cmssyDraftToken=1.aa`;
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+    tell(saved, EDITOR);
+
+    expect(navigate.mock.calls).toEqual([
+      [one, { refresh: false, from: base }],
+      [base, { refresh: true, from: one }],
+    ]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("forgets a navigation it asked for once the address has moved on", () => {
+    const navigate = vi.fn();
+    mountWith("?cmssyPreview=1", { navigate, applied: none });
+    const base = `${page()}?cmssyPreview=1`;
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+    window.history.replaceState(null, "", "/p/hub?cmssyPreview=1&ref=a");
+    tell({ ...draft, draft: "two", token: "2.bb" }, EDITOR);
+
+    expect(navigate.mock.calls[1]).toEqual([
+      `${base}&ref=a&cmssyDraft=two&cmssyDraftToken=2.bb`,
+      { refresh: false, from: `${base}&ref=a` },
+    ]);
   });
 
   it("after a save with no draft on the address refreshes as it always did", () => {
