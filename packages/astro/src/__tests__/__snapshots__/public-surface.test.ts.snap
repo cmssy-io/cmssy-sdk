@@ -12,6 +12,8 @@ exports[`@cmssy/astro public surface > exports exactly these names 1`] = `
   "createCmssyClient",
   "defineCmssyConfig",
   "defineCmssyLayout",
+  "getCmssyRecord",
+  "getCmssyRecords",
   "loadCmssyPage",
   "localizeHref",
   "mintCmssyEditToken",

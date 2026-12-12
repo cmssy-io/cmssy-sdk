@@ -8,6 +8,8 @@ export {
   defineCmssyConfig,
   defineCmssyLayout,
   createCmssyClient,
+  getCmssyRecord,
+  getCmssyRecords,
   typedOperation,
   isVerifiedEditUrl,
   CMSSY_EDIT_TOKEN_HEADER,
@@ -20,6 +22,10 @@ export {
 } from "@cmssy/core";
 export type {
   CmssyClient,
+  CmssyModelRecord,
+  CmssyRecordList,
+  FetchCmssyRecordOptions,
+  FetchCmssyRecordsOptions,
   CmssyConfig,
   CmssyEnvConfig,
   CmssyOperation,

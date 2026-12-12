@@ -4,6 +4,7 @@ import {
   CMSSY_SECRET_QUERY_PARAM,
   applyCmssyCsp,
   isVerifiedEditUrl,
+  isVerifiedPreviewUrl,
   type CmssyConfig,
 } from "@cmssy/core";
 import {
@@ -97,13 +98,22 @@ export function cmssyMiddleware(
       }
     }
 
+    const preview =
+      !underEditRoute && (await isVerifiedPreviewUrl(context.url, config));
+    const framed = (response: Response): Response => {
+      if (preview) {
+        applyCmssyCsp(response, { editorOrigin: config.editorOrigin });
+      }
+      return response;
+    };
+
     const prefix = `/${locale}`;
     const prefixed = pathname === prefix || pathname.startsWith(`${prefix}/`);
     if (options.stripLocalePrefix && prefixed) {
       const { defaultLocale } = await resolveSiteLocales(config);
       if (locale !== defaultLocale) {
         const stripped = withoutDuplicateSlashes(pathname.slice(prefix.length));
-        return next(`${stripped}${context.url.search}`);
+        return framed(await next(`${stripped}${context.url.search}`));
       }
     }
 
@@ -121,6 +131,6 @@ export function cmssyMiddleware(
       return response;
     }
 
-    return next();
+    return framed(await next());
   };
 }

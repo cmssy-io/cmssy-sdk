@@ -159,6 +159,91 @@ which is exactly why the component narrows every value instead of casting.
 **3. Register it** in `cmssy/blocks.ts` - or scaffold steps 2-3 with
 `cmssy add block testimonials` and swap the generated fields for the relation.
 
+## A page per record, opened in the editor
+
+A model with a URL pattern (`/products/{slug}`, set on the model in cmssy) has a
+page per record on your site. That page is a route of your own - cmssy does not
+render it. Read the record with `getCmssyRecord` and the cmssy editor can open
+the record on that page, the form beside it, before the record is published.
+
+```tsx
+// app/products/[slug]/page.tsx
+import { notFound } from "next/navigation";
+import { getCmssyRecord, getCmssyRecords } from "@cmssy/next/server";
+import { CmssyRecordPreview } from "@cmssy/react/client";
+import { cmssy } from "@/cmssy.config";
+
+export const revalidate = 3600;
+
+export async function generateStaticParams() {
+  const products = await getCmssyRecords(cmssy, "product", { limit: 100 });
+  return products.items.map((product) => ({ slug: String(product.data.slug) }));
+}
+
+export default async function ProductPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const product = await getCmssyRecord(cmssy, "product", { slug });
+  if (!product) notFound();
+
+  return (
+    <main>
+      <CmssyRecordPreview />
+      <h1>{String(product.data.name)}</h1>
+    </main>
+  );
+}
+```
+
+What happens when an editor opens the record:
+
+1. The editor frames `<your site>/products/<slug>?cmssyPreview=1&cmssySecret=...`.
+2. `createCmssyProxy` verifies the credential against `CMSSY_DRAFT_SECRET` and
+   renders the same path in Next draft mode. Nothing is stored in the browser.
+3. `getCmssyRecord` sees draft mode and asks the delivery API for the
+   unpublished record as well.
+4. `CmssyRecordPreview` stops links and forms on the page from navigating while
+   it is framed.
+
+Visitors get the static page: `getCmssyRecord` reads `draftMode()`, which does
+not make a route dynamic, and a draft render is never written to the page cache.
+
+Three things to know:
+
+- **The draft route must exist.** The proxy turns draft mode on through
+  `app/api/draft/route.ts` (`createDraftRoute`, written by `cmssy init`). With
+  the route somewhere else, pass `createCmssyProxy(cmssy, { draftRoute })`.
+- **`dynamicParams = false` hides unpublished records.** An unpublished slug is
+  not in `generateStaticParams`, so Next answers 404 before your page runs.
+  Leave `dynamicParams` at its default on a record route.
+- **Vercel Deployment Protection blocks the preview** on a protected
+  deployment: the proxy fetches the page from the deployment itself. Preview
+  records on a deployment the editor can reach without signing in to Vercel.
+
+On Astro and React Router the same read takes the request, and there is no
+draft mode involved - the page renders per request already:
+
+```ts
+// Astro: src/pages/products/[slug].astro (server-rendered)
+import { getCmssyRecord } from "@cmssy/astro";
+const product = await getCmssyRecord(cmssy, Astro.request, "product", {
+  slug: Astro.params.slug,
+});
+
+// React Router: app/routes/products.$slug.tsx
+import { getCmssyRecord } from "@cmssy/remix";
+export async function loader({ request, params }: LoaderFunctionArgs) {
+  return getCmssyRecord(cmssy, request, "product", { slug: params.slug });
+}
+```
+
+A prerendered Astro page has no request to verify, so it shows published
+records only. `cmssyMiddleware` lets the editor frame a verified preview; on
+React Router, send `createCmssyHeaders` from the record route.
+
 ## The development flow
 
 Developing a block against real content never requires cloning pages

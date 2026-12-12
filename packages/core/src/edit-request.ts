@@ -4,6 +4,7 @@ import { cmssySecretsMatch } from "./secret-match";
 export const CMSSY_EDIT_HEADER = "x-cmssy-edit";
 export const CMSSY_EDIT_QUERY_PARAM = "cmssyEdit";
 export const CMSSY_SECRET_QUERY_PARAM = "cmssySecret";
+export const CMSSY_PREVIEW_QUERY_PARAM = "cmssyPreview";
 export const CMSSY_EDIT_URL_TOKEN_PAGE = "cmssy:edit-url";
 export const CMSSY_EDIT_TOKEN_CAPABILITY = "edit-token";
 export const CMSSY_DRAFT_TOKEN_CAPABILITY = "draft-token";
@@ -32,6 +33,18 @@ export async function isVerifiedEditUrl(
   config: { draftSecret: string },
 ): Promise<boolean> {
   if (!url.searchParams.getAll(CMSSY_EDIT_QUERY_PARAM).includes("1")) {
+    return false;
+  }
+  const provided = url.searchParams.get(CMSSY_SECRET_QUERY_PARAM);
+  if (!provided || !config.draftSecret) return false;
+  return cmssyEditCredentialMatches(provided, config.draftSecret);
+}
+
+export async function isVerifiedPreviewUrl(
+  url: { searchParams: EditSearchParams },
+  config: { draftSecret: string },
+): Promise<boolean> {
+  if (!url.searchParams.getAll(CMSSY_PREVIEW_QUERY_PARAM).includes("1")) {
     return false;
   }
   const provided = url.searchParams.get(CMSSY_SECRET_QUERY_PARAM);

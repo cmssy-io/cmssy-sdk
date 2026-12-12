@@ -11,6 +11,8 @@ exports[`@cmssy/remix public surface > exports exactly these names 1`] = `
   "createCmssyLoader",
   "defineCmssyConfig",
   "defineCmssyLayout",
+  "getCmssyRecord",
+  "getCmssyRecords",
   "isVerifiedEditUrl",
   "localizeHref",
   "mintCmssyEditToken",

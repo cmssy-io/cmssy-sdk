@@ -1,0 +1,254 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { CMSSY_EDIT_URL_TOKEN_PAGE, mintCmssyEditToken } from "@cmssy/core";
+import { cmssyPreviewResponse } from "../preview-proxy";
+
+const SECRET = "draft-secret-1234";
+const CONFIG = { draftSecret: SECRET, editorOrigin: "https://app.cmssy.io" };
+
+interface Call {
+  url: URL;
+  cookie: string | null;
+  headers: Headers;
+  redirect: RequestRedirect | undefined;
+  method: string | undefined;
+}
+
+function stubSite(options: { bypass?: string | null; page?: Response } = {}) {
+  const bypass = options.bypass === undefined ? "bypass-id" : options.bypass;
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: URL | string, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init.headers);
+      calls.push({
+        url,
+        cookie: headers.get("cookie"),
+        headers,
+        redirect: init.redirect,
+        method: init.method,
+      });
+      if (url.pathname.endsWith("/draft")) {
+        const response = new Response(null, { status: 307 });
+        response.headers.append("set-cookie", "visit=other; Path=/");
+        if (bypass) {
+          response.headers.append(
+            "set-cookie",
+            `__prerender_bypass=${bypass}; Path=/; HttpOnly; Secure; SameSite=None`,
+          );
+        }
+        return response;
+      }
+      return (
+        options.page ??
+        new Response("<h1>Draft hub</h1>", {
+          status: 200,
+          headers: {
+            "content-type": "text/html",
+            "set-cookie": "leak=1",
+            "content-length": "999",
+          },
+        })
+      );
+    }),
+  );
+  const draftCalls = () =>
+    calls.filter((call) => call.url.pathname.endsWith("/draft"));
+  const pageCalls = () =>
+    calls.filter((call) => !call.url.pathname.endsWith("/draft"));
+  return { calls, draftCalls, pageCalls };
+}
+
+let host = 0;
+const request = (
+  path: string,
+  init?: ConstructorParameters<typeof NextRequest>[1],
+) => new NextRequest(`https://shop${host}.test${path}`, init);
+const preview = (path: string, credential = SECRET) =>
+  `${path}${path.includes("?") ? "&" : "?"}cmssyPreview=1&cmssySecret=${encodeURIComponent(credential)}`;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  host += 1;
+});
+
+describe("cmssyPreviewResponse", () => {
+  it("renders the same path in draft mode and hands the page back", async () => {
+    const site = stubSite();
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/hub?ref=a")),
+      CONFIG,
+    );
+
+    expect(response?.status).toBe(200);
+    await expect(response?.text()).resolves.toBe("<h1>Draft hub</h1>");
+    const [page] = site.pageCalls();
+    expect(page?.url.pathname).toBe("/p/hub");
+    expect(page?.cookie).toBe("__prerender_bypass=bypass-id");
+    expect(page?.redirect).toBe("manual");
+  });
+
+  it("keeps the visitor query and drops the credential from the inner request", async () => {
+    const site = stubSite();
+
+    await cmssyPreviewResponse(request(preview("/p/hub?ref=a")), CONFIG);
+
+    const [page] = site.pageCalls();
+    expect(page?.url.search).toBe("?ref=a");
+  });
+
+  it("turns draft mode on with the credential it was given, never the raw secret", async () => {
+    const site = stubSite();
+    const token = await mintCmssyEditToken(SECRET, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+
+    await cmssyPreviewResponse(request(preview("/p/hub", token)), CONFIG);
+
+    const [draft] = site.draftCalls();
+    expect(draft?.url.pathname).toBe("/api/draft");
+    expect(draft?.url.searchParams.get("secret")).toBe(token);
+    expect(draft?.url.href).not.toContain(SECRET);
+    expect(draft?.redirect).toBe("manual");
+  });
+
+  it("reads the draft route the site names", async () => {
+    const site = stubSite();
+
+    await cmssyPreviewResponse(request(preview("/p/hub")), CONFIG, {
+      draftRoute: "/internal/draft",
+    });
+
+    expect(site.draftCalls()[0]?.url.pathname).toBe("/internal/draft");
+  });
+
+  it("stores nothing in the browser and lets the editor frame the page", async () => {
+    stubSite();
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/hub")),
+      CONFIG,
+    );
+
+    expect(response?.headers.get("set-cookie")).toBeNull();
+    expect(response?.headers.get("content-length")).toBeNull();
+    expect(response?.headers.get("content-type")).toBe("text/html");
+    expect(response?.headers.get("content-security-policy")).toBe(
+      "frame-ancestors https://app.cmssy.io",
+    );
+  });
+
+  it("replaces a bypass cookie the caller sent and keeps their other cookies", async () => {
+    const site = stubSite();
+
+    await cmssyPreviewResponse(
+      request(preview("/p/hub"), {
+        headers: { cookie: "session=abc; __prerender_bypass=forged" },
+      }),
+      CONFIG,
+    );
+
+    expect(site.pageCalls()[0]?.cookie).toBe(
+      "session=abc; __prerender_bypass=bypass-id",
+    );
+  });
+
+  it("forwards only the headers a page render needs", async () => {
+    const site = stubSite();
+
+    await cmssyPreviewResponse(
+      request(preview("/p/hub"), {
+        headers: {
+          "accept-language": "pl",
+          authorization: "Bearer visitor",
+          "x-cmssy-edit": "1",
+        },
+      }),
+      CONFIG,
+    );
+
+    const headers = site.pageCalls()[0]?.headers;
+    expect(headers?.get("accept-language")).toBe("pl");
+    expect(headers?.get("authorization")).toBeNull();
+    expect(headers?.get("x-cmssy-edit")).toBeNull();
+  });
+
+  it("asks for the bypass value once per site", async () => {
+    const site = stubSite();
+
+    await cmssyPreviewResponse(request(preview("/p/hub")), CONFIG);
+    await cmssyPreviewResponse(request(preview("/p/mat")), CONFIG);
+
+    expect(site.draftCalls()).toHaveLength(1);
+    expect(site.pageCalls()).toHaveLength(2);
+  });
+
+  it("passes a missing record through as the page answered it", async () => {
+    stubSite({ page: new Response("gone", { status: 404 }) });
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/nope")),
+      CONFIG,
+    );
+
+    expect(response?.status).toBe(404);
+  });
+
+  it("leaves a forged credential to the public page, without touching the draft route", async () => {
+    const site = stubSite();
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/hub", "guessed-secret-0000")),
+      CONFIG,
+    );
+
+    expect(response).toBeNull();
+    expect(site.calls).toHaveLength(0);
+  });
+
+  it("leaves a visitor request alone", async () => {
+    const site = stubSite();
+
+    await expect(
+      cmssyPreviewResponse(request("/p/hub"), CONFIG),
+    ).resolves.toBeNull();
+    expect(site.calls).toHaveLength(0);
+  });
+
+  it("leaves an editor request to the edit route", async () => {
+    const site = stubSite();
+
+    await expect(
+      cmssyPreviewResponse(request(`${preview("/about")}&cmssyEdit=1`), CONFIG),
+    ).resolves.toBeNull();
+    expect(site.calls).toHaveLength(0);
+  });
+
+  it("never replays a write", async () => {
+    const site = stubSite();
+
+    await expect(
+      cmssyPreviewResponse(
+        request(preview("/p/hub"), { method: "POST" }),
+        CONFIG,
+      ),
+    ).resolves.toBeNull();
+    expect(site.calls).toHaveLength(0);
+  });
+
+  it("falls back to the public page when the draft route sets no cookie, and asks again next time", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const site = stubSite({ bypass: null });
+
+    await expect(
+      cmssyPreviewResponse(request(preview("/p/hub")), CONFIG),
+    ).resolves.toBeNull();
+    await cmssyPreviewResponse(request(preview("/p/hub")), CONFIG);
+
+    expect(site.draftCalls()).toHaveLength(2);
+    expect(site.pageCalls()).toHaveLength(0);
+  });
+});

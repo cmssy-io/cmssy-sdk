@@ -3,6 +3,7 @@ import {
   CMSSY_EDIT_URL_TOKEN_PAGE,
   cmssyEditCredentialMatches,
   isVerifiedEditUrl,
+  isVerifiedPreviewUrl,
 } from "../edit-request";
 import { mintCmssyEditToken } from "../edit-token";
 
@@ -113,6 +114,65 @@ describe("isVerifiedEditUrl", () => {
   it("refuses a wrong credential", async () => {
     await expect(
       isVerifiedEditUrl(editUrl("1700000000000.abcd"), { draftSecret: SECRET }),
+    ).resolves.toBe(false);
+  });
+});
+
+describe("isVerifiedPreviewUrl", () => {
+  const previewUrl = (query: string) =>
+    new URL(`https://site.example/p/hub?${query}`);
+
+  it("accepts the preview flag with the draft secret", async () => {
+    await expect(
+      isVerifiedPreviewUrl(
+        previewUrl(`cmssyPreview=1&cmssySecret=${SECRET}`),
+        { draftSecret: SECRET },
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it("accepts the preview flag with an edit-url token", async () => {
+    const token = await mintCmssyEditToken(SECRET, {
+      page: CMSSY_EDIT_URL_TOKEN_PAGE,
+    });
+    await expect(
+      isVerifiedPreviewUrl(
+        previewUrl(`cmssyPreview=1&cmssySecret=${encodeURIComponent(token)}`),
+        { draftSecret: SECRET },
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it("refuses a wrong secret", async () => {
+    await expect(
+      isVerifiedPreviewUrl(
+        previewUrl("cmssyPreview=1&cmssySecret=not-the-secret-at-all"),
+        { draftSecret: SECRET },
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("refuses the right secret without the preview flag", async () => {
+    await expect(
+      isVerifiedPreviewUrl(previewUrl(`cmssySecret=${SECRET}`), {
+        draftSecret: SECRET,
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("does not read the edit flag as a preview", async () => {
+    await expect(
+      isVerifiedPreviewUrl(previewUrl(`cmssyEdit=1&cmssySecret=${SECRET}`), {
+        draftSecret: SECRET,
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("refuses everything when the site has no draft secret", async () => {
+    await expect(
+      isVerifiedPreviewUrl(previewUrl("cmssyPreview=1&cmssySecret="), {
+        draftSecret: "",
+      }),
     ).resolves.toBe(false);
   });
 });
