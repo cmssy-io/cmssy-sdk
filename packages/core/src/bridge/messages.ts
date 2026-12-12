@@ -54,13 +54,21 @@ export function resolveInitialTarget(editorOrigin: string | string[]): string {
   return list.find((origin) => origin === referrerOrigin) ?? list[0]!;
 }
 
+function isOrigin(value: string): boolean {
+  try {
+    return new URL(value).origin === value;
+  } catch {
+    return false;
+  }
+}
+
 export function recordPreviewTargets(
   editorOrigin: string | string[],
   known: string | null,
 ): string[] {
   const list = (Array.isArray(editorOrigin) ? editorOrigin : [editorOrigin])
     .map((origin) => normalizeOrigin(origin))
-    .filter((origin) => origin === "*" || URL.canParse(origin));
+    .filter((origin) => origin === "*" || isOrigin(origin));
   if (list.includes("*")) return ["*"];
   const candidates = [
     known,

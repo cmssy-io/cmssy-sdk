@@ -474,6 +474,17 @@ describe("recordPreviewTargets", () => {
     expect(recordPreviewTargets([""], null)).toEqual([]);
   });
 
+  it("needs no URL.canParse, which older browsers lack", () => {
+    vi.spyOn(URL, "canParse").mockImplementation(() => {
+      throw new TypeError("URL.canParse is not a function");
+    });
+
+    expect(recordPreviewTargets(["https://cmssy.io", "nope"], null)).toEqual([
+      "https://cmssy.io",
+    ]);
+    vi.restoreAllMocks();
+  });
+
   it("keeps a development wildcard as the only target", () => {
     expect(
       recordPreviewTargets(["https://cmssy.io", "*"], "https://a.dev"),
