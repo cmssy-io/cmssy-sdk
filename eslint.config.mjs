@@ -1,4 +1,6 @@
 // @ts-check
+// `pnpm lint` passes this file with --config: ESLint 10 otherwise reads the nearest config to each file,
+// and packages/cli/assets/init/eslint.config.mjs is a template for a consumer's app, not a config of this repo
 
 import js from "@eslint/js";
 import { defineConfig, globalIgnores } from "eslint/config";
