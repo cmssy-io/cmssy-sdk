@@ -99,13 +99,13 @@ describe("v5 codemod", () => {
     expect(notes?.[0]).toContain("getCmssyUser is gone from the SDK");
   });
 
-  it("does not rewrite CmssyLink to an entry point that does not exist", () => {
+  it("does not rewrite CmssyLink to the client entry, which has no link", () => {
     const { code, notes } = transform(
       'import { CmssyLink } from "@cmssy/next";',
     );
 
     expect(code).not.toContain("@cmssy/next/client");
-    expect(entrySurface().has("@cmssy/next/client")).toBe(false);
+    expect(exportsOf("@cmssy/next/client").has("CmssyLink")).toBe(false);
     expect(notes?.[0]).toContain("next/link plus localizeHref");
   });
 

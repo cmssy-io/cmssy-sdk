@@ -173,3 +173,22 @@ export type EditorToAppMessage =
 export function isProtocolCompatible(version: number): boolean {
   return version === PROTOCOL_VERSION;
 }
+
+export const CMSSY_RECORD_REFRESH_CAPABILITY = "record-refresh";
+
+export interface RecordPreviewReadyMessage {
+  type: "cmssy:record-preview-ready";
+  protocolVersion: number;
+  capabilities: string[];
+}
+
+export interface RecordSavedMessage {
+  type: "cmssy:record-saved";
+  protocolVersion: number;
+  credential?: string;
+}
+
+export interface RecordRefreshingMessage {
+  type: "cmssy:record-refreshing";
+  protocolVersion: number;
+}

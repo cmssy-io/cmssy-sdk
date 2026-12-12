@@ -1,4 +1,7 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { defineConfig } from "tsup";
+
+const CLIENT_OUTPUTS = ["dist/client.js", "dist/client.cjs"];
 
 export default defineConfig({
   entry: [
@@ -6,6 +9,7 @@ export default defineConfig({
     "src/server.ts",
     "src/middleware.ts",
     "src/testing.ts",
+    "src/client.tsx",
   ],
   format: ["esm", "cjs"],
   dts: true,
@@ -19,4 +23,12 @@ export default defineConfig({
     /^next/,
     /^@cmssy\/(react|core)/,
   ],
+  async onSuccess() {
+    for (const file of CLIENT_OUTPUTS) {
+      const code = await readFile(file, "utf8");
+      if (!code.startsWith('"use client"')) {
+        await writeFile(file, `"use client";\n${code}`);
+      }
+    }
+  },
 });

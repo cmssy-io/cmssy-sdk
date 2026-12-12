@@ -304,6 +304,23 @@ reads `draftMode()`.
 accepts the token as `secret`). The cmssy admin then sends tokens instead of
 the secret to that site.
 
+A model record's own page talks to the editor with three more messages:
+
+| Export                            | Signature                                                              |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| `postRecordPreviewReady`          | `(target, targetOrigins, capabilities) => void`                        |
+| `recordPreviewTargets`            | `(editorOrigin, known) => string[]` - the origins to announce to       |
+| `parseRecordSavedMessage`         | `(data, origin, expectedOrigin) => RecordSavedMessage \| null`         |
+| `postRecordRefreshing`            | `(target, targetOrigin) => void`                                       |
+| `CMSSY_RECORD_REFRESH_CAPABILITY` | `"record-refresh"`                                                     |
+
+The page posts `cmssy:record-preview-ready` (`RecordPreviewReadyMessage`:
+`capabilities`). The editor posts `cmssy:record-saved` (`RecordSavedMessage`:
+optional `credential`, a fresh value for `cmssySecret`). The page answers
+`cmssy:record-refreshing` (`RecordRefreshingMessage`) and shows the saved data;
+that answer is the whole acknowledgement - no message follows when the refresh
+is done, and the page announces itself again only if it reloaded.
+
 Message types: `AppToEditorMessage`, `EditorToAppMessage`, `ReadyMessage`,
 `SelectMessage`, `PatchMessage`, `ClickMessage`, `BoundsMessage`,
 `ParentReadyMessage`, `InvisibleBlocksMessage`.
@@ -568,8 +585,15 @@ Client-only editor bridge: `CmssyLazyEditor`, `CmssyLazyLayout`,
 `CmssyEditablePage`, `CmssyEditableLayout`, `useEditBridge`, `EditBridgeConfig`.
 
 `CmssyRecordPreview` renders nothing. On a page framed by the editor with
-`?cmssyPreview=1` it stops links and form submits from navigating; anywhere
-else it does nothing. Put it on a model record's own route.
+`?cmssyPreview=1` it stops links and form submits from navigating, posts
+`cmssy:record-preview-ready` to the editor, and on `cmssy:record-saved` answers
+`cmssy:record-refreshing` and reloads the page with its scroll position kept;
+anywhere else it does nothing. Put it on a model record's own route. Props
+(`CmssyRecordPreviewProps`): `editorOrigin` (default `https://cmssy.io` and
+`https://www.cmssy.io`; entries that are not origins are ignored) and `refresh`,
+`(url) => void` - when given, a save calls it with the address to show instead
+of reloading, so a router can refresh its data in place. On Next import the
+component from `@cmssy/next/client`, which passes `refresh` for you.
 
 `EditBridgeConfig` is `{ editorOrigin, schemas?, blockMeta?, layoutRegions? }`.
 `layoutRegions` is the site's `config.layout.regions`; when present it rides
@@ -828,6 +852,13 @@ client.query(document, variables, {
 It wraps the global `fetch` and adds nothing else, so `@cmssy/core` stays
 framework-neutral: the `fetch` option it already had is the whole seam.
 
+### `@cmssy/next/client`
+
+`CmssyRecordPreview` for Next: the component from `@cmssy/react/client`, but a
+save refreshes the route's data in place (`router.refresh()`, or
+`router.replace(url, { scroll: false })` when the editor sends a new
+credential) instead of reloading the document. Props: `editorOrigin`.
+
 ### `@cmssy/next/middleware`
 
 | Export                      | Signature                                                      |
@@ -844,7 +875,9 @@ framework-neutral: the `fetch` option it already had is the whole seam.
 `createCmssyProxy` is the whole middleware, in the order it has to happen:
 answer a verified record preview (`?cmssyPreview=1&cmssySecret=...`) by rendering
 the same path in draft mode - it reads the bypass value from `draftRoute`
-(default `/api/draft`) and sets no cookie in the browser - then resolve the
+(default `/api/draft`) and sets no cookie in the browser; a data refresh from
+that page (`sec-fetch-dest: empty`) is not fetched but carries the draft cookie
+through the rest of the proxy - then resolve the
 language, rewrite verified editor traffic onto `/cmssy-edit` carrying
 that language and the edit flag, apply the CSP, and strip the language prefix if
 `stripLocalePrefix` is set.

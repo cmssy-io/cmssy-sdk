@@ -224,6 +224,7 @@ export { CMSSY_LOCALE_HEADER } from "./locale";
 export {
   PROTOCOL_VERSION,
   SHORTCUT_ACTIONS,
+  CMSSY_RECORD_REFRESH_CAPABILITY,
   isProtocolCompatible,
 } from "./bridge/protocol";
 export type {
@@ -245,11 +246,18 @@ export type {
   ParentReadyMessage,
   ViewportMessage,
   EditorToAppMessage,
+  RecordPreviewReadyMessage,
+  RecordRefreshingMessage,
+  RecordSavedMessage,
 } from "./bridge/protocol";
 export {
   postToEditor,
   parseEditorMessage,
   normalizeOrigin,
+  recordPreviewTargets,
+  postRecordPreviewReady,
+  postRecordRefreshing,
+  parseRecordSavedMessage,
 } from "./bridge/messages";
 export type { PostTarget } from "./bridge/messages";
 export {

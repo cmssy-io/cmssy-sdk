@@ -35,12 +35,14 @@ function exportedNames(file: string): Set<string> {
 }
 
 function sourceFor(directory: string, dist: string): string | null {
-  const source = join(
+  const base = join(
     PACKAGES,
     directory,
-    dist.replace(/^\.\/dist\//, "src/").replace(/\.js$/, ".ts"),
+    dist.replace(/^\.\/dist\//, "src/").replace(/\.js$/, ""),
   );
-  return existsSync(source) ? source : null;
+  return (
+    [`${base}.ts`, `${base}.tsx`].find((source) => existsSync(source)) ?? null
+  );
 }
 
 let cached: Map<string, Set<string>> | null = null;

@@ -1,5 +1,11 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`@cmssy/next public surface > exports exactly these names from /client 1`] = `
+[
+  "CmssyRecordPreview",
+]
+`;
+
 exports[`@cmssy/next public surface > exports exactly these names from /middleware 1`] = `
 [
   "CMSSY_EDIT_HEADER",
@@ -55,6 +61,7 @@ exports[`@cmssy/next public surface > exports exactly these names from the root 
 exports[`@cmssy/next public surface > publishes exactly these subpaths 1`] = `
 [
   ".",
+  "./client",
   "./middleware",
   "./server",
   "./testing",

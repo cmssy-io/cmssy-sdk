@@ -236,6 +236,128 @@ describe("createCmssyProxy cookies", () => {
     expect(fetched).toEqual(["/internal/draft", "/p/hub"]);
   });
 
+  describe("a data refresh from a record preview", () => {
+    function stubRefreshSite() {
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: URL | string) => {
+          const url = new URL(String(input));
+          fetched.push(url.pathname);
+          if (url.pathname === "/api/draft") {
+            return new Response(null, {
+              status: 307,
+              headers: { "set-cookie": "__prerender_bypass=id; Path=/" },
+            });
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: {
+                public: {
+                  siteConfig: {
+                    defaultLanguage: "no",
+                    enabledLanguages: ["no", "en"],
+                  },
+                },
+              },
+            }),
+          };
+        }),
+      );
+      return fetched;
+    }
+    const refresh = (host: string, path: string, headers = {}) =>
+      new NextRequest(
+        `https://${host}.test${path}?ref=a&cmssyPreview=1&cmssySecret=${CONFIG.draftSecret}`,
+        { headers: { "sec-fetch-dest": "empty", ...headers } },
+      );
+
+    it("goes on through the proxy in draft mode instead of fetching the page", async () => {
+      const fetched = stubRefreshSite();
+      const proxy = createCmssyProxy(CONFIG);
+
+      const response = await proxy(
+        refresh("refresh-a", "/p/hub", { cookie: "session=abc" }),
+      );
+
+      expect(fetched).not.toContain("/p/hub");
+      const rewritten = new URL(rewrittenTo(response) ?? "");
+      expect(rewritten.pathname).toBe("/p/hub");
+      expect(rewritten.search).toBe("?ref=a");
+      expect(forwarded(response, "cookie")).toBe(
+        "session=abc; __prerender_bypass=id",
+      );
+      expect(forwarded(response, CMSSY_LOCALE_HEADER)).toBe("no");
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("content-security-policy")).toContain(
+        "frame-ancestors https://app.cmssy.io",
+      );
+      expect(response.headers.get("set-cookie")).toBeNull();
+    });
+
+    it("strips the language prefix and names the language, as a page load does", async () => {
+      stubRefreshSite();
+      const proxy = createCmssyProxy(CONFIG, { stripLocalePrefix: true });
+
+      const response = await proxy(refresh("refresh-b", "/en/p/hub"));
+
+      const rewritten = new URL(rewrittenTo(response) ?? "");
+      expect(rewritten.pathname).toBe("/p/hub");
+      expect(rewritten.search).toBe("?ref=a");
+      expect(forwarded(response, CMSSY_LOCALE_HEADER)).toBe("en");
+      expect(forwarded(response, "cookie")).toBe("__prerender_bypass=id");
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+    });
+
+    it("refuses an edit flag and a language the client sent", async () => {
+      stubRefreshSite();
+      const proxy = createCmssyProxy(CONFIG);
+
+      const response = await proxy(
+        refresh("refresh-c", "/p/hub", {
+          [CMSSY_EDIT_HEADER]: "1",
+          [CMSSY_LOCALE_HEADER]: "de",
+        }),
+      );
+
+      expect(forwarded(response, CMSSY_EDIT_HEADER)).toBeNull();
+      expect(forwarded(response, CMSSY_LOCALE_HEADER)).toBe("no");
+    });
+
+    it("keeps the cookies the site writes next to the draft cookie", async () => {
+      stubRefreshSite();
+      const proxy = createCmssyProxy(CONFIG, {
+        cookies: () => [{ name: "session", value: "fresh" }],
+      });
+
+      const response = await proxy(
+        refresh("refresh-d", "/p/hub", { cookie: "session=old" }),
+      );
+
+      expect(forwarded(response, "cookie")).toBe(
+        "__prerender_bypass=id; session=fresh",
+      );
+    });
+
+    it("is an ordinary visit when the credential is forged", async () => {
+      stubRefreshSite();
+      const proxy = createCmssyProxy(CONFIG);
+
+      const response = await proxy(
+        new NextRequest(
+          "https://refresh-e.test/p/hub?cmssyPreview=1&cmssySecret=guessed-secret-0000",
+          { headers: { "sec-fetch-dest": "empty" } },
+        ),
+      );
+
+      expect(rewrittenTo(response)).toBeNull();
+      expect(forwarded(response, "cookie")).toBeNull();
+      expect(response.headers.get("cache-control")).toBeNull();
+    });
+  });
+
   it("treats an unverified record preview as an ordinary visit", async () => {
     stubSiteConfig();
     const proxy = createCmssyProxy(CONFIG);

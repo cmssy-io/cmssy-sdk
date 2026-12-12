@@ -4,7 +4,11 @@ import type { CmssyConfig } from "@cmssy/core";
 import { applyCmssyCsp } from "@cmssy/core";
 import { CMSSY_EDIT_HEADER } from "@cmssy/core";
 import { cmssyEditRewrite } from "../edit-middleware";
-import { cmssyPreviewResponse } from "../preview-proxy";
+import {
+  cmssyPreviewRefreshCookie,
+  cmssyPreviewResponse,
+  withoutPreviewParams,
+} from "../preview-proxy";
 import { CMSSY_LOCALE_HEADER, localeForPathname } from "@cmssy/core/internal/locale";
 
 export interface CmssyProxyCookie {
@@ -50,14 +54,20 @@ export function createCmssyProxy(
   return async function cmssyProxy(request: NextRequest): Promise<NextResponse> {
     const { pathname } = request.nextUrl;
 
-    const preview = await cmssyPreviewResponse(request, config, {
+    const refreshCookie = await cmssyPreviewRefreshCookie(request, config, {
       draftRoute: options.draftRoute,
     });
-    if (preview) return preview;
+    if (!refreshCookie) {
+      const preview = await cmssyPreviewResponse(request, config, {
+        draftRoute: options.draftRoute,
+      });
+      if (preview) return preview;
+    }
 
     const requestHeaders = new Headers(request.headers);
     requestHeaders.delete(CMSSY_EDIT_HEADER);
     requestHeaders.delete(CMSSY_LOCALE_HEADER);
+    if (refreshCookie) requestHeaders.set("cookie", refreshCookie);
 
     const writes = (await options.cookies?.(request)) ?? [];
     if (writes.length > 0) {
@@ -67,6 +77,10 @@ export function createCmssyProxy(
       );
     }
     const persist = <T extends NextResponse>(response: T): T => {
+      if (refreshCookie) {
+        response.headers.set("cache-control", "private, no-store");
+        applyCmssyCsp(response, { editorOrigin: config.editorOrigin });
+      }
       for (const write of writes) {
         response.cookies.set(write.name, write.value, {
           ...DEFAULT_COOKIE_OPTIONS,
@@ -96,11 +110,20 @@ export function createCmssyProxy(
         const url = request.nextUrl.clone();
         url.pathname = pathname.slice(locale.length + 1) || "/";
         return persist(
-          NextResponse.rewrite(url, { request: { headers: requestHeaders } }),
+          NextResponse.rewrite(refreshCookie ? withoutPreviewParams(url) : url, {
+            request: { headers: requestHeaders },
+          }),
         );
       }
     }
 
+    if (refreshCookie) {
+      return persist(
+        NextResponse.rewrite(withoutPreviewParams(request.nextUrl), {
+          request: { headers: requestHeaders },
+        }),
+      );
+    }
     return persist(NextResponse.next({ request: { headers: requestHeaders } }));
   };
 }

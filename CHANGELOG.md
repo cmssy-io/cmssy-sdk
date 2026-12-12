@@ -6,6 +6,38 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.41.0
+
+**Nothing to do for an existing app.** New: a record page framed by the cmssy
+editor shows a saved change without the editor reloading the frame.
+
+- **`CmssyRecordPreview` talks to the editor.** Framed with `?cmssyPreview=1`
+  it announces itself (`cmssy:record-preview-ready`, with what it can do), and
+  when the editor says a record was saved (`cmssy:record-saved`) it answers
+  `cmssy:record-refreshing` and shows the saved data itself. Messages from any
+  origin but the editor's are ignored.
+- **On Next, import it from the new `@cmssy/next/client`.** That one refreshes
+  the route's data in place (`router.refresh()`): no document reload, scroll
+  position kept. `createCmssyProxy` answers that refresh in draft mode, with
+  the language, the prefix strip and your `cookies` applied as on a page load.
+  A browser that sends no `Sec-Fetch-Dest` (Safari before 16.4) loads the
+  whole page instead. The `@cmssy/react/client` export keeps working and
+  reloads the page, restoring the scroll position; Astro and React Router use
+  it, and a `refresh` prop lets a router refresh in place instead.
+- `cmssy:record-refreshing` is the whole acknowledgement: nothing follows when
+  the refresh is done.
+- **`editorOrigin` prop.** The component trusts `https://cmssy.io` and
+  `https://www.cmssy.io` by default. A site that sets `CMSSY_EDITOR_ORIGIN`
+  passes the same value: `<CmssyRecordPreview
+  editorOrigin={resolveEditorOrigin(cmssy.editorOrigin)} />`. The config is
+  server-only: resolve it in the server component, the Astro frontmatter or the
+  loader and pass the result down. `resolveEditorOrigin` is now exported from
+  `@cmssy/remix` too.
+- New in `@cmssy/core`: `CMSSY_RECORD_REFRESH_CAPABILITY`,
+  `postRecordPreviewReady`, `postRecordRefreshing`, `parseRecordSavedMessage`,
+  `recordPreviewTargets`, and the message types. `CmssyRecordPreviewProps` is
+  exported from `@cmssy/react/client` and `@cmssy/next/client`.
+
 ## 19.40.0
 
 **Nothing to do for an existing app.** New: a model record opens in the cmssy
