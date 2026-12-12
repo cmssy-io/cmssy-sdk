@@ -54,3 +54,54 @@ describe("@cmssy/next/client CmssyRecordPreview", () => {
     expect(router.refresh).not.toHaveBeenCalled();
   });
 });
+
+describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
+  interface DraftPassed {
+    navigate: (url: string, options: { refresh: boolean }) => void;
+    applied?: { id: string; digest: string | null; fields: string[] };
+  }
+
+  function draftPassed(applied?: DraftPassed["applied"]): DraftPassed {
+    vi.stubGlobal("window", { location: { href: HERE } });
+    const element = CmssyRecordPreview(
+      applied ? { applied } : {},
+    ) as ReactElement<DraftPassed>;
+    return element.props;
+  }
+
+  const DRAFT = `${HERE}&cmssyDraft=abc&cmssyDraftToken=1.ab`;
+
+  it("shows a draft by moving to its address in place, without scrolling or asking twice", () => {
+    draftPassed().navigate(DRAFT, { refresh: false });
+
+    expect(router.replace.mock.calls).toEqual([[DRAFT, { scroll: false }]]);
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("after a save moves to the clean address and then fetches it from the server again", () => {
+    vi.stubGlobal("window", { location: { href: DRAFT } });
+    const element = CmssyRecordPreview({}) as ReactElement<DraftPassed>;
+
+    element.props.navigate(HERE, { refresh: true });
+
+    expect(router.replace.mock.calls).toEqual([[HERE, { scroll: false }]]);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(router.replace.mock.invocationCallOrder[0]).toBeLessThan(
+      router.refresh.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("fetches the page again when the address does not change", () => {
+    draftPassed().navigate(HERE, { refresh: false });
+
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("hands on what the server render applied", () => {
+    const applied = { id: "a", digest: "d1", fields: ["title"] };
+
+    expect(draftPassed(applied).applied).toBe(applied);
+    expect(draftPassed().applied).toBeUndefined();
+  });
+});
