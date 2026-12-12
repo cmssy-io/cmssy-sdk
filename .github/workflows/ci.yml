@@ -21,6 +21,8 @@ jobs:
 
       - run: pnpm -r build
 
+      - run: pnpm lint
+
       - run: pnpm -r typecheck
 
       - run: pnpm -r test

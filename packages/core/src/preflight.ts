@@ -114,8 +114,7 @@ async function postPreflightQuery<Result, Variables>(
   } catch (error) {
     return { kind: "network", error };
   }
-  let envelope: { data?: Result; errors?: PreflightGraphqlError[] } | null =
-    null;
+  let envelope: { data?: Result; errors?: PreflightGraphqlError[] } | null;
   try {
     envelope = (await response.json()) as {
       data?: Result;

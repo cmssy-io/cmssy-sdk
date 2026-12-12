@@ -167,14 +167,14 @@ describe("defineBlock", () => {
 
 describe("the schema types the content", () => {
   it("gives a required field a required key, and everything else an optional one", () => {
-    const props = {
+    const _props = {
       headline: fields.text({ required: true }),
       subtitle: fields.text(),
       columns: fields.number(),
       featured: fields.boolean(),
     };
 
-    expectTypeOf<BlockProps<typeof props>["content"]>().toEqualTypeOf<{
+    expectTypeOf<BlockProps<typeof _props>["content"]>().toEqualTypeOf<{
       headline: string;
       subtitle?: string;
       columns?: number;
@@ -183,13 +183,13 @@ describe("the schema types the content", () => {
   });
 
   it("narrows a select to its own options, and a media field by `multiple`", () => {
-    const props = {
+    const _props = {
       align: fields.select({ options: ["left", "center"], required: true }),
       tags: fields.multiselect({ options: ["new", "sale"], required: true }),
       cover: fields.media({ required: true }),
       gallery: fields.media({ multiple: true, required: true }),
     };
-    type Content = BlockProps<typeof props>["content"];
+    type Content = BlockProps<typeof _props>["content"];
 
     expectTypeOf<Content["align"]>().toEqualTypeOf<"left" | "center">();
     expectTypeOf<Content["tags"]>().toEqualTypeOf<("new" | "sale")[]>();
@@ -198,7 +198,7 @@ describe("the schema types the content", () => {
   });
 
   it("gives a repeater the shape of one row", () => {
-    const props = {
+    const _props = {
       items: fields.repeater({
         required: true,
         itemSchema: {
@@ -207,7 +207,7 @@ describe("the schema types the content", () => {
         },
       }),
     };
-    type Content = BlockProps<typeof props>["content"];
+    type Content = BlockProps<typeof _props>["content"];
 
     expectTypeOf<Content["items"]>().toEqualTypeOf<
       { label: string; href?: string }[]
@@ -215,9 +215,9 @@ describe("the schema types the content", () => {
   });
 
   it("REJECTS a component that reads a field the schema does not declare", () => {
-    const props = { headline: fields.text({ required: true }) };
+    const _props = { headline: fields.text({ required: true }) };
 
-    const Renamed = ({ content }: BlockProps<typeof props>) =>
+    const Renamed = ({ content }: BlockProps<typeof _props>) =>
       // @ts-expect-error - the schema says `headline`; there is no `heading`.
       content.heading;
 

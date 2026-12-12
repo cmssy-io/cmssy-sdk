@@ -360,7 +360,7 @@ describe("runTypes", () => {
     });
 
     it("fails, names the drift and writes nothing when a model changed", async () => {
-      const { deps, lines, cwd } = makeDeps();
+      const { deps, cwd } = makeDeps();
       await runTypes({}, deps);
       const before = readFileSync(join(cwd, "cmssy/models.ts"), "utf8");
 

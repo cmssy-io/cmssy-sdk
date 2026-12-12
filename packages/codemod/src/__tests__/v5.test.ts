@@ -8,7 +8,7 @@ import {
   SERVER_SYMBOLS,
   transform,
 } from "../v5";
-import { entrySurface, exportsOf } from "./entry-surface";
+import { exportsOf } from "./entry-surface";
 import NEXT4_EXPORTS from "./next4-exports.json";
 
 const DESTINATIONS: Array<[string, Set<string>]> = [

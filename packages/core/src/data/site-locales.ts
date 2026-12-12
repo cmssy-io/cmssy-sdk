@@ -4,7 +4,7 @@ import {
   type CmssyClientConfig,
 } from "../content/content-client";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
-import { SITE_CONFIG_QUERY, type CmssySiteConfig } from "./queries";
+import { SITE_CONFIG_QUERY } from "./queries";
 import { primeWorkspaceId } from "./settings-client";
 
 export type { CmssySiteLocales };

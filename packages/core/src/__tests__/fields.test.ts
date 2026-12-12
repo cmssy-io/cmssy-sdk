@@ -282,11 +282,11 @@ describe("a field's options are scoped to the field", () => {
   });
 
   it("still infers what the field declares about itself", () => {
-    const schema = {
+    const _schema = {
       heading: fields.text({ label: "Heading", required: true }),
       align: fields.select({ label: "Align", options: ["left", "right"] }),
     };
-    type Content = InferBlockContent<typeof schema>;
+    type Content = InferBlockContent<typeof _schema>;
 
     expectTypeOf<Content>().toEqualTypeOf<{
       heading: string;
@@ -319,14 +319,14 @@ describe("fields.object", () => {
   });
 
   it("types the content as the record its sub-fields declare", () => {
-    const schema = {
+    const _schema = {
       image,
       cover: fields.object({
         required: true,
         itemSchema: { alt: fields.text({ required: true }) },
       }),
     };
-    type Content = InferBlockContent<typeof schema>;
+    type Content = InferBlockContent<typeof _schema>;
 
     expectTypeOf<Content>().toEqualTypeOf<{
       cover: { alt: string };

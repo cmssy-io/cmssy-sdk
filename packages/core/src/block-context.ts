@@ -6,7 +6,6 @@ import type {
   CmssyBlockWorkspace,
   CmssyBlockPage,
   CmssyBlockContext,
-  CmssyPageData,
   BuildBlockContextExtra,
 } from "@cmssy/types";
 

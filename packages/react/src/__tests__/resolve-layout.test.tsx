@@ -155,16 +155,16 @@ describe("resolveCmssyLayout", () => {
         { id: "sidebar", settings: { width: fields.number() } },
       ],
     });
-    const declared = defineCmssyConfig({ ...CONFIG, layout });
+    const _declared = defineCmssyConfig({ ...CONFIG, layout });
     expectTypeOf<
-      CmssyLayoutResolution<typeof declared, "sidebar">["settings"]
+      CmssyLayoutResolution<typeof _declared, "sidebar">["settings"]
     >().toEqualTypeOf<{ width?: number } | null>();
     expectTypeOf<
-      CmssyLayoutResolution<typeof declared, "header">["settings"]
+      CmssyLayoutResolution<typeof _declared, "header">["settings"]
     >().toEqualTypeOf<Record<string, never> | null>();
-    const bare = defineCmssyConfig(CONFIG);
+    const _bare = defineCmssyConfig(CONFIG);
     expectTypeOf<
-      CmssyLayoutResolution<typeof bare, string>["settings"]
+      CmssyLayoutResolution<typeof _bare, string>["settings"]
     >().toEqualTypeOf<Record<string, unknown> | null>();
   });
 

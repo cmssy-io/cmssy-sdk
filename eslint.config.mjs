@@ -1,0 +1,26 @@
+// @ts-check
+
+import js from "@eslint/js";
+import { defineConfig, globalIgnores } from "eslint/config";
+import globals from "globals";
+import tseslint from "typescript-eslint";
+
+export default defineConfig(globalIgnores(["**/dist/"]), {
+  files: ["**/*.{js,mjs,cjs,jsx,ts,tsx}"],
+  extends: [js.configs.recommended, tseslint.configs.recommended],
+  languageOptions: { globals: globals.node },
+  rules: {
+    // a leading underscore marks a binding that exists only to be type-checked or skipped
+    "@typescript-eslint/no-unused-vars": [
+      "error",
+      {
+        argsIgnorePattern: "^_",
+        varsIgnorePattern: "^_",
+        caughtErrorsIgnorePattern: "^_",
+        destructuredArrayIgnorePattern: "^_",
+      },
+    ],
+    // an empty catch is how the bridge and the middleware say "best effort"
+    "no-empty": ["error", { allowEmptyCatch: true }],
+  },
+});

@@ -92,7 +92,7 @@ function stubBlockRectsCounting(counter: { n: number }) {
   }
 }
 
-function dropEvent(clientY: number, data: string | null, moveTarget?: Element) {
+function dropEvent(clientY: number, data: string | null) {
   const dt = {
     types: data ? ["application/x-cmssy-block"] : ["application/x-cmssy-move"],
     getData: (t: string) =>
