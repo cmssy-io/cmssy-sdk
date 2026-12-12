@@ -723,21 +723,42 @@ type AuthorizeSupportScreenshotUploadPayload {
 }
 
 """
-One background job of the workspace, in a shape shared by product bulk jobs and record imports.
+One background job of the workspace, in a shape shared by product bulk jobs, record imports and customer anonymizations.
 """
 type BackgroundJob {
+  """
+  Orders a customer anonymization read that are now anonymized; null on every other job.
+  """
+  anonymized: Int
+
   """
   The Spotlight conversation that started the job, returned only to the user who started it; null for any other start and for every other reader.
   """
   conversationId: ID
 
-  """Records created; null for a product bulk job."""
+  """
+  Records created; null for a product bulk job and a customer anonymization.
+  """
   created: Int
 
-  """Products deleted; null for a record import."""
+  """
+  True when the customer page would open: the record still exists in a model with sign-in on. Null on every job but a customer anonymization, and for a reader without `customers:view`.
+  """
+  customerExists: Boolean
+
+  """
+  The customer whose orders a customer anonymization erases; null on every other job.
+  """
+  customerId: ID
+
+  """
+  Products deleted; null for a record import and a customer anonymization.
+  """
   deleted: Int
 
-  """Rows that could not be written; null for a product bulk job."""
+  """
+  Rows that could not be written; null for a product bulk job and a customer anonymization.
+  """
   failed: Int
 
   """
@@ -747,25 +768,35 @@ type BackgroundJob {
   finishedAt: DateTime
   id: ID!
 
-  """Rows that failed validation; null for a product bulk job."""
+  """
+  Rows that failed validation; null for a product bulk job and a customer anonymization.
+  """
   invalid: Int
   kind: BackgroundJobKind!
 
   """True when the signed-in user started the job."""
   mine: Boolean!
 
-  """False once the job's model was deleted; the row keeps the stored name."""
-  modelExists: Boolean!
-  modelId: ID!
+  """
+  False once the job's model was deleted; the row keeps the stored name. Null on a customer anonymization.
+  """
+  modelExists: Boolean
 
-  """The model's name as stored on the job; it survives the model."""
-  modelName: String!
+  """Null on a customer anonymization."""
+  modelId: ID
 
-  """Set for a record import, null for a product bulk job."""
+  """
+  The model's name as stored on the job; it survives the model. Null on a customer anonymization.
+  """
+  modelName: String
+
+  """
+  Set for a record import, null for a product bulk job and a customer anonymization.
+  """
   phase: BackgroundJobPhase
 
   """
-  Rows or products worked through; for an import that is validating, the rows validated so far.
+  Rows, products or orders worked through; for an import that is validating, the rows validated so far.
   """
   processed: Int!
 
@@ -774,7 +805,9 @@ type BackgroundJob {
   """
   resumedConversationId: ID
 
-  """Products a delete left in place; null for a record import."""
+  """
+  Products a delete left in place, or orders an anonymization could not erase yet; null for a record import.
+  """
   skipped: Int
   source: BackgroundJobSource!
   startedAt: DateTime!
@@ -782,11 +815,11 @@ type BackgroundJob {
   total: Int!
 
   """
-  Rows that matched a record as it already was; null for a product bulk job.
+  Rows that matched a record as it already was; null for a product bulk job and a customer anonymization.
   """
   unchanged: Int
 
-  """Products or records updated."""
+  """Products or records updated; null for a customer anonymization."""
   updated: Int
 
   """Null for a job started in the admin."""
@@ -794,7 +827,7 @@ type BackgroundJob {
 }
 
 """
-Why a job stopped or failed: `stalled` went silent, `enqueueFailed` could not queue its next step, `unexpected` hit an error - these three can be resumed while the job is `stopped`. `modelUnavailable` lost its model, `invalidPatch` is a product update whose changes no longer apply, `invalidUpsertKey` is an import whose match field no longer fits the model.
+Why a job stopped or failed: `stalled` went silent, `enqueueFailed` could not queue its next step, `unexpected` hit an error - these three can be resumed while the job is `stopped`. `modelUnavailable` lost its model, `invalidPatch` is a product update whose changes no longer apply, `invalidUpsertKey` is an import whose match field no longer fits the model, `sweepBacklog` is a customer anonymization that stopped erasing until the copies of the orders it erased are cleaned up; it can be resumed while `stopped`.
 """
 enum BackgroundJobFailureReason {
   enqueueFailed
@@ -802,13 +835,15 @@ enum BackgroundJobFailureReason {
   invalidUpsertKey
   modelUnavailable
   stalled
+  sweepBacklog
   unexpected
 }
 
 """
-What the job does: `productDelete` deletes products, `productUpdate` updates them, `recordImport` imports records into a model.
+What the job does: `productDelete` deletes products, `productUpdate` updates them, `recordImport` imports records into a model, `customerAnonymization` erases a customer's orders.
 """
 enum BackgroundJobKind {
+  customerAnonymization
   productDelete
   productUpdate
   recordImport
@@ -823,9 +858,10 @@ enum BackgroundJobPhase {
 }
 
 """
-Which job collection a background job comes from: `productBulk` is a product bulk delete or update, `recordImport` is a record import.
+Which job collection a background job comes from: `productBulk` is a product bulk delete or update, `recordImport` is a record import, `customerAnonymization` erases a customer's orders.
 """
 enum BackgroundJobSource {
+  customerAnonymization
   productBulk
   recordImport
 }
@@ -1939,13 +1975,57 @@ type CustomerAccountRequestResult {
   endpointSubscribed: Boolean!
 }
 
-type CustomerAnonymization {
-  anonymized: [Order!]!
+"""
+Why an anonymization stopped: `stalled` made no progress for too long, `enqueueFailed` could not queue a step, `unexpected` failed on an error the admin cannot act on, `sweepBacklog` stopped erasing because too many copies of the orders it erased are still to be cleaned up, `cancelled` was stopped by `order.cancelCustomerAnonymization`. A job that stopped on `stalled`, `enqueueFailed`, `unexpected` or `sweepBacklog` can be resumed.
+"""
+enum CustomerAnonymizationFailureReason {
+  cancelled
+  enqueueFailed
+  stalled
+  sweepBacklog
+  unexpected
+}
 
-  """
-  Orders still in progress - left untouched; anonymize them once they are canceled, closed, fulfilled or refunded.
-  """
-  skipped: [Order!]!
+"""
+Erases a customer's finished orders in bounded steps in the background. Poll `order.customerAnonymizationJob` until `status` is completed or failed. It carries no email and no name of the customer.
+"""
+type CustomerAnonymizationJob {
+  """Orders read by the job that are now anonymized."""
+  anonymized: Int!
+  createdAt: DateTime!
+  customerId: ID!
+  error: String
+  failureReason: CustomerAnonymizationFailureReason
+  finishedAt: DateTime
+  id: ID!
+  processed: Int!
+
+  """True when `order.resumeCustomerAnonymization` can continue this job."""
+  resumable: Boolean!
+
+  """The first orders left in place, at most 20."""
+  skipped: [CustomerAnonymizationSkip!]!
+  skippedCount: Int!
+  status: CustomerAnonymizationJobStatus!
+
+  """The customer's orders not yet anonymized when the job started."""
+  total: Int!
+}
+
+"""
+`queued` waits for its next step, `running` is erasing a batch, `completed` and `failed` are final for this run.
+"""
+enum CustomerAnonymizationJobStatus {
+  completed
+  failed
+  queued
+  running
+}
+
+"""An order the job could not erase yet: it was still in progress."""
+type CustomerAnonymizationSkip {
+  orderId: ID!
+  orderNumber: Int
 }
 
 type CustomerBulkRefusal {
@@ -3427,6 +3507,11 @@ type ModelRecord {
   updatedBy: String
 
   """
+  The record's path on the site: the model's urlPattern filled from this record in the given locale (default language when omitted or not enabled), with no host. Unlike publicUrl it is served for an unpublished record too, and for a record linking to an unpublished one - the editor frames this path on the preview site. Null when the model has no urlPattern or is not delivered or a token is empty.
+  """
+  urlPath(locale: String): String
+
+  """
   Each variant's prices in additional currencies, in stored variant order.
   """
   variantCurrencyPrices: [VariantCurrencyPrices!]!
@@ -4022,14 +4107,14 @@ type OrderMutations {
   """
   anonymize(orderId: ID!): Order!
 
-  """
-  Anonymize every finished order of one customer: the orders linked to the record plus guest orders placed with its email. Irreversible.
-  """
-  anonymizeCustomer(customerId: ID!): CustomerAnonymization!
-
   """Accept a requested return."""
   approveReturn(input: ReturnActionInput!): Order!
   cancel(input: CancelOrderInput!): Order!
+
+  """
+  Stop a queued or running anonymization. Orders already erased stay erased; the batch in flight is rolled back.
+  """
+  cancelCustomerAnonymization(id: ID!): CustomerAnonymizationJob!
 
   """
   Withdraw a requested or approved return that has no refund. Its units become returnable again.
@@ -4110,6 +4195,11 @@ type OrderMutations {
   requestShipmentLabel(input: RequestShipmentLabelInput!): Order!
 
   """
+  Continue a stopped anonymization whose `resumable` is true from the order it stopped at. Answers CONFLICT with the running job's id when another job holds the customer.
+  """
+  resumeCustomerAnonymization(id: ID!): CustomerAnonymizationJob!
+
+  """
   Kill the buyer's confirmation-page link (forwarded email, lost device). Irreversible.
   """
   revokeAccessToken(orderId: ID!): Order!
@@ -4119,6 +4209,11 @@ type OrderMutations {
   """
   setCustomer(customerId: ID, orderId: ID!): Order!
   setPipelineStage(input: SetOrderPipelineStageInput!): Order!
+
+  """
+  Anonymize every finished order of one customer in a background job: the orders linked to the record plus guest orders placed with its email, as they were when the job started. Irreversible. Needs `orders:view` as well as `orders:manage`, so the caller can follow the job. Answers CONFLICT with the running job's id when one already runs for the customer.
+  """
+  startCustomerAnonymization(customerId: ID!): CustomerAnonymizationJob!
   updateDetails(input: UpdateOrderDetailsInput!): Order!
   updateItems(input: EditOrderInput!): Order!
 
@@ -4193,12 +4288,21 @@ type OrderPricingChain {
 }
 
 type OrderQueries {
+  """The anonymization still queued or running for this customer, if any."""
+  activeCustomerAnonymizationJob(customerId: ID!): CustomerAnonymizationJob
+
   """
   Every currency the workspace's orders carry, including ones no longer enabled - for filtering orders by currency (CMS-2142).
   """
   currencies: [String!]!
+  customerAnonymizationJob(id: ID!): CustomerAnonymizationJob
   editPreview(input: EditOrderInput!): OrderEditPreview!
   get(id: ID!): Order
+
+  """
+  The most recently started anonymization of this customer in any status, so a page opened later can offer to resume it.
+  """
+  latestCustomerAnonymizationJob(customerId: ID!): CustomerAnonymizationJob
   list(
     """
     Cursor from the previous page's nextCursor. The page starts after the row it names, in the same sort; it cannot be combined with a non-zero skip.
@@ -4749,7 +4853,7 @@ type OrganizationBilling {
 }
 
 """
-Record imports and product bulk jobs that ended in the current UTC calendar month. Plain counts: no limit applies to them.
+Record imports, product bulk jobs and customer anonymizations that ended in the current UTC calendar month. Plain counts: no limit applies to them.
 """
 type OrganizationJobUsage {
   periodStart: DateTime!
@@ -8854,7 +8958,7 @@ type WorkspaceOrganization {
 
 type WorkspaceQueries {
   """
-  The workspace's background jobs: every running, awaiting and stopped job, and the 10 most recently finished of the last 24 hours. Reading it ends a job that stalled and a live job whose model was deleted. `ids` adds the workspace's jobs with those ids whatever their state or age, each once and in its final state; an id that names no job of the workspace, or an import that never started, is skipped.
+  The workspace's background jobs: every running, awaiting and stopped job, and the 10 most recently finished of the last 24 hours. Reading it ends a job that stalled and a live job whose model was deleted. `ids` adds the workspace's jobs with those ids whatever their state or age, each once and in its final state; an id that names no job of the workspace, or an import that never started, is skipped. Each family is shown only to a member who may see it: product bulk jobs and record imports need `models:view`, customer anonymizations need `orders:view`; a member with neither gets an empty list.
   """
   backgroundJobs(
     """Job ids to return in addition to the default list, at most 50."""
