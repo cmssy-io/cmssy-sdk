@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { PROTOCOL_VERSION } from "@cmssy/core";
 import {
   CmssyRecordPreview,
   isCmssyRecordPreview,
+  reloadSavedPreview,
+  savedPreviewUrl,
 } from "../components/cmssy-record-preview";
+
+const RETURN_KEY = "cmssy:record-preview-return";
+const EDITOR = "https://www.cmssy.io";
+const editor = { postMessage: vi.fn() };
 
 function view(search: string, framed: boolean): Window {
   const self = { location: { search } } as unknown as Window;
@@ -12,14 +19,19 @@ function view(search: string, framed: boolean): Window {
   return self;
 }
 
-function mount(search: string, framed: boolean) {
+function mount(
+  search: string,
+  framed: boolean,
+  editorOrigin?: string | string[],
+  refresh?: (url: string) => void,
+) {
   window.history.replaceState(null, "", `/p/hub${search}`);
   vi.spyOn(window, "parent", "get").mockReturnValue(
-    framed ? ({} as Window) : window,
+    framed ? (editor as unknown as Window) : window,
   );
   return render(
     <>
-      <CmssyRecordPreview />
+      <CmssyRecordPreview editorOrigin={editorOrigin} refresh={refresh} />
       <a href="#other">
         <span>Other</span>
       </a>
@@ -37,9 +49,35 @@ const clicked = (element: Element, type = "click") => {
   return event;
 };
 
+function tell(data: unknown, origin: string, source: unknown = editor) {
+  const event = new MessageEvent("message", { data, origin });
+  Object.defineProperty(event, "source", { value: source });
+  window.dispatchEvent(event);
+}
+
+const saved = {
+  type: "cmssy:record-saved",
+  protocolVersion: PROTOCOL_VERSION,
+};
+const refreshing = {
+  type: "cmssy:record-refreshing",
+  protocolVersion: PROTOCOL_VERSION,
+};
+const ready = {
+  type: "cmssy:record-preview-ready",
+  protocolVersion: PROTOCOL_VERSION,
+  capabilities: ["edit-token", "record-refresh"],
+};
+
+function kept(): unknown {
+  return JSON.parse(window.sessionStorage.getItem(RETURN_KEY) ?? "null");
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  editor.postMessage.mockClear();
+  window.sessionStorage.clear();
 });
 
 describe("isCmssyRecordPreview", () => {
@@ -95,5 +133,226 @@ describe("CmssyRecordPreview", () => {
     );
 
     expect(clicked(getByText("Other")).defaultPrevented).toBe(false);
+  });
+});
+
+describe("CmssyRecordPreview and the editor", () => {
+  it("announces itself to every default editor origin when it knows none", () => {
+    mount("?cmssyPreview=1", true);
+
+    expect(editor.postMessage.mock.calls).toEqual([
+      [ready, "https://cmssy.io"],
+      [ready, "https://www.cmssy.io"],
+    ]);
+  });
+
+  it("announces itself only to the editor origin it was given", () => {
+    mount("?cmssyPreview=1", true, "https://www.cmssy.dev");
+
+    expect(editor.postMessage.mock.calls).toEqual([
+      [ready, "https://www.cmssy.dev"],
+    ]);
+  });
+
+  it("says nothing outside the editor frame or without the preview flag", () => {
+    mount("?cmssyPreview=1", false);
+    mount("", true);
+
+    expect(editor.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("remembers where it was and which editor asked when a save is announced", () => {
+    mount("?cmssyPreview=1", true);
+    Object.assign(window, { scrollX: 3, scrollY: 640 });
+
+    tell(saved, EDITOR);
+
+    expect(kept()).toEqual({ path: "/p/hub", x: 3, y: 640, editor: EDITOR });
+  });
+
+  it("tells the editor that announced the save, and only that one, that it is refreshing", () => {
+    mount("?cmssyPreview=1", true);
+    editor.postMessage.mockClear();
+
+    tell(saved, EDITOR);
+
+    expect(editor.postMessage.mock.calls).toEqual([[refreshing, EDITOR]]);
+  });
+
+  it("ignores a save announced by another origin, another window or another message", () => {
+    mount("?cmssyPreview=1", true);
+    editor.postMessage.mockClear();
+
+    tell(saved, "https://evil.com");
+    tell(saved, EDITOR, {});
+    tell({ ...saved, type: "cmssy:parent-ready" }, EDITOR);
+
+    expect(kept()).toBeNull();
+    expect(editor.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("hands the address to show to the site's own refresh and does not reload", () => {
+    const refresh = vi.fn();
+    mount("?cmssyPreview=1&cmssySecret=old", true, undefined, refresh);
+    editor.postMessage.mockClear();
+
+    tell(saved, EDITOR);
+    tell({ ...saved, credential: "new" }, EDITOR);
+
+    const page = `${window.location.origin}/p/hub`;
+    expect(refresh.mock.calls).toEqual([
+      [`${page}?cmssyPreview=1&cmssySecret=old`],
+      [`${page}?cmssyPreview=1&cmssySecret=new`],
+    ]);
+    expect(kept()).toBeNull();
+    expect(editor.postMessage.mock.calls).toEqual([
+      [refreshing, EDITOR],
+      [refreshing, EDITOR],
+    ]);
+  });
+
+  it("uses the refresh it was last given without announcing itself again", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = mount("?cmssyPreview=1", true, undefined, first);
+    rerender(<CmssyRecordPreview refresh={second} />);
+    editor.postMessage.mockClear();
+
+    tell(saved, EDITOR);
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(editor.postMessage.mock.calls).toEqual([[refreshing, EDITOR]]);
+  });
+
+  it("ignores a save announced to a page a visitor opened outside the editor", () => {
+    mount("?cmssyPreview=1", false);
+
+    tell(saved, EDITOR, window);
+
+    expect(kept()).toBeNull();
+  });
+
+  it("stops listening once it unmounts", () => {
+    const { unmount } = mount("?cmssyPreview=1", true);
+    unmount();
+
+    tell(saved, EDITOR);
+
+    expect(kept()).toBeNull();
+  });
+
+  it("comes back at the same scroll position and answers the editor that asked", () => {
+    window.sessionStorage.setItem(
+      RETURN_KEY,
+      JSON.stringify({ path: "/p/hub", x: 0, y: 640, editor: EDITOR }),
+    );
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+
+    mount("?cmssyPreview=1", true);
+
+    expect(scrollTo).toHaveBeenCalledWith(0, 640);
+    expect(editor.postMessage.mock.calls).toEqual([[ready, EDITOR]]);
+    expect(kept()).toBeNull();
+  });
+
+  it("does not scroll a different record's page, or on a stored value it cannot read", () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    window.sessionStorage.setItem(
+      RETURN_KEY,
+      JSON.stringify({ path: "/p/other", x: 0, y: 640, editor: EDITOR }),
+    );
+    mount("?cmssyPreview=1", true);
+    cleanup();
+    window.sessionStorage.setItem(RETURN_KEY, "{not json");
+    mount("?cmssyPreview=1", true);
+    cleanup();
+    window.sessionStorage.setItem(
+      RETURN_KEY,
+      JSON.stringify({ path: "/p/hub" }),
+    );
+    mount("?cmssyPreview=1", true);
+
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("reloadSavedPreview", () => {
+  function frame(href: string) {
+    const stored = new Map<string, string>();
+    const location = {
+      href,
+      pathname: new URL(href).pathname,
+      reload: vi.fn(),
+      replace: vi.fn(),
+    };
+    const view = {
+      location,
+      scrollX: 0,
+      scrollY: 120,
+      sessionStorage: {
+        setItem: (key: string, value: string) => stored.set(key, value),
+      },
+    } as unknown as Window;
+    return { view, location, stored };
+  }
+
+  it("reloads the page it is on when the editor sends no new credential", () => {
+    const { view, location, stored } = frame(
+      "https://shop.test/p/hub?cmssyPreview=1&cmssySecret=old",
+    );
+
+    reloadSavedPreview(view, EDITOR);
+
+    expect(location.reload).toHaveBeenCalledTimes(1);
+    expect(location.replace).not.toHaveBeenCalled();
+    expect(JSON.parse(stored.get(RETURN_KEY) ?? "null")).toEqual({
+      path: "/p/hub",
+      x: 0,
+      y: 120,
+      editor: EDITOR,
+    });
+  });
+
+  it("loads the same page with the new credential when the editor sends one", () => {
+    const { view, location } = frame(
+      "https://shop.test/p/hub?cmssyPreview=1&cmssySecret=old",
+    );
+
+    reloadSavedPreview(view, EDITOR, "new");
+
+    expect(location.replace).toHaveBeenCalledWith(
+      "https://shop.test/p/hub?cmssyPreview=1&cmssySecret=new",
+    );
+    expect(location.reload).not.toHaveBeenCalled();
+  });
+
+  it("still reloads when the frame may not store anything", () => {
+    const { view, location } = frame("https://shop.test/p/hub?cmssyPreview=1");
+    Object.assign(view, {
+      sessionStorage: {
+        setItem: () => {
+          throw new Error("denied");
+        },
+      },
+    });
+
+    reloadSavedPreview(view, EDITOR);
+
+    expect(location.reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("savedPreviewUrl", () => {
+  it("swaps only the credential and keeps every other parameter", () => {
+    expect(
+      savedPreviewUrl(
+        "https://shop.test/p/hub?a=1&cmssySecret=old&cmssyPreview=1",
+        "new",
+      ),
+    ).toBe("https://shop.test/p/hub?a=1&cmssySecret=new&cmssyPreview=1");
+    expect(savedPreviewUrl("https://shop.test/p/hub?a=1")).toBe(
+      "https://shop.test/p/hub?a=1",
+    );
   });
 });

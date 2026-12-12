@@ -568,8 +568,16 @@ Client-only editor bridge: `CmssyLazyEditor`, `CmssyLazyLayout`,
 `CmssyEditablePage`, `CmssyEditableLayout`, `useEditBridge`, `EditBridgeConfig`.
 
 `CmssyRecordPreview` renders nothing. On a page framed by the editor with
-`?cmssyPreview=1` it stops links and form submits from navigating; anywhere
-else it does nothing. Put it on a model record's own route.
+`?cmssyPreview=1` it stops links and form submits from navigating, posts
+`cmssy:record-preview-ready` to the editor, and on `cmssy:record-saved` answers
+`cmssy:record-refreshing` and reloads the page with its scroll position kept;
+anywhere else it does nothing. Put it on a model record's own route. Props:
+`editorOrigin` (default `https://cmssy.io` and `https://www.cmssy.io`).
+
+### `@cmssy/next/client`
+
+`CmssyRecordPreview` for Next: the same component, but a save refreshes the
+route's data in place (`router.refresh()`) instead of reloading the document.
 
 `EditBridgeConfig` is `{ editorOrigin, schemas?, blockMeta?, layoutRegions? }`.
 `layoutRegions` is the site's `config.layout.regions`; when present it rides

@@ -185,6 +185,64 @@ describe("cmssyPreviewResponse", () => {
     expect(headers?.get("x-cmssy-edit")).toBeNull();
   });
 
+  it("lets Next answer a data refresh itself, in draft mode, instead of fetching the page", async () => {
+    const site = stubSite();
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/hub?ref=a"), {
+        headers: {
+          "sec-fetch-dest": "empty",
+          cookie: "session=abc; __prerender_bypass=stale",
+        },
+      }),
+      CONFIG,
+    );
+
+    expect(site.pageCalls()).toEqual([]);
+    const rewritten = new URL(
+      response?.headers.get("x-middleware-rewrite") ?? "",
+    );
+    expect(rewritten.pathname).toBe("/p/hub");
+    expect(rewritten.search).toBe("?ref=a");
+    expect(response?.headers.get("x-middleware-request-cookie")).toBe(
+      "session=abc; __prerender_bypass=bypass-id",
+    );
+    expect(response?.headers.get("x-middleware-override-headers")).toContain(
+      "cookie",
+    );
+    expect(response?.headers.get("set-cookie")).toBeNull();
+    expect(response?.headers.get("cache-control")).toBe("private, no-store");
+    expect(response?.headers.get("content-security-policy")).toContain(
+      "frame-ancestors https://app.cmssy.io",
+    );
+  });
+
+  it("fetches the page for a document the browser navigates to", async () => {
+    const site = stubSite();
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/hub"), { headers: { "sec-fetch-dest": "iframe" } }),
+      CONFIG,
+    );
+
+    expect(site.pageCalls()).toHaveLength(1);
+    expect(response?.headers.get("x-middleware-rewrite")).toBeNull();
+  });
+
+  it("leaves a data refresh with a forged credential to the public page", async () => {
+    const site = stubSite();
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/hub", "forged-secret-000000"), {
+        headers: { "sec-fetch-dest": "empty" },
+      }),
+      CONFIG,
+    );
+
+    expect(response).toBeNull();
+    expect(site.calls).toEqual([]);
+  });
+
   it("asks for the bypass value once per site", async () => {
     const site = stubSite();
 

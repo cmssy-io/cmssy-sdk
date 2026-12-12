@@ -2,7 +2,11 @@ import { describe, it, expect, vi } from "vitest";
 import {
   isOriginAllowed,
   parseEditorMessage,
+  parseRecordSavedMessage,
+  postRecordPreviewReady,
+  postRecordRefreshing,
   postToEditor,
+  recordPreviewTargets,
 } from "../bridge/messages";
 import { PROTOCOL_VERSION } from "../bridge/protocol";
 
@@ -380,5 +384,116 @@ describe("postToEditor", () => {
       schemas: {},
     });
     expect(target.postMessage).toHaveBeenCalledWith(expect.anything(), ORIGIN);
+  });
+});
+
+describe("parseRecordSavedMessage", () => {
+  const saved = {
+    type: "cmssy:record-saved",
+    protocolVersion: PROTOCOL_VERSION,
+  };
+
+  it("accepts a save announcement from the editor, with or without a new credential", () => {
+    expect(parseRecordSavedMessage(saved, ORIGIN, [ORIGIN])).toEqual(saved);
+    expect(
+      parseRecordSavedMessage({ ...saved, credential: "tok" }, ORIGIN, ORIGIN),
+    ).toEqual({ ...saved, credential: "tok" });
+  });
+
+  it("drops a credential that is not a non-empty string", () => {
+    expect(
+      parseRecordSavedMessage({ ...saved, credential: "" }, ORIGIN, ORIGIN),
+    ).toEqual(saved);
+    expect(
+      parseRecordSavedMessage({ ...saved, credential: 7 }, ORIGIN, ORIGIN),
+    ).toEqual(saved);
+  });
+
+  it("refuses another origin, another message, another protocol version and a non-object", () => {
+    expect(
+      parseRecordSavedMessage(saved, "https://evil.com", ORIGIN),
+    ).toBeNull();
+    expect(
+      parseRecordSavedMessage(
+        { ...saved, type: "cmssy:parent-ready" },
+        ORIGIN,
+        ORIGIN,
+      ),
+    ).toBeNull();
+    expect(
+      parseRecordSavedMessage(
+        { ...saved, protocolVersion: PROTOCOL_VERSION + 1 },
+        ORIGIN,
+        ORIGIN,
+      ),
+    ).toBeNull();
+    expect(
+      parseRecordSavedMessage("cmssy:record-saved", ORIGIN, ORIGIN),
+    ).toBeNull();
+  });
+});
+
+describe("recordPreviewTargets", () => {
+  const allowed = ["https://cmssy.io", "https://www.cmssy.io/"];
+
+  it("posts to the editor it already heard from", () => {
+    expect(recordPreviewTargets(allowed, "https://www.cmssy.io")).toEqual([
+      "https://www.cmssy.io",
+    ]);
+  });
+
+  it("never trusts a remembered origin that is not an allowed editor", () => {
+    expect(recordPreviewTargets(allowed, "https://evil.com")).toEqual([
+      "https://cmssy.io",
+      "https://www.cmssy.io",
+    ]);
+  });
+
+  it("posts to every allowed editor when it knows none, each once", () => {
+    expect(
+      recordPreviewTargets(["https://cmssy.io", "https://cmssy.io/x"], null),
+    ).toEqual(["https://cmssy.io"]);
+  });
+
+  it("keeps a development wildcard as the only target", () => {
+    expect(
+      recordPreviewTargets(["https://cmssy.io", "*"], "https://a.dev"),
+    ).toEqual(["*"]);
+  });
+});
+
+describe("postRecordPreviewReady", () => {
+  it("announces the frame and what it can do to each target origin", () => {
+    const target = { postMessage: vi.fn() };
+
+    postRecordPreviewReady(target, ["https://a.io", "https://b.io"], ["x"]);
+
+    const message = {
+      type: "cmssy:record-preview-ready",
+      protocolVersion: PROTOCOL_VERSION,
+      capabilities: ["x"],
+    };
+    expect(target.postMessage.mock.calls).toEqual([
+      [message, "https://a.io"],
+      [message, "https://b.io"],
+    ]);
+  });
+});
+
+describe("postRecordRefreshing", () => {
+  it("tells the one editor that announced the save that the frame is refreshing", () => {
+    const target = { postMessage: vi.fn() };
+
+    postRecordRefreshing(target, "https://www.cmssy.io/dashboard");
+
+    expect(target.postMessage.mock.calls).toEqual([
+      [
+        {
+          type: "cmssy:record-refreshing",
+          protocolVersion: PROTOCOL_VERSION,
+        },
+        "https://www.cmssy.io",
+      ],
+    ]);
   });
 });

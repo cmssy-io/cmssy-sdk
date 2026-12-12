@@ -98,17 +98,26 @@ export async function cmssyPreviewResponse(
   const target = new URL(request.nextUrl);
   target.searchParams.delete(CMSSY_PREVIEW_QUERY_PARAM);
   target.searchParams.delete(CMSSY_SECRET_QUERY_PARAM);
+  const draftCookie = [
+    ...cookiesWithout(cookie, BYPASS_COOKIE),
+    `${BYPASS_COOKIE}=${value}`,
+  ].join("; ");
+  if (request.headers.get("sec-fetch-dest") === "empty") {
+    const overridden = new Headers(request.headers);
+    overridden.set("cookie", draftCookie);
+    const refreshed = NextResponse.rewrite(target, {
+      request: { headers: overridden },
+    });
+    refreshed.headers.set("cache-control", "private, no-store");
+    applyCmssyCsp(refreshed, { editorOrigin: config.editorOrigin });
+    return refreshed;
+  }
   const headers = new Headers();
   for (const name of FORWARDED_HEADERS) {
     const forwarded = request.headers.get(name);
     if (forwarded) headers.set(name, forwarded);
   }
-  headers.set(
-    "cookie",
-    [...cookiesWithout(cookie, BYPASS_COOKIE), `${BYPASS_COOKIE}=${value}`].join(
-      "; ",
-    ),
-  );
+  headers.set("cookie", draftCookie);
   let page: Response;
   try {
     page = await fetch(target, {

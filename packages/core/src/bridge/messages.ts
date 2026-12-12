@@ -2,6 +2,9 @@ import {
   PROTOCOL_VERSION,
   type AppToEditorMessage,
   type EditorToAppMessage,
+  type RecordPreviewReadyMessage,
+  type RecordRefreshingMessage,
+  type RecordSavedMessage,
 } from "./protocol";
 
 export interface PostTarget {
@@ -49,6 +52,68 @@ export function resolveInitialTarget(editorOrigin: string | string[]): string {
       ? normalizeOrigin(document.referrer)
       : "";
   return list.find((origin) => origin === referrerOrigin) ?? list[0]!;
+}
+
+export function recordPreviewTargets(
+  editorOrigin: string | string[],
+  known: string | null,
+): string[] {
+  const list = (
+    Array.isArray(editorOrigin) ? editorOrigin : [editorOrigin]
+  ).map((origin) => normalizeOrigin(origin));
+  if (list.includes("*")) return ["*"];
+  const candidates = [
+    known,
+    typeof document !== "undefined" ? document.referrer : "",
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const origin = normalizeOrigin(candidate);
+    if (list.includes(origin)) return [origin];
+  }
+  return [...new Set(list)];
+}
+
+export function postRecordPreviewReady(
+  target: PostTarget,
+  targetOrigins: string[],
+  capabilities: string[],
+): void {
+  const message: RecordPreviewReadyMessage = {
+    type: "cmssy:record-preview-ready",
+    protocolVersion: PROTOCOL_VERSION,
+    capabilities,
+  };
+  for (const origin of targetOrigins) target.postMessage(message, origin);
+}
+
+export function postRecordRefreshing(
+  target: PostTarget,
+  targetOrigin: string,
+): void {
+  const message: RecordRefreshingMessage = {
+    type: "cmssy:record-refreshing",
+    protocolVersion: PROTOCOL_VERSION,
+  };
+  target.postMessage(message, normalizeOrigin(targetOrigin));
+}
+
+export function parseRecordSavedMessage(
+  data: unknown,
+  origin: string,
+  expectedOrigin: string | string[],
+): RecordSavedMessage | null {
+  if (!isOriginAllowed(origin, expectedOrigin)) return null;
+  if (!isObject(data)) return null;
+  if (data.type !== "cmssy:record-saved") return null;
+  if (data.protocolVersion !== PROTOCOL_VERSION) return null;
+  return {
+    type: "cmssy:record-saved",
+    protocolVersion: PROTOCOL_VERSION,
+    ...(typeof data.credential === "string" && data.credential !== ""
+      ? { credential: data.credential }
+      : {}),
+  };
 }
 
 function isSize(value: unknown): value is number {

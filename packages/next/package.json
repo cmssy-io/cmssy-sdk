@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/next",
-  "version": "19.40.0",
+  "version": "19.41.0",
   "engines": {
     "node": ">=20"
   },
@@ -56,6 +56,16 @@
         "default": "./dist/middleware.cjs"
       }
     },
+    "./client": {
+      "import": {
+        "types": "./dist/client.d.ts",
+        "default": "./dist/client.js"
+      },
+      "require": {
+        "types": "./dist/client.d.cts",
+        "default": "./dist/client.cjs"
+      }
+    },
     "./testing": {
       "import": {
         "types": "./dist/testing.d.ts",
@@ -79,7 +89,7 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@cmssy/react": "^19.40.0",
+    "@cmssy/react": "^19.41.0",
     "next": ">=15",
     "react": "^18.2.0 || ^19.0.0",
     "react-dom": "^18.2.0 || ^19.0.0"

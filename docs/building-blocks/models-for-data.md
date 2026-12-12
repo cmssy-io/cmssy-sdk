@@ -169,8 +169,9 @@ the record on that page, the form beside it, before the record is published.
 ```tsx
 // app/products/[slug]/page.tsx
 import { notFound } from "next/navigation";
+import { resolveEditorOrigin } from "@cmssy/next";
 import { getCmssyRecord, getCmssyRecords } from "@cmssy/next/server";
-import { CmssyRecordPreview } from "@cmssy/react/client";
+import { CmssyRecordPreview } from "@cmssy/next/client";
 import { cmssy } from "@/cmssy.config";
 
 export const revalidate = 3600;
@@ -195,7 +196,9 @@ export default async function ProductPage({
 
   return (
     <main>
-      <CmssyRecordPreview />
+      <CmssyRecordPreview
+        editorOrigin={resolveEditorOrigin(cmssy.editorOrigin)}
+      />
       <h1>{String(product.data.name)}</h1>
     </main>
   );
@@ -210,7 +213,16 @@ What happens when an editor opens the record:
 3. `getCmssyRecord` sees draft mode and asks the delivery API for the
    unpublished record as well.
 4. `CmssyRecordPreview` stops links and forms on the page from navigating while
-   it is framed.
+   it is framed, and tells the editor it is there.
+5. When the editor saves the record it tells the page. The page refreshes its
+   data in place - same document, same scroll position - and the proxy answers
+   that refresh in draft mode too.
+
+`editorOrigin` is the origin the component answers to. Leave the prop out when
+the site uses the default editor (`https://cmssy.io`); pass it when
+`CMSSY_EDITOR_ORIGIN` is set, as above. On Astro and React Router import
+`CmssyRecordPreview` from `@cmssy/react/client`: there it reloads the page on a
+save and puts the scroll position back.
 
 Visitors get the static page: `getCmssyRecord` reads `draftMode()`, which does
 not make a route dynamic, and a draft render is never written to the page cache.
