@@ -388,27 +388,68 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
     return render(<CmssyRecordPreview {...props} />);
   }
 
+  const none = { id: "r0", digest: null, fields: [] };
+
   function follow() {
     return vi.fn((url: string) => {
       window.history.replaceState(null, "", url);
     });
   }
 
-  it("announces that it shows a draft only when the site can navigate in place", () => {
+  it("announces that it shows a draft only when it can navigate in place and is told what each render applied", () => {
+    mountWith("?cmssyPreview=1", {
+      editorOrigin: EDITOR,
+      navigate: vi.fn(),
+      applied: none,
+    });
+    cleanup();
     mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, navigate: vi.fn() });
     cleanup();
     mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, refresh: vi.fn() });
+    cleanup();
+    mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, applied: none });
 
     expect(editor.postMessage.mock.calls).toEqual([
       [draftReady, EDITOR],
+      [acked(null, []), EDITOR],
       [ready, EDITOR],
+      [ready, EDITOR],
+      [ready, EDITOR],
+      [acked(null, []), EDITOR],
     ]);
+  });
+
+  it("ignores a draft, and refreshes after a save as it always did, on a page that is not told what a render applied", () => {
+    const navigate = vi.fn();
+    const refresh = vi.fn();
+    mountWith(
+      "?cmssyPreview=1&cmssySecret=old&cmssyDraft=one&cmssyDraftToken=1.aa",
+      { navigate, refresh },
+    );
+    editor.postMessage.mockClear();
+
+    tell({ ...draft, draft: "two", token: "2.bb" }, EDITOR);
+    tell(draft, EDITOR);
+    expect(editor.postMessage).not.toHaveBeenCalled();
+    tell(saved, EDITOR);
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(refresh.mock.calls).toEqual([
+      [
+        `${page()}?cmssyPreview=1&cmssySecret=old&cmssyDraft=one&cmssyDraftToken=1.aa`,
+      ],
+    ]);
+    expect(editor.postMessage.mock.calls).toEqual([[refreshing, EDITOR]]);
   });
 
   it("puts the draft and its token on the address and navigates in place, never reloading", () => {
     const navigate = follow();
     const refresh = vi.fn();
-    mountWith("?cmssyPreview=1&cmssySecret=old", { navigate, refresh });
+    mountWith("?cmssyPreview=1&cmssySecret=old", {
+      navigate,
+      refresh,
+      applied: none,
+    });
     editor.postMessage.mockClear();
 
     tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
@@ -428,7 +469,7 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
 
   it("swaps the credential the editor sends along with a draft or a clear", () => {
     const navigate = follow();
-    mountWith("?cmssyPreview=1&cmssySecret=old", { navigate });
+    mountWith("?cmssyPreview=1&cmssySecret=old", { navigate, applied: none });
 
     tell({ ...draft, draft: "one", token: "1.aa", credential: "new" }, EDITOR);
     tell({ ...draft, credential: "newer" }, EDITOR);
@@ -457,7 +498,7 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
 
   it("ignores a draft from another origin, another window, or one it cannot read", () => {
     const navigate = vi.fn();
-    mountWith("?cmssyPreview=1", { navigate });
+    mountWith("?cmssyPreview=1", { navigate, applied: none });
 
     tell({ ...draft, draft: "one", token: "1.aa" }, "https://evil.com");
     tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR, {});
@@ -468,7 +509,7 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
 
   it("ignores a draft sent to a page a visitor opened outside the editor", () => {
     const navigate = vi.fn();
-    mountWith("?cmssyPreview=1", { navigate }, false);
+    mountWith("?cmssyPreview=1", { navigate, applied: none }, false);
 
     tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR, window);
 
@@ -480,7 +521,7 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
     const refresh = vi.fn();
     mountWith(
       "?cmssyPreview=1&cmssySecret=old&cmssyDraft=one&cmssyDraftToken=1.aa",
-      { navigate, refresh },
+      { navigate, refresh, applied: none },
     );
     editor.postMessage.mockClear();
 
@@ -497,7 +538,11 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
   it("after a save with no draft on the address refreshes as it always did", () => {
     const navigate = vi.fn();
     const refresh = vi.fn();
-    mountWith("?cmssyPreview=1&cmssySecret=old", { navigate, refresh });
+    mountWith("?cmssyPreview=1&cmssySecret=old", {
+      navigate,
+      refresh,
+      applied: none,
+    });
 
     tell(saved, EDITOR);
 

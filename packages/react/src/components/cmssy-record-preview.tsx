@@ -146,7 +146,7 @@ export function CmssyRecordPreview({
   const originsRef = useRef(origins);
   originsRef.current = origins;
   const editorRef = useRef<string | null>(null);
-  const canDraft = navigate !== undefined;
+  const canDraft = navigate !== undefined && applied !== undefined;
   const appliedId = applied?.id;
 
   useEffect(() => {
@@ -162,7 +162,7 @@ export function CmssyRecordPreview({
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window.parent) return;
       const saved = parseRecordSavedMessage(event.data, event.origin, allowed);
-      const go = navigateRef.current;
+      const go = canDraft ? navigateRef.current : undefined;
       if (!saved) {
         if (!go) return;
         const draft = parseRecordDraftMessage(
