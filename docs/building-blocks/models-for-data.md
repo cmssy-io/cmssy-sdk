@@ -219,6 +219,10 @@ Three things to know:
 - **`dynamicParams = false` hides unpublished records.** An unpublished slug is
   not in `generateStaticParams`, so Next answers 404 before your page runs.
   Leave `dynamicParams` at its default on a record route.
+- **The site must be able to fetch itself.** The proxy requests the page from
+  the site's own origin (under `basePath`, if you set one). Where a server
+  cannot resolve its public host from inside, the preview falls back to the
+  published page.
 - **Vercel Deployment Protection blocks the preview** on a protected
   deployment: the proxy fetches the page from the deployment itself. Preview
   records on a deployment the editor can reach without signing in to Vercel.
@@ -241,8 +245,10 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 ```
 
 A prerendered Astro page has no request to verify, so it shows published
-records only. `cmssyMiddleware` lets the editor frame a verified preview; on
-React Router, send `createCmssyHeaders` from the record route.
+records only. `cmssyMiddleware` lets the editor frame a verified preview and
+marks it `Cache-Control: private, no-store`. React Router has no middleware:
+export `createCmssyHeaders(cmssy)` as the record route's `headers`, and keep a
+shared cache from storing a response whose URL carries `cmssyPreview`.
 
 ## The development flow
 

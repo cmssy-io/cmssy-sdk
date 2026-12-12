@@ -175,6 +175,46 @@ describe("getCmssyRecord (request-based adapters)", () => {
     expect(api.recordCalls()[0]?.variables.previewSecret).toBeNull();
   });
 
+  it("retries a throttled read by default, and not when the caller turns retries off", async () => {
+    const throttledOnce = () => {
+      const api = recordsApi([HUB]);
+      let throttled = false;
+      const fetch = async (url: string | URL, init?: RequestInit) => {
+        const isRecords = String(init?.body).includes("PublicModelRecords");
+        if (isRecords && !throttled) {
+          throttled = true;
+          return new Response("{}", {
+            status: 429,
+            headers: { "retry-after": "0" },
+          });
+        }
+        return (api.fetch as unknown as typeof globalThis.fetch)(url, init);
+      };
+      return fetch as never;
+    };
+
+    await expect(
+      getCmssyRecords(config, request(""), "product", {
+        fetch: throttledOnce(),
+      }),
+    ).resolves.toMatchObject({ items: [HUB] });
+    await expect(
+      getCmssyRecord(
+        config,
+        request(""),
+        "product",
+        { slug: "hub" },
+        { fetch: throttledOnce() },
+      ),
+    ).resolves.toEqual(HUB);
+    await expect(
+      getCmssyRecords(config, request(""), "product", {
+        fetch: throttledOnce(),
+        retry: false,
+      }),
+    ).rejects.toThrow();
+  });
+
   it("lets the caller refuse a preview even on a verified URL", async () => {
     const api = recordsApi([HUB]);
 

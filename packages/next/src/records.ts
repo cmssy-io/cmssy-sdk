@@ -9,6 +9,7 @@ import {
   type FetchCmssyRecordsOptions,
 } from "@cmssy/core";
 import { cmssyCachedFetch, type CmssyDataCacheOptions } from "./data-cache";
+import { nextRetryMode } from "./retry-mode";
 
 export interface GetCmssyRecordsOptions extends FetchCmssyRecordsOptions {
   cache?: CmssyDataCacheOptions;
@@ -33,6 +34,7 @@ async function withPreview<Options extends GetCmssyRecordOptions>(
   return {
     ...rest,
     fetch: rest.fetch ?? (cache ? cmssyCachedFetch(cache) : undefined),
+    retry: rest.retry ?? nextRetryMode(),
     preview: rest.preview ?? (await draftModeEnabled()),
   };
 }

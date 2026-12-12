@@ -12,9 +12,16 @@ interface Call {
   headers: Headers;
   redirect: RequestRedirect | undefined;
   method: string | undefined;
+  signal: AbortSignal | null | undefined;
 }
 
-function stubSite(options: { bypass?: string | null; page?: Response } = {}) {
+function stubSite(
+  options: {
+    bypass?: string | null;
+    page?: Response;
+    pageFails?: boolean;
+  } = {},
+) {
   const bypass = options.bypass === undefined ? "bypass-id" : options.bypass;
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -28,6 +35,7 @@ function stubSite(options: { bypass?: string | null; page?: Response } = {}) {
         headers,
         redirect: init.redirect,
         method: init.method,
+        signal: init.signal,
       });
       if (url.pathname.endsWith("/draft")) {
         const response = new Response(null, { status: 307 });
@@ -40,6 +48,7 @@ function stubSite(options: { bypass?: string | null; page?: Response } = {}) {
         }
         return response;
       }
+      if (options.pageFails) throw new TypeError("fetch failed");
       return (
         options.page ??
         new Response("<h1>Draft hub</h1>", {
@@ -184,6 +193,99 @@ describe("cmssyPreviewResponse", () => {
 
     expect(site.draftCalls()).toHaveLength(1);
     expect(site.pageCalls()).toHaveLength(2);
+  });
+
+  it("gives up on a site that does not answer instead of hanging the editor", async () => {
+    const site = stubSite();
+
+    await cmssyPreviewResponse(request(preview("/p/hub")), CONFIG);
+
+    expect(site.draftCalls()[0]?.signal).toBeInstanceOf(AbortSignal);
+    expect(site.pageCalls()[0]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("asks for the page with the method it was asked with", async () => {
+    const site = stubSite({ page: new Response(null, { status: 200 }) });
+
+    await cmssyPreviewResponse(
+      request(preview("/p/hub"), { method: "HEAD" }),
+      CONFIG,
+    );
+
+    expect(site.pageCalls()[0]?.method).toBe("HEAD");
+  });
+
+  it("keeps the preview on a redirect the page sends within the site", async () => {
+    stubSite({
+      page: new Response(null, {
+        status: 308,
+        headers: { location: "/p/hub-renamed?ref=a" },
+      }),
+    });
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/hub")),
+      CONFIG,
+    );
+
+    const location = new URL(response?.headers.get("location") ?? "");
+    expect(response?.status).toBe(308);
+    expect(location.pathname).toBe("/p/hub-renamed");
+    expect(location.searchParams.get("ref")).toBe("a");
+    expect(location.searchParams.get("cmssyPreview")).toBe("1");
+    expect(location.searchParams.get("cmssySecret")).toBe(SECRET);
+  });
+
+  it("never sends the credential along on a redirect to another site", async () => {
+    stubSite({
+      page: new Response(null, {
+        status: 307,
+        headers: { location: "https://elsewhere.test/p/hub" },
+      }),
+    });
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/p/hub")),
+      CONFIG,
+    );
+
+    expect(response?.headers.get("location")).toBe(
+      "https://elsewhere.test/p/hub",
+    );
+  });
+
+  it("falls back to the public page when the site cannot fetch itself", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubSite({ pageFails: true });
+
+    await expect(
+      cmssyPreviewResponse(request(preview("/p/hub")), CONFIG),
+    ).resolves.toBeNull();
+  });
+
+  it("looks for the draft route under the app's basePath", async () => {
+    const site = stubSite();
+
+    await cmssyPreviewResponse(
+      new NextRequest(`https://shop${host}.test/docs${preview("/p/hub")}`, {
+        nextConfig: { basePath: "/docs" },
+      }),
+      CONFIG,
+    );
+
+    expect(site.draftCalls()[0]?.url.pathname).toBe("/docs/api/draft");
+    expect(site.pageCalls()[0]?.url.pathname).toBe("/docs/p/hub");
+  });
+
+  it("shares one draft-route call between previews that arrive together", async () => {
+    const site = stubSite();
+
+    await Promise.all([
+      cmssyPreviewResponse(request(preview("/p/hub")), CONFIG),
+      cmssyPreviewResponse(request(preview("/p/mat")), CONFIG),
+    ]);
+
+    expect(site.draftCalls()).toHaveLength(1);
   });
 
   it("passes a missing record through as the page answered it", async () => {

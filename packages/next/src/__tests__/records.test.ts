@@ -100,6 +100,26 @@ describe("getCmssyRecord (next)", () => {
     vi.unstubAllGlobals();
   });
 
+  it("retries a throttled read the way page reads do, patiently during a build", async () => {
+    draftMode.mockResolvedValue({ isEnabled: false });
+
+    await getCmssyRecords(CONFIG, "product");
+    vi.stubEnv("NEXT_PHASE", "phase-production-build");
+    await getCmssyRecord(CONFIG, "product", { slug: "hub" });
+    vi.unstubAllEnvs();
+
+    expect(passedOptions(fetchCmssyRecords, 2).retry).toBe("interactive");
+    expect(passedOptions(fetchCmssyRecord, 3).retry).toBe("build");
+  });
+
+  it("keeps the retry policy the caller chose", async () => {
+    draftMode.mockResolvedValue({ isEnabled: false });
+
+    await getCmssyRecords(CONFIG, "product", { retry: false });
+
+    expect(passedOptions(fetchCmssyRecords, 2).retry).toBe(false);
+  });
+
   it("keeps a fetch the caller supplied", async () => {
     draftMode.mockResolvedValue({ isEnabled: false });
     const own = vi.fn();

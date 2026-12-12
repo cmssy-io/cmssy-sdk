@@ -19,6 +19,8 @@ const DROPPED_RESPONSE_HEADERS = [
   "transfer-encoding",
 ];
 
+const FETCH_TIMEOUT_MS = 10_000;
+
 const bypassValues = new Map<string, Promise<string | null>>();
 
 function cookiesWithout(header: string | null, name: string): string[] {
@@ -39,6 +41,7 @@ async function readBypassValue(
     redirect: "manual",
     cache: "no-store",
     headers: cookie ? { cookie } : undefined,
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   for (const written of response.headers.getSetCookie()) {
     const [pair = ""] = written.split(";");
@@ -80,12 +83,15 @@ export async function cmssyPreviewResponse(
   const credential = searchParams.get(CMSSY_SECRET_QUERY_PARAM) ?? "";
   const cookie = request.headers.get("cookie");
   const draftUrl = new URL(
-    options.draftRoute ?? CMSSY_DRAFT_ROUTE,
+    `${request.nextUrl.basePath}${options.draftRoute ?? CMSSY_DRAFT_ROUTE}`,
     request.nextUrl.origin,
   );
   const value = await bypassValue(draftUrl, credential, cookie);
   if (!value) {
-    warnDraftRouteMissing(draftUrl);
+    warnPreviewUnavailable(
+      `${draftUrl.pathname} did not turn draft mode on. It must be the route createDraftRoute(cmssy) serves ` +
+        `(app/api/draft/route.ts, or the path passed as draftRoute), and CMSSY_DRAFT_SECRET must be at least 16 characters.`,
+    );
     return null;
   }
 
@@ -103,15 +109,31 @@ export async function cmssyPreviewResponse(
       "; ",
     ),
   );
-  const page = await fetch(target, {
-    method: request.method,
-    headers,
-    cache: "no-store",
-    redirect: "manual",
-  });
+  let page: Response;
+  try {
+    page = await fetch(target, {
+      method: request.method,
+      headers,
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch {
+    warnPreviewUnavailable(
+      `the site could not fetch its own page at ${target.origin}${target.pathname}.`,
+    );
+    return null;
+  }
 
   const responseHeaders = new Headers(page.headers);
   for (const name of DROPPED_RESPONSE_HEADERS) responseHeaders.delete(name);
+  const location = responseHeaders.get("location");
+  if (location) {
+    responseHeaders.set(
+      "location",
+      previewLocation(location, request.nextUrl, credential),
+    );
+  }
   const response = new NextResponse(page.body, {
     status: page.status,
     headers: responseHeaders,
@@ -120,16 +142,30 @@ export async function cmssyPreviewResponse(
   return response;
 }
 
+function previewLocation(
+  location: string,
+  requested: URL,
+  credential: string,
+): string {
+  let next: URL;
+  try {
+    next = new URL(location, requested);
+  } catch {
+    return location;
+  }
+  if (next.origin !== requested.origin) return location;
+  next.searchParams.set(CMSSY_PREVIEW_QUERY_PARAM, "1");
+  next.searchParams.set(CMSSY_SECRET_QUERY_PARAM, credential);
+  return next.href;
+}
+
 let warned = false;
 
-function warnDraftRouteMissing(draftUrl: URL): void {
+function warnPreviewUnavailable(reason: string): void {
   if (process.env.NODE_ENV === "production" || warned) return;
   warned = true;
   console.error(
-    `[cmssy] The editor asked for a record preview, but ${draftUrl.pathname} did not turn draft mode on. ` +
-      `Add the draft route:\n\n` +
-      `  // app/api/draft/route.ts\n` +
-      `  export const GET = createDraftRoute(cmssy);\n\n` +
-      `Until then an unpublished record answers 404 in the editor.`,
+    `[cmssy] The editor asked for a record preview, but ${reason} ` +
+      `Until that is fixed an unpublished record answers 404 in the editor.`,
   );
 }

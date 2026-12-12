@@ -462,6 +462,9 @@ describe("framework boundary", () => {
     expect(result.response.headers.get("content-security-policy")).toMatch(
       /^frame-ancestors /,
     );
+    expect(result.response.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
   });
 
   it("frames a verified record preview under a stripped language prefix too", async () => {
@@ -491,6 +494,7 @@ describe("framework boundary", () => {
     );
 
     expect(result.response.headers.get("content-security-policy")).toBeNull();
+    expect(result.response.headers.get("cache-control")).toBeNull();
   });
 });
 

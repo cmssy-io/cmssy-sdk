@@ -103,6 +103,7 @@ export function cmssyMiddleware(
     const framed = (response: Response): Response => {
       if (preview) {
         applyCmssyCsp(response, { editorOrigin: config.editorOrigin });
+        response.headers.set("cache-control", "private, no-store");
       }
       return response;
     };

@@ -88,6 +88,7 @@ export async function getCmssyRecords(
 ): Promise<CmssyRecordList> {
   return fetchCmssyRecords(config, modelSlug, {
     ...options,
+    retry: options.retry ?? "interactive",
     preview: await previewFor(config, request, options.preview),
   });
 }
@@ -101,6 +102,7 @@ export async function getCmssyRecord(
 ): Promise<CmssyModelRecord | null> {
   return fetchCmssyRecord(config, modelSlug, filter, {
     ...options,
+    retry: options.retry ?? "interactive",
     preview: await previewFor(config, request, options.preview),
   });
 }
