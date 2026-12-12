@@ -135,9 +135,12 @@ re-exported from `@cmssy/next` (and `@cmssy/core`).
 `@cmssy/next/server`: `createCmssyPage`, `createCmssyEditPage`,
 `createDraftRoute`, `createCmssyRevalidateRoute`, `createCmssyBlockDataRoute`,
 `CmssyLayoutSlot`,
-`resolveCmssyLayout`, `isCmssyEditMode`. `@cmssy/next/middleware`:
+`resolveCmssyLayout`, `isCmssyEditMode`, `getCmssyRecord`, `getCmssyRecords`,
+`applyCmssyRecordDraft`, `CmssyRecordDraftPreview`. `@cmssy/next/middleware`:
 `createCmssyProxy`, `cmssyEditRewrite`, `applyCmssyCsp`, `isCmssyEditRequest`.
-`@cmssy/next/client`: `CmssyRecordPreview`.
+`@cmssy/next/client`: `CmssyRecordPreview`. On a model record's own page render
+`CmssyRecordDraftPreview` from `@cmssy/next/server` instead: it wraps the client
+component and lets the cmssy editor show unsaved text in the framed page.
 Root: `defineCmssyConfig`, `localizeHref`, `nextRetryMode`, `cmssyCachedFetch`,
 `CMSSY_CONTENT_TAG` and the types. The full list, with signatures, is in
 [docs/reference/sdk-api.md](../../docs/reference/sdk-api.md).

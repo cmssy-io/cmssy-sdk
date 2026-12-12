@@ -6,6 +6,44 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.42.0
+
+**Nothing to do for an existing app.** New: a record page framed by the cmssy
+editor shows what the editor typed before it is saved. A site that changes
+nothing keeps showing a change after the save, as on 19.41.
+
+- **What the editor shows.** Top-level `text`, `textarea`, `richText` and
+  `markdown` values, in the framed page, while typing, with no save and no
+  document reload. Everything else appears after a save. The values are never
+  stored, never cached and never shown to a visitor.
+- **What a Next site needs.** `createCmssyProxy`, and on the record page
+  `CmssyRecordDraftPreview` from `@cmssy/next/server` in place of
+  `CmssyRecordPreview` (render one, not both, in or below the component that
+  read the record). `getCmssyRecord` lays the values over the record by itself;
+  a page that reads the record with its own query passes the row through
+  `applyCmssyRecordDraft(cmssy, row, { locale })` after the fetch, outside any
+  cache. `getCmssyRecords` is unchanged.
+- **How it is guarded.** The values ride the address of the page's own in-place
+  data request (`cmssyDraft`, `cmssyDraftToken`) and so reach that host's
+  access log, signed but not encrypted. The token is bound to exactly those
+  values, lives two minutes, and is verified by the helper against
+  `CMSSY_DRAFT_SECRET` in draft mode only; the raw secret is not a token. The
+  proxy hands the values to the render on a verified preview refresh only,
+  drops an `x-cmssy-record-draft` header a client sent, and answers a document
+  load of an address carrying them with a 307 to the address without them.
+- **Site rule: never navigate in place to an address taken from input**
+  (`router.push(searchParams.get("next"))`). An in-place navigation to an
+  address with a signed draft is the one way it is applied.
+- **Astro and React Router are unchanged**: `CmssyRecordPreview` from
+  `@cmssy/react/client` ignores the new message and the page shows a change
+  after the save.
+- New in `@cmssy/core`: `encodeCmssyRecordDraft`, `parseCmssyRecordDraft`,
+  `cmssyRecordDraftDigest`, `mintCmssyRecordDraftToken`,
+  `verifyCmssyRecordDraft`, `parseRecordDraftMessage`,
+  `postRecordDraftApplied`, the `CMSSY_RECORD_DRAFT_*` constants and the
+  message types. `CmssyRecordPreview` (`@cmssy/react/client`) gains the
+  optional `navigate` and `applied` props.
+
 ## 19.41.0
 
 **Nothing to do for an existing app.** New: a record page framed by the cmssy
