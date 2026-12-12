@@ -25,6 +25,9 @@ export type {
   GetCmssyRecordsOptions,
 } from "./records";
 
+export { applyCmssyRecordDraft } from "./record-draft";
+export type { ApplyCmssyRecordDraftOptions } from "./record-draft";
+
 export { CmssyLayoutSlot } from "./preset/cmssy-layout-slot";
 export type {
   CmssyLayoutSlotProps,

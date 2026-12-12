@@ -9,6 +9,7 @@ import {
   type FetchCmssyRecordsOptions,
 } from "@cmssy/core";
 import { cmssyCachedFetch, type CmssyDataCacheOptions } from "./data-cache";
+import { applyCmssyRecordDraft } from "./record-draft";
 import { nextRetryMode } from "./retry-mode";
 
 export interface GetCmssyRecordsOptions extends FetchCmssyRecordsOptions {
@@ -53,10 +54,16 @@ export async function getCmssyRecord(
   filter: Record<string, unknown>,
   options: GetCmssyRecordOptions = {},
 ): Promise<CmssyModelRecord | null> {
-  return fetchCmssyRecord(
+  const record = await fetchCmssyRecord(
     config,
     modelSlug,
     filter,
     await withPreview(options),
+  );
+  if (!record || options.preview === false) return record;
+  return applyCmssyRecordDraft(
+    config,
+    record,
+    options.locale === undefined ? {} : { locale: options.locale },
   );
 }

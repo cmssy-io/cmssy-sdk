@@ -24,6 +24,7 @@ exports[`@cmssy/next public surface > exports exactly these names from /server 1
   "CMSSY_CONTENT_TAG",
   "CmssyLayoutSlot",
   "NEXT_BUILD_PHASE",
+  "applyCmssyRecordDraft",
   "cmssyCachedFetch",
   "createCmssyBlockDataRoute",
   "createCmssyEditPage",
