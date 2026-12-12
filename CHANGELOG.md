@@ -19,10 +19,12 @@ nothing keeps showing a change after the save, as on 19.41.
 - **What a Next site needs.** `createCmssyProxy`, and on the record page
   `CmssyRecordDraftPreview` from `@cmssy/next/server` in place of
   `CmssyRecordPreview` (render one, not both, in or below the component that
-  read the record). `getCmssyRecord` lays the values over the record by itself;
-  a page that reads the record with its own query passes the row through
-  `applyCmssyRecordDraft(cmssy, row, { locale })` after the fetch, outside any
-  cache. `getCmssyRecords` is unchanged.
+  read the record), and one call after the read:
+  `applyCmssyRecordDraft(cmssy, record, { locale })`, with the record from
+  `getCmssyRecord` or from a query of your own. Call it outside any `use cache`
+  scope and outside any cache of your own, and pass `locale` - without it a
+  draft typed in any language is laid over. `getCmssyRecord` and
+  `getCmssyRecords` are unchanged and return the stored record.
 - **How it is guarded.** The values ride the address of the page's own in-place
   data request (`cmssyDraft`, `cmssyDraftToken`) and so reach that host's
   access log, signed but not encrypted. The token is bound to exactly those

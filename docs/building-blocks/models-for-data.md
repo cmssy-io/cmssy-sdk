@@ -171,6 +171,7 @@ the record on that page, the form beside it, before the record is published.
 import { notFound } from "next/navigation";
 import { resolveEditorOrigin } from "@cmssy/next";
 import {
+  applyCmssyRecordDraft,
   CmssyRecordDraftPreview,
   getCmssyRecord,
   getCmssyRecords,
@@ -194,8 +195,9 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const product = await getCmssyRecord(cmssy, "product", { slug }, { cache });
-  if (!product) notFound();
+  const stored = await getCmssyRecord(cmssy, "product", { slug }, { cache });
+  if (!stored) notFound();
+  const product = await applyCmssyRecordDraft(cmssy, stored);
 
   return (
     <main>
@@ -241,10 +243,10 @@ How it travels: the editor signs the changed values with the draft secret (a
 token bound to exactly those values, valid for two minutes) and the page
 navigates in place to its own address with `cmssyDraft` and `cmssyDraftToken`
 added. `createCmssyProxy` moves the two onto a request header for that verified
-data refresh only, `getCmssyRecord` verifies the token again and lays the
-values over the record it fetched, and `CmssyRecordDraftPreview` tells the
-editor what the render used. The response is `private, no-store`, and the
-overlay is applied after the read, so it never enters the data cache.
+data refresh only, `applyCmssyRecordDraft` verifies the token again and lays
+the values over the record the page fetched, and `CmssyRecordDraftPreview`
+tells the editor what the render used. The response is `private, no-store`,
+and the overlay is applied after the read, so it never enters the data cache.
 
 What a site needs:
 
@@ -254,9 +256,10 @@ What a site needs:
   `CmssyRecordPreview`.** Render one of them, not both. Put it in the component
   that read the record, or below it: it reports what was applied up to the
   point it renders.
-- **`getCmssyRecord`, or `applyCmssyRecordDraft` for a query of your own.** A
-  page that reads the record with its own GraphQL passes the row through the
-  helper, after the fetch and outside any cache of its own:
+- **One call to `applyCmssyRecordDraft` after the read.** Nothing applies a
+  draft for you: `getCmssyRecord` and `getCmssyRecords` return the stored
+  record, as before. Pass the record the page fetched - from `getCmssyRecord`
+  as above, or from a query of your own - through the helper:
 
   ```ts
   import { applyCmssyRecordDraft } from "@cmssy/next/server";
@@ -267,12 +270,18 @@ What a site needs:
 
   `row` is any object with the record's `id` and a `data` object. The helper
   returns it unchanged unless draft mode is on and the request carries a draft
-  signed for that record (and that `locale`, when you pass one - use the code
-  the workspace uses). It replaces a value only where the stored one is text,
-  empty or missing - never a number, a list or an object. It reads
+  signed for that record. It replaces a value only where the stored one is
+  text, empty or missing - never a number, a list or an object. It reads
   `draftMode()` first and `headers()` only in draft mode, so a public page
-  stays static. `getCmssyRecord` with `preview: false` skips it, and
-  `getCmssyRecords` never applies it.
+  stays static.
+- **Call it outside any `use cache` scope**, and outside any cache of your
+  own. In draft mode it reads `headers()`, which Next refuses inside
+  `use cache`; and a cached function would keep the unsaved text. Read in the
+  cached function, apply in the component that called it.
+- **Pass `locale` on a site with more than one language**: the language the
+  page read the record in, in the code the workspace uses. With it, a draft
+  typed in another language is left out. Without it, a draft typed in any
+  language is laid over the record.
 
 Three things to know:
 
