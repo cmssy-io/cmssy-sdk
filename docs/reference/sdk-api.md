@@ -268,6 +268,19 @@ also what you get from a cmssy deployed before the kind was delivered at all - s
 prefer `mediaType(value)` over reading `value.type`, which the type says is always
 there.
 
+### Model records
+
+| Export              | Signature                                                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fetchCmssyRecords` | `(config, modelSlug, options?) => Promise<CmssyRecordList>` - `preview: true` sends the draft secret and returns unpublished records too        |
+| `fetchCmssyRecord`  | `(config, modelSlug, filter, options?) => Promise<CmssyModelRecord \| null>`                                                                    |
+| `getCmssyRecords`   | `(config, request, modelSlug, options?)` - previews when `request.url` carries a verified `cmssyPreview` credential; re-exported by Astro/Remix |
+| `getCmssyRecord`    | `(config, request, modelSlug, filter, options?)`                                                                                                |
+| `isVerifiedPreviewUrl` | `(url, config) => Promise<boolean>` - `cmssyPreview=1` plus a `cmssySecret` that matches the draft secret or an unexpired edit-url token     |
+
+On Next use `getCmssyRecord` from `@cmssy/next/server`: it takes no request and
+reads `draftMode()`.
+
 ### Editor protocol, edit mode & CSP
 
 | Export                                                                  | Signature                                                         |
@@ -554,6 +567,10 @@ Types: `CmssyBlockContext`, `CmssyLocaleContext`, `CmssyBlockPage`,
 Client-only editor bridge: `CmssyLazyEditor`, `CmssyLazyLayout`,
 `CmssyEditablePage`, `CmssyEditableLayout`, `useEditBridge`, `EditBridgeConfig`.
 
+`CmssyRecordPreview` renders nothing. On a page framed by the editor with
+`?cmssyPreview=1` it stops links and form submits from navigating; anywhere
+else it does nothing. Put it on a model record's own route.
+
 `EditBridgeConfig` is `{ editorOrigin, schemas?, blockMeta?, layoutRegions? }`.
 `layoutRegions` is the site's `config.layout.regions`; when present it rides
 along in `cmssy:ready` so the editor lists exactly those regions, each
@@ -605,6 +622,8 @@ the middleware preset.
 | `resolveCmssyLayout`                      | `(config, options) => Promise<CmssyLayoutResolution>` - the slot as a function: `{ groups, settings, page, element, ... }`, Next retry default applied                                                                                                                                          | any route                           |
 | `resolveCmssyLayoutSlot` (`@cmssy/react`) | `(config, options) => Promise<CmssyLayoutSlotResolution>` - the framework-free half                                                                                                                                                                                                             | any adapter                         |
 | `isCmssyEditMode`                         | `() => Promise<boolean>` - reads `headers()`, so it makes the route dynamic                                                                                                                                                                                                                     | `/cmssy-edit` only                  |
+| `getCmssyRecord` | `(config, modelSlug, filter, options?) => Promise<CmssyModelRecord \| null>` - the first record matching `filter`; unpublished too while `draftMode()` is on, which is what `createCmssyProxy` turns on for the editor. Reads `draftMode()` only, so the route stays static | a record route of your own |
+| `getCmssyRecords` | `(config, modelSlug, options?) => Promise<CmssyRecordList>` - `filter`, `sort`, `locale`, `limit`, `offset`, `after`, `populate`, `cache` (`{ revalidate, tags? }`), `preview` (overrides draft mode). Safe in `generateStaticParams` | a record route of your own |
 
 `createCmssyBlockDataEndpoint` (`@cmssy/astro`) and `createCmssyBlockDataAction`
 (`@cmssy/remix`) are the same route for the other adapters, over the same
@@ -814,7 +833,7 @@ framework-neutral: the `fetch` option it already had is the whole seam.
 | Export                      | Signature                                                      |
 | --------------------------- | -------------------------------------------------------------- |
 | `createCmssyProxy`          | `(config, options?) => (request) => Promise<NextResponse>`     |
-| `CmssyProxyOptions`         | `{ stripLocalePrefix?, cookies? }`                             |
+| `CmssyProxyOptions`         | `{ stripLocalePrefix?, cookies?, draftRoute? }`                |
 | `cmssyProxyMatcher`         | `string[]` - copy the value into your literal `config.matcher` |
 | `cmssyEditRewrite`          | `(request, config, options?) => Promise<NextResponse \| null>` |
 | `createCmssyEditMiddleware` | `(config) => (request) => Promise<NextResponse>`               |
@@ -823,7 +842,10 @@ framework-neutral: the `fetch` option it already had is the whole seam.
 | `CMSSY_EDIT_PATH_PREFIX`    | `"/cmssy-edit"`                                                |
 
 `createCmssyProxy` is the whole middleware, in the order it has to happen:
-resolve the language, rewrite verified editor traffic onto `/cmssy-edit` carrying
+answer a verified record preview (`?cmssyPreview=1&cmssySecret=...`) by rendering
+the same path in draft mode - it reads the bypass value from `draftRoute`
+(default `/api/draft`) and sets no cookie in the browser - then resolve the
+language, rewrite verified editor traffic onto `/cmssy-edit` carrying
 that language and the edit flag, apply the CSP, and strip the language prefix if
 `stripLocalePrefix` is set.
 

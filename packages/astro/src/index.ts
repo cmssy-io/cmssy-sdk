@@ -10,6 +10,8 @@ export {
   defineCmssyLayout,
   resolveEditorOrigin,
   createCmssyClient,
+  getCmssyRecord,
+  getCmssyRecords,
   typedOperation,
   CMSSY_EDIT_HEADER,
   CMSSY_EDIT_TOKEN_HEADER,
@@ -22,6 +24,10 @@ export {
 } from "@cmssy/core";
 export type {
   CmssyClient,
+  CmssyModelRecord,
+  CmssyRecordList,
+  FetchCmssyRecordOptions,
+  FetchCmssyRecordsOptions,
   CmssyConfig,
   CmssyEnvConfig,
   CmssyOperation,

@@ -448,4 +448,53 @@ describe("framework boundary", () => {
 
     expect(offenders).toEqual([]);
   });
+
+  it("lets the editor frame a verified record preview, without sending it to the edit route", async () => {
+    stubSiteConfig();
+
+    const result = await run(
+      cmssyMiddleware(configFor("preview-ok")) as never,
+      "https://shop.test/p/hub?cmssyPreview=1&cmssySecret=draft-secret-1234",
+    );
+
+    expect(result.routedTo).toBeNull();
+    expect(result.edit).toBeNull();
+    expect(result.response.headers.get("content-security-policy")).toMatch(
+      /^frame-ancestors /,
+    );
+    expect(result.response.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+  });
+
+  it("frames a verified record preview under a stripped language prefix too", async () => {
+    stubSiteConfig();
+
+    const result = await run(
+      cmssyMiddleware(configFor("preview-locale"), {
+        stripLocalePrefix: true,
+      }) as never,
+      "https://shop.test/no/p/hub?cmssyPreview=1&cmssySecret=draft-secret-1234",
+    );
+
+    expect(result.routedTo).toBe(
+      "/p/hub?cmssyPreview=1&cmssySecret=draft-secret-1234",
+    );
+    expect(result.response.headers.get("content-security-policy")).toMatch(
+      /^frame-ancestors /,
+    );
+  });
+
+  it("adds no framing header for a forged preview credential", async () => {
+    stubSiteConfig();
+
+    const result = await run(
+      cmssyMiddleware(configFor("preview-forged")) as never,
+      "https://shop.test/p/hub?cmssyPreview=1&cmssySecret=guessed-secret-0000",
+    );
+
+    expect(result.response.headers.get("content-security-policy")).toBeNull();
+    expect(result.response.headers.get("cache-control")).toBeNull();
+  });
 });
+

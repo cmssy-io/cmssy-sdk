@@ -182,4 +182,70 @@ describe("createCmssyProxy cookies", () => {
     expect(forwarded(response, "cookie")).toBe("cart=abc");
     expect(response.cookies.getAll()).toEqual([]);
   });
+
+  it("answers a verified record preview itself, before any rewrite", async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input));
+        fetched.push(url.pathname);
+        if (url.pathname === "/api/draft") {
+          return new Response(null, {
+            status: 307,
+            headers: { "set-cookie": "__prerender_bypass=id; Path=/" },
+          });
+        }
+        return new Response("draft page", { status: 200 });
+      }),
+    );
+    const proxy = createCmssyProxy(CONFIG);
+
+    const response = await proxy(
+      new NextRequest(
+        `https://preview-shop.test/p/hub?cmssyPreview=1&cmssySecret=${CONFIG.draftSecret}`,
+      ),
+    );
+
+    await expect(response.text()).resolves.toBe("draft page");
+    expect(rewrittenTo(response)).toBeNull();
+    expect(fetched).toEqual(["/api/draft", "/p/hub"]);
+  });
+
+  it("turns draft mode on through the draft route the site configured", async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input));
+        fetched.push(url.pathname);
+        return new Response("page", {
+          status: 200,
+          headers: { "set-cookie": "__prerender_bypass=id; Path=/" },
+        });
+      }),
+    );
+    const proxy = createCmssyProxy(CONFIG, { draftRoute: "/internal/draft" });
+
+    await proxy(
+      new NextRequest(
+        `https://route-shop.test/p/hub?cmssyPreview=1&cmssySecret=${CONFIG.draftSecret}`,
+      ),
+    );
+
+    expect(fetched).toEqual(["/internal/draft", "/p/hub"]);
+  });
+
+  it("treats an unverified record preview as an ordinary visit", async () => {
+    stubSiteConfig();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const response = await proxy(
+      request("/p/hub?cmssyPreview=1&cmssySecret=guessed-secret-0000"),
+    );
+
+    expect(rewrittenTo(response)).toBeNull();
+    expect(forwarded(response, CMSSY_LOCALE_HEADER)).toBe("no");
+    expect(forwarded(response, CMSSY_EDIT_HEADER)).toBeNull();
+  });
 });

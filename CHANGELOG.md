@@ -6,6 +6,30 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.40.0
+
+**Nothing to do for an existing app.** New: a model record opens in the cmssy
+editor on its own page of your site, unpublished records included.
+
+- **`getCmssyRecord` / `getCmssyRecords`** read model records for a route of
+  your own (`/products/[slug]`) and return the unpublished one when the cmssy
+  editor is the one asking. On Next they come from `@cmssy/next/server` and
+  read `draftMode()`, so the route stays static for visitors. On Astro and
+  React Router they come from the adapter root and take the request.
+- **`createCmssyProxy` answers the editor's record preview.** A request with
+  `?cmssyPreview=1&cmssySecret=...` is verified, then rendered in draft mode on
+  the same path. No cookie reaches the browser, so it works in the editor frame
+  on Safari too. It needs the draft route `cmssy init` already writes
+  (`app/api/draft/route.ts`); if yours lives elsewhere, pass
+  `createCmssyProxy(cmssy, { draftRoute: "/your/draft" })`.
+- **`CmssyRecordPreview`** (`@cmssy/react/client`) keeps links and forms on a
+  record page from navigating while it is framed by the editor. Render it once
+  on the record route.
+- `fetchCmssyRecord` / `fetchCmssyRecords` (`@cmssy/core`) are the same reads
+  with an explicit `preview` flag, for a runtime with no adapter.
+
+See [a page per record](docs/building-blocks/models-for-data.md#a-page-per-record-opened-in-the-editor).
+
 ## 19.39.2
 
 **Nothing to do for an existing app, unless one of these is yours.** `cmssy init`

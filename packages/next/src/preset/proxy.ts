@@ -4,6 +4,7 @@ import type { CmssyConfig } from "@cmssy/core";
 import { applyCmssyCsp } from "@cmssy/core";
 import { CMSSY_EDIT_HEADER } from "@cmssy/core";
 import { cmssyEditRewrite } from "../edit-middleware";
+import { cmssyPreviewResponse } from "../preview-proxy";
 import { CMSSY_LOCALE_HEADER, localeForPathname } from "@cmssy/core/internal/locale";
 
 export interface CmssyProxyCookie {
@@ -14,6 +15,7 @@ export interface CmssyProxyCookie {
 
 export interface CmssyProxyOptions {
   stripLocalePrefix?: boolean;
+  draftRoute?: string;
   cookies?: (
     request: NextRequest,
   ) => Promise<CmssyProxyCookie[]> | CmssyProxyCookie[];
@@ -47,6 +49,11 @@ export function createCmssyProxy(
 ) {
   return async function cmssyProxy(request: NextRequest): Promise<NextResponse> {
     const { pathname } = request.nextUrl;
+
+    const preview = await cmssyPreviewResponse(request, config, {
+      draftRoute: options.draftRoute,
+    });
+    if (preview) return preview;
 
     const requestHeaders = new Headers(request.headers);
     requestHeaders.delete(CMSSY_EDIT_HEADER);

@@ -22,6 +22,10 @@ export const SERVER_SYMBOLS = new Set([
   "createCmssyBlockDataRoute",
   "CmssyBlockDataRouteConfig",
   "isCmssyEditMode",
+  "getCmssyRecord",
+  "getCmssyRecords",
+  "GetCmssyRecordOptions",
+  "GetCmssyRecordsOptions",
 ]);
 
 export const MIDDLEWARE_SYMBOLS = new Set([

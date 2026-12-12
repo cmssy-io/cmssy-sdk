@@ -19,6 +19,16 @@ export type {
   CmssyRetryMode,
 } from "./data/http";
 export { createCmssyClient } from "./data/client";
+export {
+  fetchCmssyRecord,
+  fetchCmssyRecords,
+  getCmssyRecord,
+  getCmssyRecords,
+} from "./data/records";
+export type {
+  FetchCmssyRecordOptions,
+  FetchCmssyRecordsOptions,
+} from "./data/records";
 export type {
   CmssyClient,
   QueryScopedOptions,
@@ -246,10 +256,12 @@ export {
   CMSSY_EDIT_HEADER,
   CMSSY_EDIT_QUERY_PARAM,
   CMSSY_SECRET_QUERY_PARAM,
+  CMSSY_PREVIEW_QUERY_PARAM,
   CMSSY_DRAFT_TOKEN_CAPABILITY,
   CMSSY_EDIT_TOKEN_CAPABILITY,
   CMSSY_EDIT_URL_TOKEN_PAGE,
   isVerifiedEditUrl,
+  isVerifiedPreviewUrl,
 } from "./edit-request";
 export { applyCmssyCsp } from "./csp";
 export type { CmssyCspOptions } from "./csp";

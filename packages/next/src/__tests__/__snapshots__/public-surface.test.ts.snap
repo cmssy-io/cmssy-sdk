@@ -24,6 +24,8 @@ exports[`@cmssy/next public surface > exports exactly these names from /server 1
   "createCmssyPage",
   "createCmssyRevalidateRoute",
   "createDraftRoute",
+  "getCmssyRecord",
+  "getCmssyRecords",
   "isCmssyEditMode",
   "nextRetryMode",
   "resolveCmssyLayout",

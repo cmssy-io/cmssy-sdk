@@ -19,6 +19,12 @@ export type { CmssyDataCacheOptions } from "./data-cache";
 
 export { isCmssyEditMode } from "./edit-mode";
 
+export { getCmssyRecord, getCmssyRecords } from "./records";
+export type {
+  GetCmssyRecordOptions,
+  GetCmssyRecordsOptions,
+} from "./records";
+
 export { CmssyLayoutSlot } from "./preset/cmssy-layout-slot";
 export type {
   CmssyLayoutSlotProps,
