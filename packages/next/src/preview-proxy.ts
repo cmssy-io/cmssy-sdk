@@ -2,6 +2,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   CMSSY_EDIT_QUERY_PARAM,
   CMSSY_PREVIEW_QUERY_PARAM,
+  CMSSY_RECORD_DRAFT_MAX_LENGTH,
+  CMSSY_RECORD_DRAFT_QUERY_PARAM,
+  CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM,
   CMSSY_SECRET_QUERY_PARAM,
   applyCmssyCsp,
   isVerifiedPreviewUrl,
@@ -20,6 +23,8 @@ const DROPPED_RESPONSE_HEADERS = [
 ];
 
 const FETCH_TIMEOUT_MS = 10_000;
+const MAX_DRAFT_TOKEN_LENGTH = 256;
+const DRAFT_HEADER_PART = /^[A-Za-z0-9._-]+$/;
 
 const bypassValues = new Map<string, Promise<string | null>>();
 
@@ -104,7 +109,43 @@ export function withoutPreviewParams(url: URL): URL {
   const target = new URL(url);
   target.searchParams.delete(CMSSY_PREVIEW_QUERY_PARAM);
   target.searchParams.delete(CMSSY_SECRET_QUERY_PARAM);
+  target.searchParams.delete(CMSSY_RECORD_DRAFT_QUERY_PARAM);
+  target.searchParams.delete(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM);
   return target;
+}
+
+export function cmssyRecordDraftRedirect(
+  request: NextRequest,
+): NextResponse | null {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  if (request.headers.get("sec-fetch-dest") === "empty") return null;
+  const { searchParams } = request.nextUrl;
+  if (
+    !searchParams.has(CMSSY_RECORD_DRAFT_QUERY_PARAM) &&
+    !searchParams.has(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM)
+  ) {
+    return null;
+  }
+  const target = new URL(request.nextUrl);
+  target.searchParams.delete(CMSSY_RECORD_DRAFT_QUERY_PARAM);
+  target.searchParams.delete(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM);
+  return NextResponse.redirect(target, {
+    status: 307,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+export function cmssyRecordDraftHeader(request: NextRequest): string | null {
+  const { searchParams } = request.nextUrl;
+  const payload = searchParams.get(CMSSY_RECORD_DRAFT_QUERY_PARAM);
+  const token = searchParams.get(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM);
+  if (!payload || !token) return null;
+  if (payload.length > CMSSY_RECORD_DRAFT_MAX_LENGTH) return null;
+  if (token.length > MAX_DRAFT_TOKEN_LENGTH) return null;
+  if (!DRAFT_HEADER_PART.test(payload) || !DRAFT_HEADER_PART.test(token)) {
+    return null;
+  }
+  return `${token} ${payload}`;
 }
 
 export async function cmssyPreviewRefreshCookie(
