@@ -8708,7 +8708,7 @@ type WebhookDelivery {
   """
   responseBody: String
   responseCode: Int
-  status: String!
+  status: WebhookDeliveryStatus!
   subject: WebhookDeliverySubject
 
   """
@@ -8717,6 +8717,16 @@ type WebhookDelivery {
   url: String
   urlLabel: String!
   webhookId: String!
+}
+
+"""
+Where a delivery stands: pending (queued or retrying), success (the consumer accepted it), failed (not delivered: refused, out of retries, or never sent because the endpoint was deleted, disabled or blocked - error says which), indeterminate (out of retries with no answer on the last attempt, so it may have arrived).
+"""
+enum WebhookDeliveryStatus {
+  failed
+  indeterminate
+  pending
+  success
 }
 
 """What the event was about - identifiers only, never the payload itself."""
