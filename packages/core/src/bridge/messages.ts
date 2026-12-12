@@ -2,6 +2,8 @@ import {
   PROTOCOL_VERSION,
   type AppToEditorMessage,
   type EditorToAppMessage,
+  type RecordDraftAppliedMessage,
+  type RecordDraftMessage,
   type RecordPreviewReadyMessage,
   type RecordRefreshingMessage,
   type RecordSavedMessage,
@@ -121,6 +123,51 @@ export function parseRecordSavedMessage(
     ...(typeof data.credential === "string" && data.credential !== ""
       ? { credential: data.credential }
       : {}),
+  };
+}
+
+export function postRecordDraftApplied(
+  target: PostTarget,
+  targetOrigin: string,
+  applied: { digest: string | null; fields: string[] },
+): void {
+  const message: RecordDraftAppliedMessage = {
+    type: "cmssy:record-draft-applied",
+    protocolVersion: PROTOCOL_VERSION,
+    digest: applied.digest,
+    fields: [...applied.fields],
+  };
+  target.postMessage(message, normalizeOrigin(targetOrigin));
+}
+
+export function parseRecordDraftMessage(
+  data: unknown,
+  origin: string,
+  expectedOrigin: string | string[],
+): RecordDraftMessage | null {
+  if (!isOriginAllowed(origin, expectedOrigin)) return null;
+  if (!isObject(data)) return null;
+  if (data.type !== "cmssy:record-draft") return null;
+  if (data.protocolVersion !== PROTOCOL_VERSION) return null;
+  const credential =
+    typeof data.credential === "string" && data.credential !== ""
+      ? { credential: data.credential }
+      : {};
+  if (data.draft === undefined) {
+    return {
+      type: "cmssy:record-draft",
+      protocolVersion: PROTOCOL_VERSION,
+      ...credential,
+    };
+  }
+  if (typeof data.draft !== "string" || data.draft === "") return null;
+  if (typeof data.token !== "string" || data.token === "") return null;
+  return {
+    type: "cmssy:record-draft",
+    protocolVersion: PROTOCOL_VERSION,
+    draft: data.draft,
+    token: data.token,
+    ...credential,
   };
 }
 

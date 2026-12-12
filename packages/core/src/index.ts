@@ -246,6 +246,8 @@ export type {
   ParentReadyMessage,
   ViewportMessage,
   EditorToAppMessage,
+  RecordDraftAppliedMessage,
+  RecordDraftMessage,
   RecordPreviewReadyMessage,
   RecordRefreshingMessage,
   RecordSavedMessage,
@@ -258,6 +260,8 @@ export {
   postRecordPreviewReady,
   postRecordRefreshing,
   parseRecordSavedMessage,
+  postRecordDraftApplied,
+  parseRecordDraftMessage,
 } from "./bridge/messages";
 export type { PostTarget } from "./bridge/messages";
 export {

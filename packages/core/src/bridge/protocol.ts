@@ -192,3 +192,18 @@ export interface RecordRefreshingMessage {
   type: "cmssy:record-refreshing";
   protocolVersion: number;
 }
+
+export interface RecordDraftMessage {
+  type: "cmssy:record-draft";
+  protocolVersion: number;
+  draft?: string;
+  token?: string;
+  credential?: string;
+}
+
+export interface RecordDraftAppliedMessage {
+  type: "cmssy:record-draft-applied";
+  protocolVersion: number;
+  digest: string | null;
+  fields: string[];
+}
