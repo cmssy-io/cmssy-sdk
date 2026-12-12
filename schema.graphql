@@ -3449,6 +3449,11 @@ type ModelQueries {
   accountEmailStatus(modelId: ID!): AccountEmailStatus
   get(id: ID!): ModelDefinition
   list: [ModelDefinition!]!
+
+  """
+  What renaming the slug of one model affects: dependents the server rewrites and manifest block types the consumer site must update.
+  """
+  slugRenameImpact(id: ID!): ModelSlugRenameImpact
 }
 
 type ModelRecord {
@@ -3540,6 +3545,38 @@ type ModelRecordList {
   items: [ModelRecord!]!
   nextCursor: String
   total: Int!
+}
+
+"""
+A block type or layout region of the active block manifest whose relation fields target the model slug. The consumer site must update it.
+"""
+type ModelSlugRenameBlockType {
+  fieldPaths: [String!]!
+  label: String!
+  region: Boolean!
+
+  """Block type, or the region id when region is true."""
+  type: String!
+}
+
+"""A model or page type the server rewrites when the model slug changes."""
+type ModelSlugRenameDependent {
+  id: ID!
+  name: String!
+}
+
+type ModelSlugRenameImpact {
+  """
+  Null when the workspace has no active block manifest, so block types cannot be listed.
+  """
+  blockTypes: [ModelSlugRenameBlockType!]
+
+  """
+  Account models whose company field links this model by slug. While any is listed, saving a new slug is refused.
+  """
+  blockedBy: [ModelSlugRenameDependent!]!
+  models: [ModelSlugRenameDependent!]!
+  pageTypes: [ModelSlugRenameDependent!]!
 }
 
 input MovePageInput {
