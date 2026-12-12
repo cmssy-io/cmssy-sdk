@@ -693,10 +693,13 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
     ]);
   });
 
-  it("reports nothing without an applied set, or outside the editor frame", () => {
+  it("reports nothing applied on a page that was given no applied set", () => {
     mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, navigate: vi.fn() });
-    cleanup();
-    editor.postMessage.mockClear();
+
+    expect(editor.postMessage.mock.calls).toEqual([[ready, EDITOR]]);
+  });
+
+  it("reports nothing outside the editor frame", () => {
     const self = vi.spyOn(window, "postMessage").mockImplementation(() => {});
     mountWith(
       "?cmssyPreview=1",
