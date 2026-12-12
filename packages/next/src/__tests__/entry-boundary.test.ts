@@ -76,6 +76,28 @@ describe("entry boundaries", () => {
     ).toEqual([]);
   });
 
+  it("the client entry reaches no server code and declares itself a client module", () => {
+    expect(
+      forbiddenImports("client.tsx", [
+        /^server-only$/,
+        /^next\/headers$/,
+        /^next\/cache$/,
+        /^next\/server$/,
+      ]),
+    ).toEqual([]);
+    const code = readFileSync(resolve(SRC, "client.tsx"), "utf8");
+    expect(code.startsWith('"use client";')).toBe(true);
+  });
+
+  it("the build puts the client directive back on the client entry", () => {
+    const config = readFileSync(resolve(SRC, "../tsup.config.ts"), "utf8");
+    expect(config).toContain('"src/client.tsx"');
+    expect(config).toContain(
+      'const CLIENT_OUTPUTS = ["dist/client.js", "dist/client.cjs"];',
+    );
+    expect(config).toContain('await writeFile(file, `"use client";\\n${code}`);');
+  });
+
   it("the server entry declares itself server-only", () => {
     const code = readFileSync(resolve(SRC, "server.ts"), "utf8");
     expect(code.startsWith('import "server-only";')).toBe(true);

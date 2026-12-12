@@ -58,9 +58,9 @@ export function recordPreviewTargets(
   editorOrigin: string | string[],
   known: string | null,
 ): string[] {
-  const list = (
-    Array.isArray(editorOrigin) ? editorOrigin : [editorOrigin]
-  ).map((origin) => normalizeOrigin(origin));
+  const list = (Array.isArray(editorOrigin) ? editorOrigin : [editorOrigin])
+    .map((origin) => normalizeOrigin(origin))
+    .filter((origin) => origin === "*" || URL.canParse(origin));
   if (list.includes("*")) return ["*"];
   const candidates = [
     known,

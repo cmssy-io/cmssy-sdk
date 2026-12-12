@@ -70,11 +70,11 @@ async function bypassValue(
   return value;
 }
 
-export async function cmssyPreviewResponse(
+async function draftCookieFor(
   request: NextRequest,
-  config: Pick<CmssyConfig, "draftSecret" | "editorOrigin">,
-  options: { draftRoute?: string } = {},
-): Promise<NextResponse | null> {
+  config: Pick<CmssyConfig, "draftSecret">,
+  options: { draftRoute?: string },
+): Promise<string | null> {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const { searchParams } = request.nextUrl;
   if (searchParams.getAll(CMSSY_EDIT_QUERY_PARAM).includes("1")) return null;
@@ -94,24 +94,39 @@ export async function cmssyPreviewResponse(
     );
     return null;
   }
-
-  const target = new URL(request.nextUrl);
-  target.searchParams.delete(CMSSY_PREVIEW_QUERY_PARAM);
-  target.searchParams.delete(CMSSY_SECRET_QUERY_PARAM);
-  const draftCookie = [
+  return [
     ...cookiesWithout(cookie, BYPASS_COOKIE),
     `${BYPASS_COOKIE}=${value}`,
   ].join("; ");
-  if (request.headers.get("sec-fetch-dest") === "empty") {
-    const overridden = new Headers(request.headers);
-    overridden.set("cookie", draftCookie);
-    const refreshed = NextResponse.rewrite(target, {
-      request: { headers: overridden },
-    });
-    refreshed.headers.set("cache-control", "private, no-store");
-    applyCmssyCsp(refreshed, { editorOrigin: config.editorOrigin });
-    return refreshed;
-  }
+}
+
+export function withoutPreviewParams(url: URL): URL {
+  const target = new URL(url);
+  target.searchParams.delete(CMSSY_PREVIEW_QUERY_PARAM);
+  target.searchParams.delete(CMSSY_SECRET_QUERY_PARAM);
+  return target;
+}
+
+export async function cmssyPreviewRefreshCookie(
+  request: NextRequest,
+  config: Pick<CmssyConfig, "draftSecret">,
+  options: { draftRoute?: string } = {},
+): Promise<string | null> {
+  if (request.headers.get("sec-fetch-dest") !== "empty") return null;
+  return draftCookieFor(request, config, options);
+}
+
+export async function cmssyPreviewResponse(
+  request: NextRequest,
+  config: Pick<CmssyConfig, "draftSecret" | "editorOrigin">,
+  options: { draftRoute?: string } = {},
+): Promise<NextResponse | null> {
+  const draftCookie = await draftCookieFor(request, config, options);
+  if (!draftCookie) return null;
+
+  const credential =
+    request.nextUrl.searchParams.get(CMSSY_SECRET_QUERY_PARAM) ?? "";
+  const target = withoutPreviewParams(request.nextUrl);
   const headers = new Headers();
   for (const name of FORWARDED_HEADERS) {
     const forwarded = request.headers.get(name);
@@ -136,6 +151,9 @@ export async function cmssyPreviewResponse(
 
   const responseHeaders = new Headers(page.headers);
   for (const name of DROPPED_RESPONSE_HEADERS) responseHeaders.delete(name);
+  for (const name of [...responseHeaders.keys()]) {
+    if (name.startsWith("x-middleware-")) responseHeaders.delete(name);
+  }
   const location = responseHeaders.get("location");
   if (location) {
     responseHeaders.set(

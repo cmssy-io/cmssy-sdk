@@ -220,9 +220,26 @@ What happens when an editor opens the record:
 
 `editorOrigin` is the origin the component answers to. Leave the prop out when
 the site uses the default editor (`https://cmssy.io`); pass it when
-`CMSSY_EDITOR_ORIGIN` is set, as above. On Astro and React Router import
-`CmssyRecordPreview` from `@cmssy/react/client`: there it reloads the page on a
-save and puts the scroll position back.
+`CMSSY_EDITOR_ORIGIN` is set, as above. If the site serves a language under a
+prefix (`stripLocalePrefix`), the refresh goes through the same prefix strip as
+the page load.
+
+On Astro and React Router import `CmssyRecordPreview` from
+`@cmssy/react/client`: there it reloads the page on a save and puts the scroll
+position back. The config is server-only, so resolve the origin on the server
+and pass it down - in Astro from the frontmatter, on an island that hydrates:
+
+```astro
+---
+import { resolveEditorOrigin } from "@cmssy/astro";
+import { CmssyRecordPreview } from "@cmssy/react/client";
+import { cmssy } from "../cmssy.config";
+---
+<CmssyRecordPreview client:load editorOrigin={resolveEditorOrigin(cmssy.editorOrigin)} />
+```
+
+On React Router return `resolveEditorOrigin(cmssy.editorOrigin)` (from
+`@cmssy/remix`) in the route's loader data and pass it as the prop.
 
 Visitors get the static page: `getCmssyRecord` reads `draftMode()`, which does
 not make a route dynamic, and a draft render is never written to the page cache.

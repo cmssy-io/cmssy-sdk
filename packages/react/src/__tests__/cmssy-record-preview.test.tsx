@@ -211,6 +211,86 @@ describe("CmssyRecordPreview and the editor", () => {
     ]);
   });
 
+  it("listens to the editor origin it is given later, and no longer to the old one", () => {
+    const refresh = vi.fn();
+    const { rerender } = mount("?cmssyPreview=1", true, EDITOR, refresh);
+    rerender(
+      <CmssyRecordPreview
+        editorOrigin="https://www.cmssy.dev"
+        refresh={refresh}
+      />,
+    );
+
+    tell(saved, EDITOR);
+    expect(refresh).not.toHaveBeenCalled();
+    tell(saved, "https://www.cmssy.dev");
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the scroll position back again once a page that was still loading has loaded", () => {
+    window.sessionStorage.setItem(
+      RETURN_KEY,
+      JSON.stringify({ path: "/p/hub", x: 0, y: 640, editor: EDITOR }),
+    );
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+
+    mount("?cmssyPreview=1", true);
+    window.dispatchEvent(new Event("load"));
+    window.dispatchEvent(new Event("load"));
+
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not scroll a page it was removed from before it loaded", () => {
+    window.sessionStorage.setItem(
+      RETURN_KEY,
+      JSON.stringify({ path: "/p/hub", x: 0, y: 640, editor: EDITOR }),
+    );
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+
+    const { unmount } = mount("?cmssyPreview=1", true);
+    unmount();
+    window.dispatchEvent(new Event("load"));
+
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wait for a load that already happened", () => {
+    window.sessionStorage.setItem(
+      RETURN_KEY,
+      JSON.stringify({ path: "/p/hub", x: 0, y: 640, editor: EDITOR }),
+    );
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+
+    mount("?cmssyPreview=1", true);
+    window.dispatchEvent(new Event("load"));
+
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads with the credential the editor sent", () => {
+    mount("?cmssyPreview=1&cmssySecret=old", true);
+    const replace = vi.fn();
+    const reload = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({
+      href: "https://shop.test/p/hub?cmssyPreview=1&cmssySecret=old",
+      pathname: "/p/hub",
+      search: "?cmssyPreview=1&cmssySecret=old",
+      replace,
+      reload,
+    } as unknown as Location);
+
+    tell({ ...saved, credential: "new" }, EDITOR);
+
+    expect(replace).toHaveBeenCalledWith(
+      "https://shop.test/p/hub?cmssyPreview=1&cmssySecret=new",
+    );
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("uses the refresh it was last given without announcing itself again", () => {
     const first = vi.fn();
     const second = vi.fn();

@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { CMSSY_EDIT_URL_TOKEN_PAGE, mintCmssyEditToken } from "@cmssy/core";
-import { cmssyPreviewResponse } from "../preview-proxy";
+import {
+  cmssyPreviewRefreshCookie,
+  cmssyPreviewResponse,
+} from "../preview-proxy";
 
 const SECRET = "draft-secret-1234";
 const CONFIG = { draftSecret: SECRET, editorOrigin: "https://app.cmssy.io" };
@@ -185,10 +188,10 @@ describe("cmssyPreviewResponse", () => {
     expect(headers?.get("x-cmssy-edit")).toBeNull();
   });
 
-  it("lets Next answer a data refresh itself, in draft mode, instead of fetching the page", async () => {
+  it("hands a data refresh the draft cookie instead of fetching the page", async () => {
     const site = stubSite();
 
-    const response = await cmssyPreviewResponse(
+    const cookie = await cmssyPreviewRefreshCookie(
       request(preview("/p/hub?ref=a"), {
         headers: {
           "sec-fetch-dest": "empty",
@@ -198,49 +201,83 @@ describe("cmssyPreviewResponse", () => {
       CONFIG,
     );
 
+    expect(cookie).toBe("session=abc; __prerender_bypass=bypass-id");
     expect(site.pageCalls()).toEqual([]);
-    const rewritten = new URL(
-      response?.headers.get("x-middleware-rewrite") ?? "",
-    );
-    expect(rewritten.pathname).toBe("/p/hub");
-    expect(rewritten.search).toBe("?ref=a");
-    expect(response?.headers.get("x-middleware-request-cookie")).toBe(
-      "session=abc; __prerender_bypass=bypass-id",
-    );
-    expect(response?.headers.get("x-middleware-override-headers")).toContain(
-      "cookie",
-    );
-    expect(response?.headers.get("set-cookie")).toBeNull();
-    expect(response?.headers.get("cache-control")).toBe("private, no-store");
-    expect(response?.headers.get("content-security-policy")).toContain(
-      "frame-ancestors https://app.cmssy.io",
-    );
   });
 
-  it("fetches the page for a document the browser navigates to", async () => {
+  it("has no draft cookie for a document, a forged credential, an editor request or a write", async () => {
     const site = stubSite();
+    const refresh = { "sec-fetch-dest": "empty" };
 
-    const response = await cmssyPreviewResponse(
-      request(preview("/p/hub"), { headers: { "sec-fetch-dest": "iframe" } }),
-      CONFIG,
-    );
-
-    expect(site.pageCalls()).toHaveLength(1);
-    expect(response?.headers.get("x-middleware-rewrite")).toBeNull();
-  });
-
-  it("leaves a data refresh with a forged credential to the public page", async () => {
-    const site = stubSite();
-
-    const response = await cmssyPreviewResponse(
-      request(preview("/p/hub", "forged-secret-000000"), {
-        headers: { "sec-fetch-dest": "empty" },
-      }),
-      CONFIG,
-    );
-
-    expect(response).toBeNull();
+    await expect(
+      cmssyPreviewRefreshCookie(
+        request(preview("/p/hub"), {
+          headers: { "sec-fetch-dest": "iframe" },
+        }),
+        CONFIG,
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      cmssyPreviewRefreshCookie(request(preview("/p/hub")), CONFIG),
+    ).resolves.toBeNull();
+    await expect(
+      cmssyPreviewRefreshCookie(
+        request(preview("/p/hub", "forged-secret-000000"), {
+          headers: refresh,
+        }),
+        CONFIG,
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      cmssyPreviewRefreshCookie(
+        request(preview("/p/hub?cmssyEdit=1"), { headers: refresh }),
+        CONFIG,
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      cmssyPreviewRefreshCookie(
+        request(preview("/p/hub"), { method: "POST", headers: refresh }),
+        CONFIG,
+      ),
+    ).resolves.toBeNull();
     expect(site.calls).toEqual([]);
+  });
+
+  it("has no draft cookie for a refresh when the draft route sets none", async () => {
+    stubSite({ bypass: null });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      cmssyPreviewRefreshCookie(
+        request(preview("/p/hub"), {
+          headers: { "sec-fetch-dest": "empty" },
+        }),
+        CONFIG,
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("does not repeat a rewrite the proxy already made for the page it fetched", async () => {
+    stubSite({
+      page: new Response("<h1>Draft hub</h1>", {
+        status: 200,
+        headers: {
+          "x-middleware-rewrite": "/p/hub",
+          "x-middleware-next": "1",
+          "x-site": "kept",
+        },
+      }),
+    });
+
+    const response = await cmssyPreviewResponse(
+      request(preview("/en/p/hub")),
+      CONFIG,
+    );
+
+    expect(response?.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(response?.headers.get("x-middleware-next")).toBeNull();
+    expect(response?.headers.get("x-site")).toBe("kept");
+    await expect(response?.text()).resolves.toBe("<h1>Draft hub</h1>");
   });
 
   it("asks for the bypass value once per site", async () => {

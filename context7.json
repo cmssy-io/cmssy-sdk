@@ -7,7 +7,7 @@
   "excludeFiles": ["CHANGELOG.md"],
   "rules": [
     "The framework is an adapter, never the foundation. Data, config and the editor protocol live in @cmssy/core.",
-    "@cmssy/next has one entry per runtime: / (anywhere), /server (RSC + route handlers), /middleware (edge), /testing. The browser entry is @cmssy/react/client - @cmssy/next has none.",
+    "@cmssy/next has one entry per runtime: / (anywhere), /server (RSC + route handlers), /middleware (edge), /client (the browser: CmssyRecordPreview for a model record's own page), /testing. Every other browser export is in @cmssy/react/client.",
     "The editor needs a verified request: cmssyEdit=1 AND a cmssySecret that is the draft secret or an unexpired edit token minted from it (check with isVerifiedEditUrl, never compare strings yourself). A bare cmssyEdit=1 must never open it.",
     "A build cannot tell you whether the editor still works. Run checkCmssyEditMode against a started production build."
   ]

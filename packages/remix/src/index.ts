@@ -7,6 +7,7 @@ export { useCmssyLocale } from "./use-cmssy-locale";
 export {
   defineCmssyConfig,
   defineCmssyLayout,
+  resolveEditorOrigin,
   createCmssyClient,
   getCmssyRecord,
   getCmssyRecords,

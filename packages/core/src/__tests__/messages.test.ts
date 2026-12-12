@@ -455,6 +455,25 @@ describe("recordPreviewTargets", () => {
     ).toEqual(["https://cmssy.io"]);
   });
 
+  it("posts to the allowed editor the page was opened from", () => {
+    vi.stubGlobal("document", { referrer: "https://www.cmssy.io/dashboard" });
+
+    expect(recordPreviewTargets(allowed, null)).toEqual([
+      "https://www.cmssy.io",
+    ]);
+    expect(recordPreviewTargets(allowed, "https://cmssy.io")).toEqual([
+      "https://cmssy.io",
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it("drops an entry that is not an origin", () => {
+    expect(
+      recordPreviewTargets(["", "cmssy.io", "https://cmssy.io"], null),
+    ).toEqual(["https://cmssy.io"]);
+    expect(recordPreviewTargets([""], null)).toEqual([]);
+  });
+
   it("keeps a development wildcard as the only target", () => {
     expect(
       recordPreviewTargets(["https://cmssy.io", "*"], "https://a.dev"),

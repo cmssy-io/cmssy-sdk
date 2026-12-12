@@ -137,6 +137,7 @@ re-exported from `@cmssy/next` (and `@cmssy/core`).
 `CmssyLayoutSlot`,
 `resolveCmssyLayout`, `isCmssyEditMode`. `@cmssy/next/middleware`:
 `createCmssyProxy`, `cmssyEditRewrite`, `applyCmssyCsp`, `isCmssyEditRequest`.
+`@cmssy/next/client`: `CmssyRecordPreview`.
 Root: `defineCmssyConfig`, `localizeHref`, `nextRetryMode`, `cmssyCachedFetch`,
 `CMSSY_CONTENT_TAG` and the types. The full list, with signatures, is in
 [docs/reference/sdk-api.md](../../docs/reference/sdk-api.md).
