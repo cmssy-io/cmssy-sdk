@@ -9,13 +9,17 @@ nowhere.
 ## 19.42.0
 
 **Nothing to do for an existing app.** New: a record page framed by the cmssy
-editor shows what the editor typed before it is saved. A site that changes
-nothing keeps showing a change after the save, as on 19.41.
+editor can show what the editor typed before it is saved. A site that changes
+nothing behaves as on 19.41: its page does not announce the new capability, is
+sent no draft and shows a change after the save. One difference at the proxy:
+a document request whose address carries `cmssyDraft` or `cmssyDraftToken` is
+redirected to the address without them.
 
-- **What the editor shows.** Top-level `text`, `textarea`, `richText` and
-  `markdown` values, in the framed page, while typing, with no save and no
-  document reload. Everything else appears after a save. The values are never
-  stored, never cached and never shown to a visitor.
+- **What the editor shows**, on a site that opts in. Top-level `text`,
+  `textarea`, `richText` and `markdown` values, in the framed page, while
+  typing, with no save and no document reload. Everything else appears after a
+  save. The values are never stored and never cached, and a visitor who opens
+  the page gets the stored record.
 - **What a Next site needs.** `createCmssyProxy`, and on the record page
   `CmssyRecordDraftPreview` from `@cmssy/next/server` in place of
   `CmssyRecordPreview` (render one, not both, in or below the component that
@@ -26,25 +30,31 @@ nothing keeps showing a change after the save, as on 19.41.
   draft typed in any language is laid over. `getCmssyRecord` and
   `getCmssyRecords` are unchanged and return the stored record.
 - **How it is guarded.** The values ride the address of the page's own in-place
-  data request (`cmssyDraft`, `cmssyDraftToken`) and so reach that host's
-  access log, signed but not encrypted. The token is bound to exactly those
-  values, lives two minutes, and is verified by the helper against
-  `CMSSY_DRAFT_SECRET` in draft mode only; the raw secret is not a token. The
-  proxy hands the values to the render on a verified preview refresh only,
-  drops an `x-cmssy-record-draft` header a client sent, and answers a document
-  load of an address carrying them with a 307 to the address without them.
+  data request (`cmssyDraft`, `cmssyDraftToken`), signed but not encrypted: they
+  reach that host's access log and sit in the framed page's URL, readable by
+  the scripts on that page. The token is bound to exactly those values, lives
+  two minutes, and is verified by the helper against `CMSSY_DRAFT_SECRET` in
+  draft mode only; the raw secret is not a token, and the block data route
+  refuses a draft token. The proxy hands the values to the render on a
+  verified preview refresh only and answers a document load of an address
+  carrying them with a 307 to the address without them. The helper never
+  trusts the `x-cmssy-record-draft` header for being there; it verifies the
+  token in it.
 - **Site rule: never navigate in place to an address taken from input**
   (`router.push(searchParams.get("next"))`). An in-place navigation to an
-  address with a signed draft is the one way it is applied.
+  address with a signed draft and a valid preview credential is the one way it
+  is applied.
 - **Astro and React Router are unchanged**: `CmssyRecordPreview` from
   `@cmssy/react/client` ignores the new message and the page shows a change
-  after the save.
+  after the save. So does `CmssyRecordPreview` from `@cmssy/next/client` on a
+  page that renders it directly.
 - New in `@cmssy/core`: `encodeCmssyRecordDraft`, `parseCmssyRecordDraft`,
   `cmssyRecordDraftDigest`, `mintCmssyRecordDraftToken`,
   `verifyCmssyRecordDraft`, `parseRecordDraftMessage`,
   `postRecordDraftApplied`, the `CMSSY_RECORD_DRAFT_*` constants and the
   message types. `CmssyRecordPreview` (`@cmssy/react/client`) gains the
-  optional `navigate` and `applied` props.
+  optional `navigate` and `applied` props; it takes a draft only when given
+  both.
 
 ## 19.41.0
 

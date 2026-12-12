@@ -236,8 +236,8 @@ the page load.
 From 19.42 the framed page shows what the editor typed before it is saved. It
 covers top-level `text`, `textarea`, `richText` and `markdown` fields; every
 other field, and anything nested in an object or a list, appears after a save.
-The editor says which of the two the page is showing. Nothing is stored and no
-visitor is ever shown the unsaved text.
+The editor says which of the two the page is showing. Nothing is stored, and a
+visitor who opens the page gets the stored record.
 
 How it travels: the editor signs the changed values with the draft secret (a
 token bound to exactly those values, valid for two minutes) and the page
@@ -251,11 +251,13 @@ and the overlay is applied after the read, so it never enters the data cache.
 What a site needs:
 
 - **`@cmssy/*` 19.42 and `createCmssyProxy`.** A site that composes its own
-  middleware gets no draft: the header is set by the proxy alone.
+  middleware gets no draft: the header is set by the proxy alone. The helper
+  does not trust the header for being there - it verifies the token in it.
 - **`CmssyRecordDraftPreview` from `@cmssy/next/server` in place of
   `CmssyRecordPreview`.** Render one of them, not both. Put it in the component
   that read the record, or below it: it reports what was applied up to the
-  point it renders.
+  point it renders. A page that keeps `CmssyRecordPreview` is not sent a draft
+  and shows a change after the save, as on 19.41.
 - **One call to `applyCmssyRecordDraft` after the read.** Nothing applies a
   draft for you: `getCmssyRecord` and `getCmssyRecords` return the stored
   record, as before. Pass the record the page fetched - from `getCmssyRecord`
@@ -285,13 +287,16 @@ What a site needs:
 
 Three things to know:
 
-- **The unsaved text is in the address of the site's own data request**, so it
-  reaches that host's access log. It is signed, not encrypted.
+- **The unsaved text is in the address.** It rides the site's own data
+  request, so it reaches that host's access log, and it sits in the framed
+  page's own URL while it is shown, where every script on that page can read
+  it. It is signed, not encrypted.
 - **Never navigate in place to an address taken from input.** A page loaded as
   a document with `cmssyDraft` in its address is redirected to the address
-  without it. An in-place navigation (`router.push(value)`, a `<Link>`) to
-  such an address from a framed preview is the one way a draft is applied, so
-  do not build one from a query parameter or a form value.
+  without it. An in-place navigation (`router.push(value)`, a `<Link>`) to an
+  address carrying a signed draft and a valid preview credential is the one
+  way a draft is applied, so do not build one from a query parameter or a
+  form value.
 - **The clocks must agree.** The token is minted in the editor's browser and
   checked on the site; a clock more than about two minutes off shows the saved
   record and the editor says so.
