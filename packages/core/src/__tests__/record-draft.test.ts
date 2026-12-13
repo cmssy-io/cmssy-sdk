@@ -478,6 +478,23 @@ describe("resolveCmssyRecordDraft", () => {
     expect(await reason({}, { id: "rec_1", data: null })).toBe("no-data");
   });
 
+  it("names the missing secret before any draft arrives, with or without the proxy mark", async () => {
+    for (const proxy of ["1", null]) {
+      const resolved = await resolveCmssyRecordDraft(record, {
+        header: null,
+        proxy,
+        draftSecret: "",
+      });
+
+      expect(resolved.record).toBe(record);
+      expect(resolved.applied).toEqual({
+        digest: null,
+        fields: [],
+        reason: "no-secret",
+      });
+    }
+  });
+
   it("needs no proxy mark when the draft header itself arrived", async () => {
     const resolved = await resolveCmssyRecordDraft(record, {
       header: await header(),

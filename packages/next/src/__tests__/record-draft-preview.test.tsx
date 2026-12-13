@@ -243,6 +243,23 @@ describe("CmssyRecordDraftPreview on a site wired half-way", () => {
     expect(warn.mock.calls[0]?.[0]).toContain("withCmssyRecordDraft");
   });
 
+  it("does not announce drafts on a site without a draft secret, on the first render already", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    draftMode.mockResolvedValue({ isEnabled: true });
+    headers.mockResolvedValue(
+      new Headers({ [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "1" }),
+    );
+    const { resolve, render } = await freshly();
+
+    const { applied } = await resolve({ draftSecret: "" }, STORED);
+    const element = await render(applied);
+
+    expect(applied.reason).toBe("no-secret");
+    expect(element.props.applied).toBeUndefined();
+    expect(warn.mock.calls[0]?.[0]).toContain("CMSSY_DRAFT_SECRET");
+  });
+
   it("does not announce drafts where the apply call cannot read the request", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

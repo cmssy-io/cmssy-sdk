@@ -277,6 +277,7 @@ export async function resolveCmssyRecordDraft<
     record,
     applied: { digest: null, fields: [], ...(reason ? { reason } : {}) },
   });
+  if (!input.draftSecret) return refused("no-secret");
   if (!input.header) {
     if (!input.proxy) return refused("no-proxy");
     return refused(input.proxy === "malformed" ? "malformed" : undefined);
