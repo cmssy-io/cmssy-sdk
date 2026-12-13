@@ -1,8 +1,12 @@
 import { draftMode, headers } from "next/headers";
 import {
   CMSSY_RECORD_DRAFT_HEADER,
-  verifyCmssyRecordDraft,
+  CMSSY_RECORD_DRAFT_PROXY_HEADER,
+  resolveCmssyRecordDraft,
   type CmssyConfig,
+  type CmssyRecordDraftReason,
+  type CmssyRecordDraftResult,
+  type ResolvedCmssyRecordDraft,
 } from "@cmssy/core";
 import { perRequest } from "./per-request";
 
@@ -10,32 +14,123 @@ export interface ApplyCmssyRecordDraftOptions {
   locale?: string;
 }
 
-export interface AppliedCmssyRecordDraft {
-  digest: string | null;
-  fields: string[];
-}
-
 interface AppliedStore {
+  calls: number;
   digest: string | null;
   fields: Set<string>;
+  reason: CmssyRecordDraftReason | undefined;
 }
 
-const requestAppliedStore = perRequest((): AppliedStore => ({
-  digest: null,
-  fields: new Set(),
-}));
+const requestAppliedStore = perRequest(
+  (): AppliedStore => ({
+    calls: 0,
+    digest: null,
+    fields: new Set(),
+    reason: undefined,
+  }),
+);
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const WARNINGS: Partial<Record<CmssyRecordDraftReason, string>> = {
+  "headers-unavailable":
+    "applyCmssyRecordDraft could not read the request headers. Call it after the fetch, " +
+    "outside any `use cache` scope and outside unstable_cache.",
+  "no-proxy":
+    `this request did not pass through createCmssyProxy (no ${CMSSY_RECORD_DRAFT_PROXY_HEADER} request header). ` +
+    "proxy.ts must export createCmssyProxy(cmssy) and its config.matcher must cover this path - copy cmssyProxyMatcher.",
+  "not-applied":
+    "CmssyRecordDraftPreview rendered before applyCmssyRecordDraft ran in this request. " +
+    "Read the record with withCmssyRecordDraft(cmssy, record) and pass its `applied` to <CmssyRecordDraftPreview applied={applied} />.",
+  "no-secret": "config.draftSecret is empty. Set CMSSY_DRAFT_SECRET.",
+  malformed:
+    "the draft on the request could not be read - it is too long or not a record draft.",
+  "token-expired":
+    "the draft's token had expired before the render. Check the clock on the server.",
+  "token-invalid":
+    "the draft's token did not verify against config.draftSecret. The site and the workspace must share one draft secret.",
+  "other-locale":
+    "the draft was typed in another language than the `locale` passed to applyCmssyRecordDraft.",
+};
 
-function replaceable(data: Record<string, unknown>, key: string): boolean {
-  if (key === "__proto__") return false;
-  if (!Object.prototype.hasOwnProperty.call(data, key)) return true;
-  const current = data[key];
-  return (
-    typeof current === "string" || current === null || current === undefined
+const warned = new Set<CmssyRecordDraftReason>();
+
+export function warnCmssyRecordDraft(
+  reason: CmssyRecordDraftReason | undefined,
+): void {
+  if (!reason || process.env.NODE_ENV === "production") return;
+  const message = WARNINGS[reason];
+  if (!message || warned.has(reason)) return;
+  warned.add(reason);
+  console.warn(
+    `[cmssy] The editor cannot show unsaved record changes on this page: ${message}`,
   );
+}
+
+function refused<T>(
+  record: T,
+  reason: CmssyRecordDraftReason,
+): ResolvedCmssyRecordDraft<T> {
+  return { record, applied: { digest: null, fields: [], reason } };
+}
+
+async function resolve<T extends { id: string; data: unknown }>(
+  config: Pick<CmssyConfig, "draftSecret">,
+  record: T,
+  options: ApplyCmssyRecordDraftOptions,
+): Promise<ResolvedCmssyRecordDraft<T>> {
+  try {
+    if (!(await draftMode()).isEnabled) {
+      return refused(record, "draft-mode-off");
+    }
+  } catch {
+    return refused(record, "draft-mode-off");
+  }
+  let requestHeaders: Awaited<ReturnType<typeof headers>>;
+  try {
+    requestHeaders = await headers();
+  } catch {
+    return refused(record, "headers-unavailable");
+  }
+  try {
+    return await resolveCmssyRecordDraft(record, {
+      header: requestHeaders.get(CMSSY_RECORD_DRAFT_HEADER),
+      proxy: requestHeaders.get(CMSSY_RECORD_DRAFT_PROXY_HEADER),
+      draftSecret: config.draftSecret,
+      ...(options.locale === undefined ? {} : { locale: options.locale }),
+    });
+  } catch {
+    return refused(record, "malformed");
+  }
+}
+
+function note(applied: CmssyRecordDraftResult): void {
+  if (applied.reason === "draft-mode-off") return;
+  warnCmssyRecordDraft(applied.reason);
+  let store: AppliedStore;
+  try {
+    store = requestAppliedStore();
+  } catch {
+    return;
+  }
+  store.calls += 1;
+  if (applied.digest !== null) {
+    store.digest = applied.digest;
+    store.reason = undefined;
+    for (const field of applied.fields) store.fields.add(field);
+  } else if (store.digest === null) {
+    store.reason = applied.reason;
+  }
+}
+
+export async function withCmssyRecordDraft<
+  T extends { id: string; data: unknown },
+>(
+  config: Pick<CmssyConfig, "draftSecret">,
+  record: T,
+  options: ApplyCmssyRecordDraftOptions = {},
+): Promise<ResolvedCmssyRecordDraft<T>> {
+  const resolved = await resolve(config, record, options);
+  note(resolved.applied);
+  return resolved;
 }
 
 export async function applyCmssyRecordDraft<
@@ -45,42 +140,17 @@ export async function applyCmssyRecordDraft<
   record: T,
   options: ApplyCmssyRecordDraftOptions = {},
 ): Promise<T> {
-  try {
-    if (!(await draftMode()).isEnabled) return record;
-    const header = (await headers()).get(CMSSY_RECORD_DRAFT_HEADER);
-    if (!header) return record;
-    const separator = header.indexOf(" ");
-    if (separator === -1) return record;
-    const verified = await verifyCmssyRecordDraft(
-      header.slice(separator + 1),
-      header.slice(0, separator),
-      config.draftSecret,
-    );
-    if (!verified) return record;
-    const { draft, digest } = verified;
-    if (draft.recordId !== record.id) return record;
-    if (options.locale !== undefined && draft.locale !== options.locale) {
-      return record;
-    }
-    const stored = record.data;
-    if (!isObject(stored)) return record;
-    const data = { ...stored };
-    const fields: string[] = [];
-    for (const [key, value] of Object.entries(draft.values)) {
-      if (!replaceable(stored, key)) continue;
-      data[key] = value;
-      fields.push(key);
-    }
-    const applied = requestAppliedStore();
-    applied.digest = digest;
-    for (const field of fields) applied.fields.add(field);
-    return { ...record, data };
-  } catch {
-    return record;
-  }
+  return (await withCmssyRecordDraft(config, record, options)).record;
 }
 
-export function readAppliedCmssyRecordDraft(): AppliedCmssyRecordDraft {
-  const applied = requestAppliedStore();
-  return { digest: applied.digest, fields: [...applied.fields] };
+export function readAppliedCmssyRecordDraft(): CmssyRecordDraftResult {
+  const store = requestAppliedStore();
+  if (store.calls === 0) {
+    return { digest: null, fields: [], reason: "not-applied" };
+  }
+  return {
+    digest: store.digest,
+    fields: [...store.fields],
+    ...(store.reason ? { reason: store.reason } : {}),
+  };
 }

@@ -314,7 +314,7 @@ A model record's own page talks to the editor with three more messages:
 | `postRecordRefreshing`            | `(target, targetOrigin) => void`                                       |
 | `CMSSY_RECORD_REFRESH_CAPABILITY` | `"record-refresh"`                                                     |
 | `parseRecordDraftMessage`         | `(data, origin, expectedOrigin) => RecordDraftMessage \| null`         |
-| `postRecordDraftApplied`          | `(target, targetOrigin, { digest, fields }) => void`                   |
+| `postRecordDraftApplied`          | `(target, targetOrigin, { digest, fields, reason? }) => void`          |
 | `CMSSY_RECORD_DRAFT_CAPABILITY`   | `"record-draft"`                                                       |
 
 The page posts `cmssy:record-preview-ready` (`RecordPreviewReadyMessage`:
@@ -328,28 +328,58 @@ A page that announced `record-draft` also takes unsaved values. The editor
 posts `cmssy:record-draft` (`RecordDraftMessage`: `draft` and `token`, or
 neither to clear; optional `credential`). After every server render the page
 posts `cmssy:record-draft-applied` (`RecordDraftAppliedMessage`: `digest`, the
-sha256 of the payload the render used or `null`, and `fields`, the keys it laid
-over). `PROTOCOL_VERSION` is unchanged; a page or an editor that does not know
-the messages ignores them.
+sha256 of the payload the render used or `null`, `fields`, the keys it laid
+over, and from 19.43 an optional `reason` when a draft on the request was
+refused: `malformed`, `token-expired`, `token-invalid`, `other-record`,
+`other-locale` or `no-data`). `PROTOCOL_VERSION` is unchanged; a page or an
+editor that does not know the messages, or the `reason` field, ignores them.
 
 | Export                                 | Signature                                                                                                                                            |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `encodeCmssyRecordDraft`               | `({ recordId, locale, values }) => string` - base64url JSON, the `cmssyDraft` parameter; `values` are strings as the delivery API returns them       |
-| `parseCmssyRecordDraft`                | `(payload) => CmssyRecordDraft \| null` - `null` unless every value is a string and the payload is at most `CMSSY_RECORD_DRAFT_MAX_LENGTH` (8192)   |
+| `parseCmssyRecordDraft`                | `(payload) => CmssyRecordDraft \| null` - `null` unless every value is a string and the payload is at most `CMSSY_RECORD_DRAFT_MAX_LENGTH` (4096)   |
 | `cmssyRecordDraftDigest`               | `(payload) => Promise<string>` - sha256 hex of the payload text                                                                                      |
 | `mintCmssyRecordDraftToken`            | `(draftSecret, payload, { now? }?) => Promise<string>` - an edit token bound to that payload's digest, valid for two minutes (`cmssyDraftToken`)     |
 | `verifyCmssyRecordDraft`               | `(payload, token, draftSecret, { now? }?) => Promise<{ draft, digest } \| null>` - refuses the raw secret, an expired token, one that expires more than five minutes ahead, and a payload the token was not minted for |
+| `checkCmssyRecordDraft`                | `(payload, token, draftSecret, { now? }?) => Promise<CmssyRecordDraftCheck>` - the same check, with the reason: `{ ok: true, draft, digest }` or `{ ok: false, reason }`, `reason` one of `no-secret`, `malformed`, `token-expired` (only for a token the secret signed), `token-invalid` |
+| `formatCmssyRecordDraftHeader`         | `(payload, token) => string \| null` - `<token> <payload>`, `null` when either is missing, over its bound or not URL-safe text                      |
+| `parseCmssyRecordDraftHeader`          | `(header) => { token, payload } \| null`                                                                                                             |
+| `cmssyRecordDraftHeaders`              | `(searchParams) => Record<string, string>` - the request headers a proxy sets for an address: `x-cmssy-record-draft-proxy: 1`, plus `x-cmssy-record-draft` when the address carries a usable draft; the mark is `malformed` when it carries one that cannot be handed on |
+| `overlayCmssyRecordDraft`              | `(record, { values }) => { record, fields } \| null` - a copy with each value laid over where the stored one is a string, `null` or missing; `null` when `record.data` is not an object |
+| `resolveCmssyRecordDraft`              | `(record, { header, proxy?, draftSecret, locale?, now? }) => Promise<{ record, applied }>` - the whole server step for one record, with no framework in it: reads the header, verifies, checks `recordId` and `locale`, lays the values over. `applied` is `CmssyRecordDraftResult` |
 | `CMSSY_RECORD_DRAFT_QUERY_PARAM`       | `"cmssyDraft"`                                                                                                                                       |
 | `CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM` | `"cmssyDraftToken"`                                                                                                                                  |
 | `CMSSY_RECORD_DRAFT_HEADER`            | `"x-cmssy-record-draft"` - `<token> <payload>`. `createCmssyProxy` sets it; `applyCmssyRecordDraft` never trusts that it is there and verifies the token in it |
-| `CMSSY_RECORD_DRAFT_MAX_LENGTH`        | `8192` - the longest payload `parseCmssyRecordDraft` reads                                                                                           |
+| `CMSSY_RECORD_DRAFT_PROXY_HEADER`      | `"x-cmssy-record-draft-proxy"` - `1` on every request `createCmssyProxy` passed on (`malformed` when a refresh carried a draft it could not hand on). Its absence in draft mode is how the render knows the proxy did not handle the path |
+| `CMSSY_RECORD_DRAFT_MAX_LENGTH`        | `4096` - the longest payload, for the editor that builds one and the site that reads it. The payload rides the address and a request header, so it is counted twice against the host's header budget |
+| `CMSSY_RECORD_DRAFT_TOKEN_MAX_LENGTH`  | `256` - the longest token the header carries                                                                                                        |
 | `CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX` | `"cmssy:record-draft:"` - the token's `page` is this plus the payload digest; the block data route refuses a page that starts with it               |
 | `CMSSY_RECORD_DRAFT_TOKEN_TTL_SECONDS` | `120`                                                                                                                                                |
 
 Types: `CmssyRecordDraft` (`{ recordId, locale, values }`),
 `VerifiedCmssyRecordDraft` (`{ draft, digest }`),
-`CmssyRecordDraftTokenOptions` (`{ now? }`), `RecordDraftMessage`,
-`RecordDraftAppliedMessage`.
+`CmssyRecordDraftTokenOptions` (`{ now? }`), `CmssyRecordDraftCheck`,
+`CmssyRecordDraftResult` (`{ digest, fields, reason? }`),
+`CmssyRecordDraftReason`, `ResolveCmssyRecordDraftInput`,
+`ResolvedCmssyRecordDraft`, `RecordDraftMessage`, `RecordDraftAppliedMessage`.
+
+`CmssyRecordDraftReason` - why a record came back as stored:
+
+| Reason                | Means                                                                    | Announced to the editor |
+| --------------------- | ------------------------------------------------------------------------ | ----------------------- |
+| `draft-mode-off`      | not a preview request                                                    | nothing is reported     |
+| `no-proxy`            | draft mode is on and the request carries no proxy mark and no draft      | no `record-draft`       |
+| `headers-unavailable` | the request headers could not be read (a `use cache` scope)              | no `record-draft`       |
+| `no-secret`           | `draftSecret` is empty                                                   | no `record-draft`       |
+| `not-applied`         | the component rendered and nothing had applied a draft in this request   | no `record-draft`       |
+| `malformed`           | the draft could not be read, or was too long to hand on                  | `reason` in the report  |
+| `token-expired`       | the site's secret signed the token and it has run out                    | `reason` in the report  |
+| `token-invalid`       | the token does not verify for this payload and secret                    | `reason` in the report  |
+| `other-record`        | the draft is for another record                                          | `reason` in the report  |
+| `other-locale`        | the draft was typed in another language than `locale`                    | `reason` in the report  |
+| `no-data`             | the record's `data` is not an object                                     | `reason` in the report  |
+
+A request with the proxy mark and no draft has no reason: nothing was sent.
 
 Message types: `AppToEditorMessage`, `EditorToAppMessage`, `ReadyMessage`,
 `SelectMessage`, `PatchMessage`, `ClickMessage`, `BoundsMessage`,
@@ -625,8 +655,8 @@ anywhere else it does nothing. Put it on a model record's own route. Props
 of reloading, so a router can refresh its data in place. Two more props carry
 unsaved values and exist for an adapter that can navigate in place and render
 on the server: `navigate`, `(url, { refresh, from }) => void`, and `applied`
-(`CmssyRecordDraftApplied`: `{ id, digest, fields }`) - what the server render
-used, posted to the editor once per `id`. Only with both does the component
+(`CmssyRecordDraftApplied`: `{ id, digest, fields, reason? }`) - what the
+server render used, posted to the editor once per `id`. Only with both does the component
 announce `record-draft`. It then puts a draft the editor sends on the address
 (or takes it off) and calls `navigate`, and after a save calls it with the
 address without the draft and `refresh: true`. `from` is the address the page
@@ -689,8 +719,9 @@ the middleware preset.
 | `isCmssyEditMode`                         | `() => Promise<boolean>` - reads `headers()`, so it makes the route dynamic                                                                                                                                                                                                                     | `/cmssy-edit` only                  |
 | `getCmssyRecord` | `(config, modelSlug, filter, options?) => Promise<CmssyModelRecord \| null>` - the first record matching `filter`; unpublished too while `draftMode()` is on, which is what `createCmssyProxy` turns on for the editor. Reads `draftMode()` only, so the route stays static. Returns the stored record: unsaved values are laid over by `applyCmssyRecordDraft`, which the page calls itself | a record route of your own |
 | `getCmssyRecords` | `(config, modelSlug, options?) => Promise<CmssyRecordList>` - `filter`, `sort`, `locale`, `limit`, `offset`, `after`, `populate`, `cache` (`{ revalidate, tags? }`), `preview` (overrides draft mode). Safe in `generateStaticParams`. Never shows unsaved values | a record route of your own |
-| `applyCmssyRecordDraft` | `(config, record, { locale? }?) => Promise<typeof record>` - `record` is any object with `id` and a `data` object. Returns it unchanged unless draft mode is on and the request header `x-cmssy-record-draft` carries a payload whose token verifies against `config.draftSecret` and whose `recordId` (and `locale`, when given) match; then returns a copy with each value laid over where the stored one is a string, `null` or missing. Reads `draftMode()` first and `headers()` only in draft mode; a failure of either returns the record unchanged. Call it after the fetch, outside any cache and outside any `use cache` scope (Next refuses `headers()` there). Pass `locale` on a site with more than one language - without it a draft typed in any language is laid over. Options type: `ApplyCmssyRecordDraftOptions` | a record route of your own |
-| `CmssyRecordDraftPreview` | `(props) => Promise<JSX>` - server component, props `editorOrigin`. Renders `CmssyRecordPreview` from `@cmssy/next/client`; in draft mode it passes what `applyCmssyRecordDraft` laid over so far in this request, so render it in or below the component that called `applyCmssyRecordDraft`, and in place of `CmssyRecordPreview`, not next to it. Props type: `CmssyRecordDraftPreviewProps`. Outside draft mode it reads nothing request-bound, so a static or Cache Components page stays static | a record route of your own |
+| `withCmssyRecordDraft` | `(config, record, { locale? }?) => Promise<{ record, applied }>` - `record` is any object with `id` and a `data` object. `record` comes back unchanged unless draft mode is on and the request header `x-cmssy-record-draft` carries a payload whose token verifies against `config.draftSecret` and whose `recordId` (and `locale`, when given) match; then it is a copy with each value laid over where the stored one is a string, `null` or missing. `applied` (`CmssyRecordDraftResult`: `{ digest, fields, reason? }`) says what happened - pass it to `CmssyRecordDraftPreview`. Reads `draftMode()` first and `headers()` only in draft mode; a failure of either returns the record unchanged with the reason. Call it after the fetch, outside any cache and outside any `use cache` scope (Next refuses `headers()` there). Pass `locale` on a site with more than one language - without it a draft typed in any language is laid over. In development it prints once per reason what stops a draft from showing. Options type: `ApplyCmssyRecordDraftOptions` | a record route of your own |
+| `applyCmssyRecordDraft` | `(config, record, { locale? }?) => Promise<typeof record>` - `withCmssyRecordDraft` returning the record alone, for a second record on the page or a page that renders `CmssyRecordDraftPreview` after the call | a record route of your own |
+| `CmssyRecordDraftPreview` | `(props) => Promise<JSX>` - server component, props `editorOrigin` and `applied`. Renders `CmssyRecordPreview` from `@cmssy/next/client`, in place of it, not next to it. Pass `applied` from `withCmssyRecordDraft`: the report then does not depend on where the component renders. Without the prop it reports what `applyCmssyRecordDraft` laid over so far in this request, which is right only when it renders in or below the component that made the call. It announces `record-draft` only when the wiring is whole - the request passed `createCmssyProxy`, and a draft was applied where the request can be read; otherwise it renders the plain record preview (save, then see) and the server prints in development what is missing. Outside draft mode it passes `outsideDraftMode`, so a page framed as a preview that the proxy never handled says so in the browser console in development. Props type: `CmssyRecordDraftPreviewProps`. Outside draft mode it reads nothing request-bound, so a static or Cache Components page stays static | a record route of your own |
 
 `createCmssyBlockDataEndpoint` (`@cmssy/astro`) and `createCmssyBlockDataAction`
 (`@cmssy/remix`) are the same route for the other adapters, over the same
@@ -903,12 +934,28 @@ reloading the document. When the address has to change - a new credential, a
 draft set or removed - it rewrites it with `history.replaceState` and then
 calls `router.refresh()` in a later task; it never navigates with
 `router.replace`, because the proxy serves every preview address as the same
-route and the router then skips every second navigation. Props:
+route and the router then skips every second navigation. One refresh runs at
+a time: an address asked for while a refresh is in flight waits for it, and
+only the latest one is fetched - rewriting the address under a running
+refresh makes Next reload the document. Once the refresh has rendered, the
+component takes `cmssyDraft`, `cmssyDraftToken` and `cmssySecret` off the
+address, keeps the credential in memory and puts it back for the next refresh;
+a page nobody refreshed keeps its address. A document reload of the cleaned
+address is an ordinary visit, and the editor frames the page again. So is a
+refresh the component did not start - Fast Refresh of a server file in
+development, a `router.refresh()` of your own: it fetches the cleaned address
+and renders outside draft mode until the editor's next message brings the
+credential back. The prop `outsideDraftMode` is set by
+`CmssyRecordDraftPreview`: framed as a preview with it and with the credential
+still on the address - a load the proxy should have answered, not an address
+the component cleaned itself - the component says in the browser console, in
+development, that draft mode is off and why that happens. Props:
 `editorOrigin`, and `applied`, which `CmssyRecordDraftPreview` from
-`@cmssy/next/server` passes in draft mode. Rendered directly, without
-`applied`, it takes no draft. Rendered by `CmssyRecordDraftPreview` it also
-shows unsaved values: on `cmssy:record-draft` the address gets `cmssyDraft`
-and `cmssyDraftToken` set or removed, and after a save they are removed.
+`@cmssy/next/server` passes when the wiring is whole. Rendered directly,
+without `applied`, it takes no draft. Rendered by `CmssyRecordDraftPreview` it
+also shows unsaved values: on `cmssy:record-draft` the address gets
+`cmssyDraft` and `cmssyDraftToken` set or removed, and after a save they are
+removed.
 
 ### `@cmssy/next/middleware`
 
@@ -916,7 +963,7 @@ and `cmssyDraftToken` set or removed, and after a save they are removed.
 | --------------------------- | -------------------------------------------------------------- |
 | `createCmssyProxy`          | `(config, options?) => (request) => Promise<NextResponse>`     |
 | `CmssyProxyOptions`         | `{ stripLocalePrefix?, cookies?, draftRoute? }`                |
-| `cmssyProxyMatcher`         | `string[]` - copy the value into your literal `config.matcher` |
+| `cmssyProxyMatcher`         | `string[]` - copy the value into your literal `config.matcher`. Skips `_next/`, `api/`, `.well-known/` and paths ending in a file extension (`.png`, `.js`, `.xml`, ...); a page whose slug has a dot (`/products/kettle-1.5l`) runs through the proxy |
 | `cmssyEditRewrite`          | `(request, config, options?) => Promise<NextResponse \| null>` |
 | `createCmssyEditMiddleware` | `(config) => (request) => Promise<NextResponse>`               |
 | `isCmssyEditRequest`        | `(request, config) => Promise<boolean>`                        |
@@ -927,19 +974,40 @@ and `cmssyDraftToken` set or removed, and after a save they are removed.
 answer a verified record preview (`?cmssyPreview=1&cmssySecret=...`) by rendering
 the same path in draft mode - it reads the bypass value from `draftRoute`
 (default `/api/draft`) and sets no cookie in the browser; a data refresh from
-that page (`sec-fetch-dest: empty`) is not fetched but carries the draft cookie
-through the rest of the proxy, and its `cmssyDraft` + `cmssyDraftToken`
-parameters move onto the request header `x-cmssy-record-draft` - then resolve the
+that page is not fetched but carries the draft cookie through the rest of the
+proxy, and its `cmssyDraft` + `cmssyDraftToken` parameters move onto the
+request header `x-cmssy-record-draft` - then resolve the
 language, rewrite verified editor traffic onto `/cmssy-edit` carrying
 that language and the edit flag, apply the CSP, and strip the language prefix if
 `stripLocalePrefix` is set.
 
-Before any of that, a document request (GET or HEAD, `sec-fetch-dest` other than
-`empty`) whose address carries `cmssyDraft` or `cmssyDraftToken` is answered
+A data refresh is a request with `sec-fetch-dest: empty`. When that header did
+not arrive (a proxy in front of the site dropped it), it is a request that
+names what it accepts and does not accept `text/html`; anything else is a
+document. Next removes its own `rsc` header before the proxy runs and
+`router.refresh()` takes no header, so there is nothing more explicit to read.
+
+Before any of that, a document request (GET or HEAD) whose address carries
+`cmssyDraft` or `cmssyDraftToken` is answered
 with a 307 to the same address without them, `cache-control: no-store`. On
 every request the proxy handles it also removes an `x-cmssy-record-draft`
 header the client sent; a path outside the proxy's matcher keeps it, which is
 why `applyCmssyRecordDraft` verifies the token instead of trusting the header.
+It sets `x-cmssy-record-draft-proxy` on every request it passes on, which is
+how `CmssyRecordDraftPreview` knows the proxy handled the path before it
+announces that the page shows drafts.
+
+#### Wiring the unsaved record preview
+
+Four pieces, all needed; with one missing the page keeps "save, then see" and
+says which, in development only:
+
+| Piece | Where | Missing: what names it |
+| ----- | ----- | ---------------------- |
+| `createCmssyProxy(cmssy)` with a matcher that covers the record's path (`cmssyProxyMatcher`) | `proxy.ts` | the framed page's browser console: `createCmssyProxy` and `config.matcher`. Draft mode never turns on, so the server sees an ordinary visit and an unpublished record answers 404 |
+| `createDraftRoute(cmssy)` and a `CMSSY_DRAFT_SECRET` of 16+ characters | `app/api/draft/route.ts` | the server console: the draft route (the page answers 404 for an unpublished record) |
+| `withCmssyRecordDraft(cmssy, record, { locale })` after the read, outside `use cache` | the record page | the server console: `use cache`, or `CMSSY_DRAFT_SECRET` |
+| `<CmssyRecordDraftPreview applied={applied} />` in place of `CmssyRecordPreview` | the record page | the server console: `withCmssyRecordDraft`, when it rendered with nothing applied |
 
 Your app has cookies of its own to write - a refreshed session, a minted cart
 id? Pass `cookies`; they are set on the response **and** merged into the cookie

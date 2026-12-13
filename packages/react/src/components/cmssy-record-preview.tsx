@@ -31,6 +31,7 @@ export interface CmssyRecordDraftApplied {
   id: string;
   digest: string | null;
   fields: string[];
+  reason?: string;
 }
 
 export interface CmssyRecordPreviewProps {
@@ -265,6 +266,7 @@ export function CmssyRecordPreview({
       postRecordDraftApplied(window.parent, target, {
         digest: current.digest,
         fields: current.fields,
+        ...(current.reason ? { reason: current.reason } : {}),
       });
     }
   }, [appliedId]);

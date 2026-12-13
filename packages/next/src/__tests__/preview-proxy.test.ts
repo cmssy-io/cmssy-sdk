@@ -7,6 +7,7 @@ import {
   cmssyRecordDraftHeader,
   cmssyRecordDraftRedirect,
   withoutPreviewParams,
+  isCmssyDataRequest,
 } from "../preview-proxy";
 
 const SECRET = "draft-secret-1234";
@@ -562,9 +563,37 @@ describe("cmssyRecordDraftHeader", () => {
     expect(
       cmssyRecordDraftHeader(
         request(
-          `/p/hub?cmssyDraft=${"a".repeat(8192)}&cmssyDraftToken=${"b".repeat(256)}`,
+          `/p/hub?cmssyDraft=${"a".repeat(4096)}&cmssyDraftToken=${"b".repeat(256)}`,
         ),
       ),
-    ).toBe(`${"b".repeat(256)} ${"a".repeat(8192)}`);
+    ).toBe(`${"b".repeat(256)} ${"a".repeat(4096)}`);
+  });
+
+  it("has no header for a payload over the one limit the editor and the SDK share", () => {
+    expect(
+      cmssyRecordDraftHeader(
+        request(`/p/hub?cmssyDraft=${"a".repeat(4097)}&cmssyDraftToken=1.ab`),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("isCmssyDataRequest", () => {
+  const sent = (headers: Record<string, string>) =>
+    isCmssyDataRequest(new NextRequest("https://shop.test/p/hub", { headers }));
+
+  it("trusts the fetch destination when the browser's header arrived", () => {
+    expect(sent({ "sec-fetch-dest": "empty", accept: "text/html" })).toBe(true);
+    expect(sent({ "sec-fetch-dest": "iframe", accept: "*/*" })).toBe(false);
+    expect(sent({ "sec-fetch-dest": "document" })).toBe(false);
+  });
+
+  it("falls back to what the request accepts when a proxy in front dropped that header", () => {
+    expect(sent({ accept: "*/*" })).toBe(true);
+    expect(sent({ accept: "text/x-component" })).toBe(true);
+    expect(
+      sent({ accept: "text/html,application/xhtml+xml,*/*;q=0.8" }),
+    ).toBe(false);
+    expect(sent({})).toBe(false);
   });
 });

@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { mintCmssyEditToken } from "../edit-token";
 import {
+  CMSSY_RECORD_DRAFT_HEADER,
   CMSSY_RECORD_DRAFT_MAX_LENGTH,
+  CMSSY_RECORD_DRAFT_PROXY_HEADER,
+  CMSSY_RECORD_DRAFT_TOKEN_MAX_LENGTH,
   CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX,
+  checkCmssyRecordDraft,
   cmssyRecordDraftDigest,
+  cmssyRecordDraftHeaders,
   encodeCmssyRecordDraft,
+  formatCmssyRecordDraftHeader,
   mintCmssyRecordDraftToken,
+  overlayCmssyRecordDraft,
   parseCmssyRecordDraft,
+  parseCmssyRecordDraftHeader,
+  resolveCmssyRecordDraft,
   verifyCmssyRecordDraft,
 } from "../record-draft";
 
@@ -58,12 +67,12 @@ describe("encodeCmssyRecordDraft / parseCmssyRecordDraft", () => {
     const atBound = encodeCmssyRecordDraft({
       recordId: "r",
       locale: "en",
-      values: { title: "x".repeat(6092) },
+      values: { title: "x".repeat(3020) },
     });
     const overBound = encodeCmssyRecordDraft({
       recordId: "r",
       locale: "en",
-      values: { title: "x".repeat(6093) },
+      values: { title: "x".repeat(3021) },
     });
 
     expect(atBound.length).toBe(CMSSY_RECORD_DRAFT_MAX_LENGTH);
@@ -220,5 +229,279 @@ describe("mintCmssyRecordDraftToken / verifyCmssyRecordDraft", () => {
     await expect(
       verifyCmssyRecordDraft(payload, token, "", { now: NOW }),
     ).resolves.toBeNull();
+  });
+});
+
+describe("the one payload limit", () => {
+  it("is 4096 characters, the bound the editor caps a draft at", () => {
+    const long = encodeCmssyRecordDraft({
+      recordId: "rec_1",
+      locale: "pl",
+      values: { title: "a".repeat(3200) },
+    });
+
+    expect(CMSSY_RECORD_DRAFT_MAX_LENGTH).toBe(4096);
+    expect(long.length).toBeGreaterThan(4096);
+    expect(long.length).toBeLessThan(8192);
+    expect(parseCmssyRecordDraft(long)).toBeNull();
+  });
+});
+
+describe("checkCmssyRecordDraft", () => {
+  const payload = encodeCmssyRecordDraft(DRAFT);
+
+  it("returns the draft and its digest for a payload with its own token", async () => {
+    const token = await mintCmssyRecordDraftToken(SECRET, payload, {
+      now: NOW,
+    });
+
+    await expect(
+      checkCmssyRecordDraft(payload, token, SECRET, { now: NOW }),
+    ).resolves.toEqual({
+      ok: true,
+      draft: DRAFT,
+      digest: await cmssyRecordDraftDigest(payload),
+    });
+  });
+
+  it("says why it refuses", async () => {
+    const token = await mintCmssyRecordDraftToken(SECRET, payload, {
+      now: NOW,
+    });
+    const reason = async (
+      ...args: Parameters<typeof checkCmssyRecordDraft>
+    ) => {
+      const checked = await checkCmssyRecordDraft(...args);
+      return checked.ok ? "ok" : checked.reason;
+    };
+
+    expect(await reason(payload, token, "", { now: NOW })).toBe("no-secret");
+    expect(await reason(null, token, SECRET, { now: NOW })).toBe("malformed");
+    expect(await reason(payload, "", SECRET, { now: NOW })).toBe("malformed");
+    expect(await reason("%%%", token, SECRET, { now: NOW })).toBe("malformed");
+    expect(await reason(payload, SECRET, SECRET, { now: NOW })).toBe(
+      "token-invalid",
+    );
+    expect(
+      await reason(payload, token, "another-secret-16-chars", { now: NOW }),
+    ).toBe("token-invalid");
+    expect(
+      await reason(encodeCmssyRecordDraft({ ...DRAFT, locale: "en" }), token, SECRET, {
+        now: NOW,
+      }),
+    ).toBe("token-invalid");
+    expect(
+      await reason(payload, token, SECRET, { now: NOW + 121_000 }),
+    ).toBe("token-expired");
+  });
+
+  it("calls a token expired only when the site's own secret signed it", async () => {
+    const forged = await mintCmssyRecordDraftToken(
+      "another-secret-16-chars",
+      payload,
+      { now: NOW },
+    );
+
+    const checked = await checkCmssyRecordDraft(payload, forged, SECRET, {
+      now: NOW + 121_000,
+    });
+
+    expect(checked).toEqual({ ok: false, reason: "token-invalid" });
+  });
+});
+
+describe("the request header a proxy hands to the render", () => {
+  it("joins a token and a payload, and reads them back", () => {
+    const header = formatCmssyRecordDraftHeader("abc_-", "1.ab");
+
+    expect(header).toBe("1.ab abc_-");
+    expect(parseCmssyRecordDraftHeader(header)).toEqual({
+      token: "1.ab",
+      payload: "abc_-",
+    });
+  });
+
+  it.each([
+    ["no payload", "", "1.ab"],
+    ["no token", "abc", null],
+    ["a payload over the bound", "a".repeat(4097), "1.ab"],
+    ["a token over the bound", "abc", "a".repeat(257)],
+    ["a payload that could split a header", "ab c", "1.ab"],
+    ["a token that could split a header", "abc", "1.ab\r\nx: y"],
+  ])("makes no header from %s", (_label, payload, token) => {
+    expect(formatCmssyRecordDraftHeader(payload, token)).toBeNull();
+  });
+
+  it("takes both at the bound", () => {
+    expect(CMSSY_RECORD_DRAFT_TOKEN_MAX_LENGTH).toBe(256);
+    expect(
+      formatCmssyRecordDraftHeader("a".repeat(4096), "b".repeat(256)),
+    ).toBe(`${"b".repeat(256)} ${"a".repeat(4096)}`);
+  });
+
+  it.each([null, undefined, "", "abc", " abc", "1.ab ", "1.ab a b"])(
+    "reads nothing from %j",
+    (header) => {
+      expect(parseCmssyRecordDraftHeader(header)).toBeNull();
+    },
+  );
+
+  it("names the headers for an address: the proxy mark alone, with the draft, or a draft it could not carry", () => {
+    const of = (query: string) =>
+      cmssyRecordDraftHeaders(new URLSearchParams(query));
+
+    expect(of("a=1")).toEqual({ [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "1" });
+    expect(of("cmssyDraft=abc&cmssyDraftToken=1.ab")).toEqual({
+      [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "1",
+      [CMSSY_RECORD_DRAFT_HEADER]: "1.ab abc",
+    });
+    expect(of("cmssyDraft=abc")).toEqual({
+      [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "malformed",
+    });
+    expect(of(`cmssyDraft=${"a".repeat(4097)}&cmssyDraftToken=1.ab`)).toEqual({
+      [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "malformed",
+    });
+  });
+});
+
+describe("overlayCmssyRecordDraft", () => {
+  it("lays values over text, an empty value and a missing one, never over another type or the prototype", () => {
+    const record = {
+      id: "rec_1",
+      data: { title: "Old", packaging: null, price: 100, tags: ["a"] },
+    };
+
+    const laid = overlayCmssyRecordDraft(record, {
+      values: JSON.parse(
+        '{"title":"New","packaging":"Box","subtitle":"Fresh","price":"1","tags":"x","__proto__":"y"}',
+      ) as Record<string, string>,
+    });
+
+    expect(laid).toEqual({
+      record: {
+        id: "rec_1",
+        data: {
+          title: "New",
+          packaging: "Box",
+          subtitle: "Fresh",
+          price: 100,
+          tags: ["a"],
+        },
+      },
+      fields: ["title", "packaging", "subtitle"],
+    });
+    expect(record.data.title).toBe("Old");
+  });
+
+  it("has nothing to lay over a row whose data is not an object", () => {
+    expect(overlayCmssyRecordDraft({ data: null }, { values: {} })).toBeNull();
+    expect(overlayCmssyRecordDraft({ data: ["a"] }, { values: {} })).toBeNull();
+  });
+});
+
+describe("resolveCmssyRecordDraft", () => {
+  const record = { id: "rec_1", data: { title: "Old", price: 1 } };
+  const payload = encodeCmssyRecordDraft({
+    recordId: "rec_1",
+    locale: "pl",
+    values: { title: "New", price: "2" },
+  });
+
+  async function header(secret = SECRET, now = NOW) {
+    const token = await mintCmssyRecordDraftToken(secret, payload, { now });
+    return `${token} ${payload}`;
+  }
+
+  it("lays a verified draft over the record and reports what it used", async () => {
+    const resolved = await resolveCmssyRecordDraft(record, {
+      header: await header(),
+      proxy: "1",
+      draftSecret: SECRET,
+      locale: "pl",
+      now: NOW,
+    });
+
+    expect(resolved).toEqual({
+      record: { id: "rec_1", data: { title: "New", price: 1 } },
+      applied: {
+        digest: await cmssyRecordDraftDigest(payload),
+        fields: ["title"],
+      },
+    });
+  });
+
+  it("returns the stored record with no reason when the proxy ran and sent no draft", async () => {
+    const resolved = await resolveCmssyRecordDraft(record, {
+      header: null,
+      proxy: "1",
+      draftSecret: SECRET,
+    });
+
+    expect(resolved.record).toBe(record);
+    expect(resolved.applied).toEqual({ digest: null, fields: [] });
+  });
+
+  it("returns the stored record and the reason for every refusal", async () => {
+    const good = await header();
+    const reason = async (
+      input: Partial<Parameters<typeof resolveCmssyRecordDraft>[1]>,
+      target: { id: string; data: unknown } = record,
+    ) => {
+      const resolved = await resolveCmssyRecordDraft(target, {
+        header: good,
+        proxy: "1",
+        draftSecret: SECRET,
+        now: NOW,
+        ...input,
+      });
+      expect(resolved.record).toBe(target);
+      expect(resolved.applied.digest).toBeNull();
+      expect(resolved.applied.fields).toEqual([]);
+      return resolved.applied.reason;
+    };
+
+    expect(await reason({ header: null, proxy: null })).toBe("no-proxy");
+    expect(await reason({ header: undefined, proxy: undefined })).toBe(
+      "no-proxy",
+    );
+    expect(await reason({ header: null, proxy: "malformed" })).toBe(
+      "malformed",
+    );
+    expect(await reason({ header: "not-a-header" })).toBe("malformed");
+    expect(await reason({ draftSecret: "" })).toBe("no-secret");
+    expect(await reason({ header: await header("another-secret-16-chars") })).toBe(
+      "token-invalid",
+    );
+    expect(await reason({ now: NOW + 121_000 })).toBe("token-expired");
+    expect(await reason({}, { id: "rec_2", data: {} })).toBe("other-record");
+    expect(await reason({ locale: "en" })).toBe("other-locale");
+    expect(await reason({}, { id: "rec_1", data: null })).toBe("no-data");
+  });
+
+  it("names the missing secret before any draft arrives, with or without the proxy mark", async () => {
+    for (const proxy of ["1", null]) {
+      const resolved = await resolveCmssyRecordDraft(record, {
+        header: null,
+        proxy,
+        draftSecret: "",
+      });
+
+      expect(resolved.record).toBe(record);
+      expect(resolved.applied).toEqual({
+        digest: null,
+        fields: [],
+        reason: "no-secret",
+      });
+    }
+  });
+
+  it("needs no proxy mark when the draft header itself arrived", async () => {
+    const resolved = await resolveCmssyRecordDraft(record, {
+      header: await header(),
+      draftSecret: SECRET,
+      now: NOW,
+    });
+
+    expect(resolved.applied.fields).toEqual(["title"]);
   });
 });

@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CMSSY_RECORD_DRAFT_HEADER,
+  CMSSY_RECORD_DRAFT_PROXY_HEADER,
   CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX,
   cmssyRecordDraftDigest,
   encodeCmssyRecordDraft,
@@ -28,6 +29,7 @@ vi.mock("../per-request", () => ({
 import {
   applyCmssyRecordDraft,
   readAppliedCmssyRecordDraft,
+  withCmssyRecordDraft,
 } from "../record-draft";
 
 const SECRET = "draft-secret-1234";
@@ -59,7 +61,10 @@ async function signed(draft = DRAFT, secret = SECRET, now?: number) {
 
 function send(header: string | null) {
   headers.mockResolvedValue(
-    new Headers(header === null ? {} : { [CMSSY_RECORD_DRAFT_HEADER]: header }),
+    new Headers({
+      [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "1",
+      ...(header === null ? {} : { [CMSSY_RECORD_DRAFT_HEADER]: header }),
+    }),
   );
 }
 
@@ -192,7 +197,10 @@ describe("applyCmssyRecordDraft", () => {
       send(header);
       await expect(applyCmssyRecordDraft(CONFIG, record)).resolves.toBe(record);
     }
-    expect(readAppliedCmssyRecordDraft()).toEqual({ digest: null, fields: [] });
+    expect(readAppliedCmssyRecordDraft()).toMatchObject({
+      digest: null,
+      fields: [],
+    });
   });
 
   it("refuses a token signed with another secret", async () => {
@@ -252,7 +260,11 @@ describe("applyCmssyRecordDraft", () => {
     const record = { ...stored(), id: "rec_2" };
 
     await expect(applyCmssyRecordDraft(CONFIG, record)).resolves.toBe(record);
-    expect(readAppliedCmssyRecordDraft()).toEqual({ digest: null, fields: [] });
+    expect(readAppliedCmssyRecordDraft()).toEqual({
+      digest: null,
+      fields: [],
+      reason: "other-record",
+    });
   });
 
   it("applies only to the language the caller names, when it names one", async () => {
@@ -312,6 +324,153 @@ describe("readAppliedCmssyRecordDraft", () => {
     await applyCmssyRecordDraft(CONFIG, stored());
     scope.clear();
 
-    expect(readAppliedCmssyRecordDraft()).toEqual({ digest: null, fields: [] });
+    expect(readAppliedCmssyRecordDraft()).toEqual({
+      digest: null,
+      fields: [],
+      reason: "not-applied",
+    });
+  });
+});
+
+describe("withCmssyRecordDraft", () => {
+  it("returns the record to render and what was applied, in one answer", async () => {
+    const { payload } = await sendSigned();
+
+    const { record, applied } = await withCmssyRecordDraft(CONFIG, stored());
+
+    expect(record.data.title).toBe("New title");
+    expect(applied).toEqual({
+      digest: await cmssyRecordDraftDigest(payload),
+      fields: ["title", "packaging", "subtitle"],
+    });
+  });
+
+  it("names no reason when the proxy ran and the request carried no draft", async () => {
+    send(null);
+
+    const { applied } = await withCmssyRecordDraft(CONFIG, stored());
+
+    expect(applied).toEqual({ digest: null, fields: [] });
+  });
+
+  it("says why the stored record came back", async () => {
+    const record = stored();
+    const reason = async (
+      config = CONFIG,
+      options: { locale?: string } = {},
+      target: { id: string; data: unknown } = record,
+    ) => {
+      const resolved = await withCmssyRecordDraft(config, target, options);
+      expect(resolved.record).toBe(target);
+      return resolved.applied.reason;
+    };
+
+    draftMode.mockResolvedValue({ isEnabled: false });
+    expect(await reason()).toBe("draft-mode-off");
+    draftMode.mockRejectedValue(new Error("outside a request scope"));
+    expect(await reason()).toBe("draft-mode-off");
+    draftMode.mockResolvedValue({ isEnabled: true });
+
+    headers.mockRejectedValue(new Error("headers() inside use cache"));
+    expect(await reason()).toBe("headers-unavailable");
+
+    headers.mockResolvedValue(new Headers());
+    expect(await reason()).toBe("no-proxy");
+
+    headers.mockResolvedValue(
+      new Headers({ [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "malformed" }),
+    );
+    expect(await reason()).toBe("malformed");
+
+    const expired = await signed(DRAFT, SECRET, Date.now() - 121_000);
+    send(`${expired.token} ${expired.payload}`);
+    expect(await reason()).toBe("token-expired");
+
+    const forged = await signed(DRAFT, "another-draft-secret-1");
+    send(`${forged.token} ${forged.payload}`);
+    expect(await reason()).toBe("token-invalid");
+
+    await sendSigned();
+    expect(await reason({ draftSecret: "" })).toBe("no-secret");
+    expect(await reason(CONFIG, { locale: "en" })).toBe("other-locale");
+    expect(await reason(CONFIG, {}, { id: "rec_2", data: {} })).toBe(
+      "other-record",
+    );
+    expect(await reason(CONFIG, {}, { id: "rec_1", data: null })).toBe(
+      "no-data",
+    );
+  });
+
+  it("keeps the request's report on what an earlier call applied when a later record is another one", async () => {
+    const { payload } = await sendSigned();
+
+    await withCmssyRecordDraft(CONFIG, stored());
+    await withCmssyRecordDraft(CONFIG, { id: "rec_2", data: {} });
+
+    expect(readAppliedCmssyRecordDraft()).toEqual({
+      digest: await cmssyRecordDraftDigest(payload),
+      fields: ["title", "packaging", "subtitle"],
+    });
+  });
+});
+
+describe("a refusal in development", () => {
+  const env = process.env.NODE_ENV;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    process.env.NODE_ENV = env;
+  });
+
+  async function fresh() {
+    vi.resetModules();
+    return import("../record-draft");
+  }
+
+  it("is named once on the server console, with what to fix", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { withCmssyRecordDraft: resolve } = await fresh();
+    headers.mockResolvedValue(new Headers());
+
+    await resolve(CONFIG, stored());
+    await resolve(CONFIG, stored());
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain("createCmssyProxy");
+    expect(warn.mock.calls[0]?.[0]).toContain("config.matcher");
+
+    headers.mockRejectedValue(new Error("headers() inside use cache"));
+    await resolve(CONFIG, stored());
+
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[1]?.[0]).toContain("use cache");
+  });
+
+  it("stays quiet for a request without a draft, another record and a visit outside draft mode", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { withCmssyRecordDraft: resolve } = await fresh();
+
+    send(null);
+    await resolve(CONFIG, stored());
+    await sendSigned();
+    await resolve(CONFIG, { id: "rec_2", data: {} });
+    draftMode.mockResolvedValue({ isEnabled: false });
+    await resolve(CONFIG, stored());
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("is never printed in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { withCmssyRecordDraft: resolve } = await fresh();
+    headers.mockResolvedValue(new Headers());
+
+    await resolve(CONFIG, stored());
+
+    expect(warn).not.toHaveBeenCalled();
   });
 });

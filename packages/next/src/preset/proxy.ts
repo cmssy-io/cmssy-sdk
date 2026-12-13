@@ -2,12 +2,16 @@ import { NextResponse, type NextRequest } from "next/server";
 import { resolveSiteLocales } from "@cmssy/core/internal/locale";
 import type { CmssyConfig } from "@cmssy/core";
 import { applyCmssyCsp } from "@cmssy/core";
-import { CMSSY_EDIT_HEADER, CMSSY_RECORD_DRAFT_HEADER } from "@cmssy/core";
+import {
+  CMSSY_EDIT_HEADER,
+  CMSSY_RECORD_DRAFT_HEADER,
+  CMSSY_RECORD_DRAFT_PROXY_HEADER,
+  cmssyRecordDraftHeaders,
+} from "@cmssy/core";
 import { cmssyEditRewrite } from "../edit-middleware";
 import {
   cmssyPreviewRefreshCookie,
   cmssyPreviewResponse,
-  cmssyRecordDraftHeader,
   cmssyRecordDraftRedirect,
   withoutPreviewParams,
 } from "../preview-proxy";
@@ -73,10 +77,13 @@ export function createCmssyProxy(
     requestHeaders.delete(CMSSY_EDIT_HEADER);
     requestHeaders.delete(CMSSY_LOCALE_HEADER);
     requestHeaders.delete(CMSSY_RECORD_DRAFT_HEADER);
+    requestHeaders.set(CMSSY_RECORD_DRAFT_PROXY_HEADER, "1");
     if (refreshCookie) {
       requestHeaders.set("cookie", refreshCookie);
-      const recordDraft = cmssyRecordDraftHeader(request);
-      if (recordDraft) requestHeaders.set(CMSSY_RECORD_DRAFT_HEADER, recordDraft);
+      const recordDraft = cmssyRecordDraftHeaders(request.nextUrl.searchParams);
+      for (const [name, value] of Object.entries(recordDraft)) {
+        requestHeaders.set(name, value);
+      }
     }
 
     const writes = (await options.cookies?.(request)) ?? [];
@@ -138,4 +145,6 @@ export function createCmssyProxy(
   };
 }
 
-export const cmssyProxyMatcher = ["/((?!_next/|api/|.*\\..*).*)"];
+export const cmssyProxyMatcher = [
+  "/((?!_next/|api/|\\.well-known/|.*\\.(?:avif|bmp|css|csv|eot|gif|gz|ico|jpeg|jpg|js|json|map|mjs|mp3|mp4|ogg|otf|pdf|png|svg|ttf|txt|wasm|wav|webm|webmanifest|webp|woff|woff2|xml|zip)$).*)",
+];

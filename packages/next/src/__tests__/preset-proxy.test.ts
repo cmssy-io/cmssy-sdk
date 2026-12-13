@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
-import { createCmssyProxy } from "../preset/proxy";
+import * as staticInfo from "next/dist/build/analysis/get-page-static-info";
+import { cmssyProxyMatcher, createCmssyProxy } from "../preset/proxy";
 import {
   CMSSY_EDIT_HEADER,
   CMSSY_RECORD_DRAFT_HEADER,
+  CMSSY_RECORD_DRAFT_PROXY_HEADER,
   encodeCmssyRecordDraft,
   mintCmssyRecordDraftToken,
   verifyCmssyRecordDraft,
@@ -503,7 +506,7 @@ describe("createCmssyProxy and an unsaved record draft", () => {
     expect(forwarded(editResponse, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
     for (const response of [visitResponse, refreshResponse, editResponse]) {
       expect(
-        response.headers.get("x-middleware-override-headers") ?? "",
+        (response.headers.get("x-middleware-override-headers") ?? "").split(","),
       ).not.toContain(CMSSY_RECORD_DRAFT_HEADER);
     }
   });
@@ -666,5 +669,185 @@ describe("createCmssyProxy and an unsaved record draft", () => {
     expect(write.status).toBe(200);
     expect(forwarded(write, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
     expect(plain.status).toBe(200);
+  });
+});
+
+describe("createCmssyProxy and a data refresh behind a proxy that drops sec-fetch-dest", () => {
+  const DRAFT = { recordId: "rec_1", locale: "no", values: { title: "New" } };
+
+  function stubDraftSite() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/draft") {
+          return new Response(null, {
+            status: 307,
+            headers: { "set-cookie": "__prerender_bypass=id; Path=/" },
+          });
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: {
+              public: {
+                siteConfig: {
+                  defaultLanguage: "no",
+                  enabledLanguages: ["no", "en"],
+                },
+              },
+            },
+          }),
+        };
+      }),
+    );
+  }
+
+  it("still hands the draft to the render instead of redirecting it away", async () => {
+    stubDraftSite();
+    const payload = encodeCmssyRecordDraft(DRAFT);
+    const token = await mintCmssyRecordDraftToken(CONFIG.draftSecret, payload);
+    const proxy = createCmssyProxy(CONFIG);
+
+    const response = await proxy(
+      new NextRequest(
+        `https://accept-a.test/p/hub?cmssyPreview=1&cmssySecret=${CONFIG.draftSecret}&cmssyDraft=${payload}&cmssyDraftToken=${token}`,
+        { headers: { accept: "*/*" } },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(forwarded(response, CMSSY_RECORD_DRAFT_HEADER)).toBe(
+      `${token} ${payload}`,
+    );
+    expect(new URL(rewrittenTo(response) ?? "").search).toBe("");
+  });
+
+  it("still redirects a document that asks for HTML", async () => {
+    stubDraftSite();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const response = await proxy(
+      new NextRequest("https://accept-b.test/p/hub?cmssyDraft=abc", {
+        headers: { accept: "text/html,application/xhtml+xml" },
+      }),
+    );
+
+    expect(response.status).toBe(307);
+  });
+});
+
+describe("createCmssyProxy and the proof that it handled a request", () => {
+  function stubDraftSite() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/draft") {
+          return new Response(null, {
+            status: 307,
+            headers: { "set-cookie": "__prerender_bypass=id; Path=/" },
+          });
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: {
+              public: {
+                siteConfig: {
+                  defaultLanguage: "no",
+                  enabledLanguages: ["no", "en"],
+                },
+              },
+            },
+          }),
+        };
+      }),
+    );
+  }
+
+  it("marks every request it passes on, and never lets the client set the mark", async () => {
+    stubSiteConfig();
+    const proxy = createCmssyProxy(CONFIG, { stripLocalePrefix: true });
+
+    const visit = await proxy(
+      new NextRequest("https://shop.test/about", {
+        headers: { [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "malformed" },
+      }),
+    );
+    const prefixed = await proxy(request("/en/about"));
+    const editor = await proxy(
+      request(`/en/about?cmssyEdit=1&cmssySecret=${CONFIG.draftSecret}`),
+    );
+
+    expect(forwarded(visit, CMSSY_RECORD_DRAFT_PROXY_HEADER)).toBe("1");
+    expect(forwarded(prefixed, CMSSY_RECORD_DRAFT_PROXY_HEADER)).toBe("1");
+    expect(forwarded(editor, CMSSY_RECORD_DRAFT_PROXY_HEADER)).toBe("1");
+  });
+
+  it("tells the render when a refresh carried a draft it could not hand on", async () => {
+    stubDraftSite();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const response = await proxy(
+      new NextRequest(
+        `https://mark-a.test/p/hub?cmssyPreview=1&cmssySecret=${CONFIG.draftSecret}&cmssyDraft=${"a".repeat(4097)}&cmssyDraftToken=1.ab`,
+        { headers: { "sec-fetch-dest": "empty" } },
+      ),
+    );
+
+    expect(forwarded(response, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+    expect(forwarded(response, CMSSY_RECORD_DRAFT_PROXY_HEADER)).toBe(
+      "malformed",
+    );
+  });
+});
+
+describe("cmssyProxyMatcher", () => {
+  const { getMiddlewareMatchers } = staticInfo as unknown as {
+    getMiddlewareMatchers: (
+      matchers: string[],
+      nextConfig: { basePath: string },
+    ) => { regexp: string }[];
+  };
+  const [matcher] = getMiddlewareMatchers(cmssyProxyMatcher, { basePath: "" });
+  const runs = (path: string) => new RegExp(matcher?.regexp ?? "").test(path);
+
+  it.each([
+    "/",
+    "/about",
+    "/p/kettle-1.5l",
+    "/pl/p/kettle-1.5l",
+    "/blog/next.js-16",
+    "/v2.0",
+  ])("sends the page %s through the proxy", (path) => {
+    expect(runs(path)).toBe(true);
+  });
+
+  it.each([
+    "/_next/static/chunks/main.js",
+    "/_next/image",
+    "/api/draft",
+    "/favicon.ico",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/images/hero.avif",
+    "/fonts/inter.woff2",
+    "/site.webmanifest",
+    "/.well-known/security.txt",
+    "/.well-known/apple-app-site-association",
+  ])("leaves the file or route %s alone", (path) => {
+    expect(runs(path)).toBe(false);
+  });
+
+  it("is the matcher cmssy init writes into proxy.ts", () => {
+    const template = readFileSync(
+      new URL("../../../cli/assets/init/next/proxy.ts", import.meta.url),
+      "utf8",
+    );
+
+    expect(template).toContain(JSON.stringify(cmssyProxyMatcher[0]));
   });
 });

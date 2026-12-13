@@ -27,6 +27,7 @@ export const SERVER_SYMBOLS = new Set([
   "GetCmssyRecordOptions",
   "GetCmssyRecordsOptions",
   "applyCmssyRecordDraft",
+  "withCmssyRecordDraft",
   "ApplyCmssyRecordDraftOptions",
   "CmssyRecordDraftPreview",
   "CmssyRecordDraftPreviewProps",

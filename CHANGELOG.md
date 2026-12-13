@@ -6,6 +6,81 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.43.0
+
+**One edit for a Next site whose record slugs can contain a dot; otherwise
+nothing to do.** The unsaved record preview of 19.42 now says why it shows
+nothing, and a page wired half-way is no longer sent drafts it cannot show.
+
+- **Copy the new matcher into `proxy.ts`.** The old one,
+  `"/((?!_next/|api/|.*\\..*).*)"`, skipped every path with a dot, so a record
+  at `/products/kettle-1.5l` got no draft mode, no preview and no language
+  strip. `cmssyProxyMatcher` now skips `_next/`, `api/`, `.well-known/` and
+  paths that end in a file extension:
+
+  ```ts
+  export const config = {
+    matcher: [
+      "/((?!_next/|api/|\\.well-known/|.*\\.(?:avif|bmp|css|csv|eot|gif|gz|ico|jpeg|jpg|js|json|map|mjs|mp3|mp4|ogg|otf|pdf|png|svg|ttf|txt|wasm|wav|webm|webmanifest|webp|woff|woff2|xml|zip)$).*)",
+    ],
+  };
+  ```
+
+  `cmssy init` writes this one. A site that keeps the old literal behaves as
+  before.
+- **Pass what was applied to the component.** `CmssyRecordDraftPreview` used to
+  read what `applyCmssyRecordDraft` did at its own render time; rendered
+  earlier (a layout, a sibling Suspense boundary) it reported nothing applied.
+  New: `withCmssyRecordDraft(cmssy, record, { locale })` returns
+  `{ record, applied }`; hand `applied` to
+  `<CmssyRecordDraftPreview applied={applied} />`. The 19.42 wiring keeps
+  working where the component renders after the call; where it renders before
+  it, the page now announces no drafts and says so on the dev console instead
+  of reporting an empty render.
+- **A page wired half-way announces nothing.** The `record-draft` capability
+  is announced only when the request passed `createCmssyProxy` (it marks every
+  request it handles with `x-cmssy-record-draft-proxy`) and the draft was
+  applied in a place that can read the request. An apply call inside
+  `use cache`, an empty draft secret, no apply call, draft mode turned on
+  without the proxy: the page behaves as on 19.41 (save, then see) and the
+  server prints once in development what is missing. With no proxy at all, or
+  a matcher that skips the path, draft mode never turns on, so the server has
+  nothing to notice: the framed page says it in the browser console in
+  development instead (`CmssyRecordDraftPreview` only), and an unpublished
+  record answers 404 as before.
+- **A refused draft carries its reason.** `cmssy:record-draft-applied` gains an
+  optional `reason` (`malformed`, `token-expired`, `token-invalid`,
+  `other-record`, `other-locale`, `no-data`); an editor that does not read it
+  ignores it. `checkCmssyRecordDraft` returns the same reasons;
+  `verifyCmssyRecordDraft` is unchanged.
+- **The address is cleaned once the refresh settled.** `cmssyDraft`,
+  `cmssyDraftToken` and `cmssySecret` are taken off the framed page's address
+  when its data refresh has rendered; the credential is kept in memory and put
+  back for the next refresh. A refresh the component did not start - Fast
+  Refresh of a server file in development, a `router.refresh()` of your own -
+  fetches the cleaned address, so it renders outside draft mode until the
+  editor's next message; a remount forgets the credential the same way. A
+  draft that arrives while a refresh is in flight
+  waits for it and then shows the latest one - two overlapping refreshes made
+  Next reload the document, which dropped the draft.
+- **A data refresh is recognised without `sec-fetch-dest`.** When a proxy in
+  front of the site drops that header, the request counts as a data refresh if
+  it does not accept `text/html`. Next strips its own `rsc` header before the
+  proxy runs and `router.refresh()` takes no header, so the SDK cannot mark
+  the request itself.
+- **One length limit.** `CMSSY_RECORD_DRAFT_MAX_LENGTH` is now `4096` (was
+  `8192`), the bound the editor already capped a draft at; the payload rides
+  the address and a request header, and 8192 twice does not fit a 16 KB header
+  budget. `CMSSY_RECORD_DRAFT_TOKEN_MAX_LENGTH` (`256`) is exported too.
+- **Framework-neutral pieces moved to `@cmssy/core`** for the Astro and React
+  Router adapters: `resolveCmssyRecordDraft`, `overlayCmssyRecordDraft`,
+  `checkCmssyRecordDraft`, `formatCmssyRecordDraftHeader`,
+  `parseCmssyRecordDraftHeader`, `cmssyRecordDraftHeaders`,
+  `CMSSY_RECORD_DRAFT_PROXY_HEADER` and the types `CmssyRecordDraftReason`,
+  `CmssyRecordDraftResult`, `CmssyRecordDraftCheck`,
+  `ResolveCmssyRecordDraftInput`, `ResolvedCmssyRecordDraft`. Those adapters
+  still show a change after the save.
+
 ## 19.42.0
 
 **Nothing to do for an existing app.** New: a record page framed by the cmssy
