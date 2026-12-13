@@ -11,7 +11,7 @@ const dest = resolve(root, process.env.CMSSY_PROD_SCHEMA_OUT || "prod-schema.gra
 const res = await fetch(endpoint, {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ query: getIntrospectionQuery() }),
+  body: JSON.stringify({ query: getIntrospectionQuery({ inputValueDeprecation: true }) }),
 });
 
 if (!res.ok) {
