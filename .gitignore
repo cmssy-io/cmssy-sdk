@@ -15,3 +15,5 @@ prod-schema.graphql
 
 # astro sync output, written when measuring against a real Astro app
 .astro/
+
+CLAUDE.md
