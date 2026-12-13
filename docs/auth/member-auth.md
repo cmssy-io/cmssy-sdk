@@ -594,8 +594,9 @@ rather than reinventing:
    default precisely because it also carries mutations - a blind-retried
    `register` creates two members.
 4. **A signed-out visitor is not an error.** A refused call answers
-   `success: false` with a `code`. Only `INVALID_CREDENTIALS` from `refresh`
-   and `NOT_SIGNED_IN` mean the session is over: render the logged-out state.
+   `success: false` with a `code`. `INVALID_CREDENTIALS` from `refresh` means
+   the session is over: render the logged-out state. On `NOT_SIGNED_IN` the
+   access token may only have expired, so refresh once and retry the call.
    Any other `code` belongs to the form that sent it (`WRONG_PASSWORD`,
    `WEAK_PASSWORD`, ...), and the member stays signed in. Thrown errors are a
    separate path, for example a rate limit (GraphQL `TOO_MANY_REQUESTS` or
