@@ -596,7 +596,8 @@ rather than reinventing:
 4. **A signed-out visitor is not an error.** A refused call answers
    `success: false` with a `code`. `INVALID_CREDENTIALS` from `refresh` means
    the session is over: render the logged-out state. On `NOT_SIGNED_IN` the
-   access token may only have expired, so refresh once and retry the call.
+   access token may only have expired: with a stored refresh token, refresh
+   once and retry the call; without one, render the logged-out state.
    Any other `code` belongs to the form that sent it (`WRONG_PASSWORD`,
    `WEAK_PASSWORD`, ...), and the member stays signed in. Thrown errors are a
    separate path, for example a rate limit (GraphQL `TOO_MANY_REQUESTS` or
