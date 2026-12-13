@@ -118,6 +118,12 @@ in the workspace of the route.
 | `siteMember.confirmLoginChange(token)`                     | `success`, `code`, `message` - needs no session                                                     | `INVALID_OR_EXPIRED_LINK`, `LOGIN_IN_USE`, `DUPLICATE_VALUE`, `CONCURRENT_UPDATE` |
 | `siteMember.deleteAccount(currentPassword)`                | `success`, `code`, `message` - the record is removed                                                | `NOT_SIGNED_IN`, `WRONG_PASSWORD`                                    |
 
+Without a valid access token, `updateProfile`, `changePassword`,
+`requestLoginChange` and `deleteAccount` fail with a GraphQL `UNAUTHORIZED`
+error before any result is built. `code: NOT_SIGNED_IN` means the token was
+valid but the member record is gone. `logoutEverywhere` is the one call that
+answers a missing token with `code: NOT_SIGNED_IN`.
+
 - **Which fields a member may change** is set per field on the account model:
   "Member can change" (`memberCanSet`) in the field editor. Nothing is open by
   default. The same flag opens the field at sign-up (`register`'s `fields`).
@@ -586,8 +592,10 @@ rather than reinventing:
 3. **`retry` stays off for these calls.** `graphqlRequest` does not retry by
    default precisely because it also carries mutations - a blind-retried
    `register` creates two members.
-4. **A signed-out visitor is not an error.** Every one of these calls returns
-   `{ success, code, message }`; render the logged-out state rather than throwing.
+4. **A signed-out visitor is not an error.** `login`, `register`, `refresh`,
+   `logout` and `logoutEverywhere` return `{ success, code, message }` instead
+   of throwing; render the logged-out state. The account operations are the
+   exception: see [The member's own account](#the-members-own-account).
 
 ## Telling blocks who is signed in
 
