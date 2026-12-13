@@ -9,6 +9,7 @@ const hooks = vi.hoisted(() => ({
   ref: 0,
   effect: null as null | (() => void),
   effects: [] as (() => void)[],
+  deps: [] as unknown[][],
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -20,7 +21,8 @@ vi.mock("react", async (original) => ({
     hooks.refs[hooks.ref] ??= { current: initial };
     return hooks.refs[hooks.ref++];
   },
-  useEffect: (effect: () => void) => {
+  useEffect: (effect: () => void, deps: unknown[] = []) => {
+    hooks.deps.push(deps);
     hooks.effects.push(effect);
     hooks.effect = hooks.effects[0] ?? effect;
   },
@@ -443,6 +445,52 @@ describe("@cmssy/next/client CmssyRecordPreview framed outside draft mode", () =
     vi.runAllTimers();
     pass(true, {});
     pass(false, { outsideDraftMode: true });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(view.location.href).toBe(BARE);
+  });
+
+  it("names it too when the page was already outside draft mode before that refresh", async () => {
+    vi.resetModules();
+    const fresh = await import("../client");
+    const view = {
+      location: { href: BARE, search: "?cmssyPreview=1" },
+      history: {
+        replaceState: (_state: unknown, _unused: string, url: string) => {
+          view.location.href = url;
+          view.location.search = new URL(url).search;
+        },
+      },
+      setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
+      parent: {},
+    };
+    vi.stubGlobal("window", view);
+    let before: unknown[] = [];
+    const pass = (pending: boolean) => {
+      hooks.pending = pending;
+      hooks.ref = 0;
+      hooks.effects = [];
+      hooks.deps = [];
+      const element = fresh.CmssyRecordPreview({
+        outsideDraftMode: true,
+      }) as ReactElement<Passed>;
+      hooks.effects.forEach((effect, index) => {
+        const deps = hooks.deps[index] ?? [];
+        const last = (before[index] as unknown[] | undefined) ?? null;
+        if (!last || deps.some((dep, at) => dep !== last[at])) effect();
+      });
+      before = hooks.deps;
+      return element.props;
+    };
+    hooks.refs = [];
+
+    pass(false).refresh(`${BARE}&cmssySecret=expired`);
+    vi.runAllTimers();
+    pass(true);
+
+    expect(warn).not.toHaveBeenCalled();
+
+    pass(false);
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(view.location.href).toBe(BARE);

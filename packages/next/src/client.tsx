@@ -124,7 +124,8 @@ export function CmssyRecordPreview({
       return;
     }
     current.wanted = null;
+    if (outsideDraftMode) warnFramedOutsideDraftMode();
     rewriteAddress(settledPreviewUrl(window.location.href));
-  }, [pending, fetchLater]);
+  }, [pending, fetchLater, outsideDraftMode]);
   return <RecordPreview {...props} refresh={show} navigate={show} />;
 }
