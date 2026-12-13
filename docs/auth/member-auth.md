@@ -594,11 +594,15 @@ rather than reinventing:
    default precisely because it also carries mutations - a blind-retried
    `register` creates two members.
 4. **A signed-out visitor is not an error.** A refused call answers
-   `success: false` with a `code`; render the logged-out state. A thrown error
-   is a different case: a rate limit (GraphQL `TOO_MANY_REQUESTS` or HTTP 429
-   from the route), a token from another workspace, or an account operation
-   without a token (see [The member's own account](#the-members-own-account)).
-   Catch it around the call and do not retry in a loop.
+   `success: false` with a `code`. Only `INVALID_CREDENTIALS` from `refresh`
+   and `NOT_SIGNED_IN` mean the session is over: render the logged-out state.
+   Any other `code` belongs to the form that sent it (`WRONG_PASSWORD`,
+   `WEAK_PASSWORD`, ...), and the member stays signed in. Thrown errors are a
+   separate path, for example a rate limit (GraphQL `TOO_MANY_REQUESTS` or
+   HTTP 429 from the route), a token from another workspace, invalid
+   `updateProfile` input, or an account operation without a token (see
+   [The member's own account](#the-members-own-account)). Catch them around
+   the call and do not retry in a loop.
 
 ## Telling blocks who is signed in
 
