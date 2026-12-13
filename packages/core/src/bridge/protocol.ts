@@ -206,4 +206,5 @@ export interface RecordDraftAppliedMessage {
   protocolVersion: number;
   digest: string | null;
   fields: string[];
+  reason?: string;
 }

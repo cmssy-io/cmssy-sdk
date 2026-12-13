@@ -633,6 +633,39 @@ describe("postRecordDraftApplied", () => {
   });
 });
 
+describe("postRecordDraftApplied and the reason a draft was refused", () => {
+  it("carries the reason when there is one and leaves the field out otherwise", () => {
+    const target = { postMessage: vi.fn() };
+
+    postRecordDraftApplied(target, "https://www.cmssy.io", {
+      digest: null,
+      fields: [],
+      reason: "token-expired",
+    });
+    postRecordDraftApplied(target, "https://www.cmssy.io", {
+      digest: "abc",
+      fields: ["title"],
+      reason: "",
+    });
+
+    expect(target.postMessage.mock.calls.map(([message]) => message)).toEqual([
+      {
+        type: "cmssy:record-draft-applied",
+        protocolVersion: PROTOCOL_VERSION,
+        digest: null,
+        fields: [],
+        reason: "token-expired",
+      },
+      {
+        type: "cmssy:record-draft-applied",
+        protocolVersion: PROTOCOL_VERSION,
+        digest: "abc",
+        fields: ["title"],
+      },
+    ]);
+  });
+});
+
 describe("the record preview contract", () => {
   it("adds the draft messages without a protocol version change", () => {
     expect(PROTOCOL_VERSION).toBe(3);

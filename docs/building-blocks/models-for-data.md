@@ -171,10 +171,10 @@ the record on that page, the form beside it, before the record is published.
 import { notFound } from "next/navigation";
 import { resolveEditorOrigin } from "@cmssy/next";
 import {
-  applyCmssyRecordDraft,
   CmssyRecordDraftPreview,
   getCmssyRecord,
   getCmssyRecords,
+  withCmssyRecordDraft,
 } from "@cmssy/next/server";
 import { cmssy } from "@/cmssy.config";
 
@@ -197,12 +197,16 @@ export default async function ProductPage({
   const { slug } = await params;
   const stored = await getCmssyRecord(cmssy, "product", { slug }, { cache });
   if (!stored) notFound();
-  const product = await applyCmssyRecordDraft(cmssy, stored);
+  const { record: product, applied } = await withCmssyRecordDraft(
+    cmssy,
+    stored,
+  );
 
   return (
     <main>
       <CmssyRecordDraftPreview
         editorOrigin={resolveEditorOrigin(cmssy.editorOrigin)}
+        applied={applied}
       />
       <h1>{String(product.data.name)}</h1>
     </main>
@@ -243,31 +247,33 @@ How it travels: the editor signs the changed values with the draft secret (a
 token bound to exactly those values, valid for two minutes) and the page
 navigates in place to its own address with `cmssyDraft` and `cmssyDraftToken`
 added. `createCmssyProxy` moves the two onto a request header for that verified
-data refresh only, `applyCmssyRecordDraft` verifies the token again and lays
+data refresh only, `withCmssyRecordDraft` verifies the token again and lays
 the values over the record the page fetched, and `CmssyRecordDraftPreview`
 tells the editor what the render used. The response is `private, no-store`,
 and the overlay is applied after the read, so it never enters the data cache.
+Once the refresh has rendered, the page takes the draft, its token and the
+preview credential off its address again.
 
 What a site needs:
 
-- **`@cmssy/*` 19.42 and `createCmssyProxy`.** A site that composes its own
+- **`@cmssy/*` 19.43 and `createCmssyProxy`.** A site that composes its own
   middleware gets no draft: the header is set by the proxy alone. The helper
   does not trust the header for being there - it verifies the token in it.
-- **`CmssyRecordDraftPreview` from `@cmssy/next/server` in place of
-  `CmssyRecordPreview`.** Render one of them, not both. Put it in the component
-  that read the record, or below it: it reports what was applied up to the
-  point it renders. A page that keeps `CmssyRecordPreview` is not sent a draft
-  and shows a change after the save, as on 19.41.
-- **One call to `applyCmssyRecordDraft` after the read.** Nothing applies a
+  Copy `cmssyProxyMatcher` into `config.matcher`: the matcher before 19.43
+  skipped every path with a dot, so a record at `/products/kettle-1.5l` never
+  reached the proxy.
+- **One call to `withCmssyRecordDraft` after the read.** Nothing applies a
   draft for you: `getCmssyRecord` and `getCmssyRecords` return the stored
   record, as before. Pass the record the page fetched - from `getCmssyRecord`
   as above, or from a query of your own - through the helper:
 
   ```ts
-  import { applyCmssyRecordDraft } from "@cmssy/next/server";
+  import { withCmssyRecordDraft } from "@cmssy/next/server";
 
   const row = await loadProductRow(slug, locale);
-  const product = await applyCmssyRecordDraft(cmssy, row, { locale });
+  const { record: product, applied } = await withCmssyRecordDraft(cmssy, row, {
+    locale,
+  });
   ```
 
   `row` is any object with the record's `id` and a `data` object. The helper
@@ -276,8 +282,16 @@ What a site needs:
   text, empty or missing - never a number, a list or an object. It reads
   `draftMode()` first and `headers()` only in draft mode, so a public page
   stays static.
-- **Call it outside any `use cache` scope**, and outside any cache of your
-  own. In draft mode it reads `headers()`, which Next refuses inside
+- **`CmssyRecordDraftPreview` from `@cmssy/next/server` in place of
+  `CmssyRecordPreview`, with `applied`.** Render one of them, not both. With
+  the `applied` prop the component can sit anywhere on the page - a layout, a
+  sibling Suspense boundary. Without it (the 19.42 wiring, with
+  `applyCmssyRecordDraft`) it has to render in the component that made the
+  call or below it; rendered earlier it announces no drafts. A page that keeps
+  `CmssyRecordPreview` is not sent a draft and shows a change after the save,
+  as on 19.41.
+- **Call the helper outside any `use cache` scope**, and outside any cache
+  of your own. In draft mode it reads `headers()`, which Next refuses inside
   `use cache`; and a cached function would keep the unsaved text. Read in the
   cached function, apply in the component that called it.
 - **Pass `locale` on a site with more than one language**: the language the
@@ -285,12 +299,21 @@ What a site needs:
   typed in another language is left out. Without it, a draft typed in any
   language is laid over the record.
 
+When a piece is missing the page does not announce that it shows drafts, the
+editor falls back to "save, then see", and the dev server prints once what to
+fix: the proxy did not handle the request (no `proxy.ts`, or a matcher that
+skips the path), the helper could not read the request (it ran inside
+`use cache`), the draft secret is empty, or the component rendered with
+nothing applied. When the wiring is whole and one draft is refused - an
+expired or foreign token, another language, another record - the page tells
+the editor the reason.
+
 Three things to know:
 
 - **The unsaved text is in the address.** It rides the site's own data
   request, so it reaches that host's access log, and it sits in the framed
-  page's own URL while it is shown, where every script on that page can read
-  it. It is signed, not encrypted.
+  page's own URL until that refresh has rendered, where every script on that
+  page can read it. It is signed, not encrypted.
 - **Never navigate in place to an address taken from input.** A page loaded as
   a document with `cmssyDraft` in its address is redirected to the address
   without it. An in-place navigation (`router.push(value)`, a `<Link>`) to an

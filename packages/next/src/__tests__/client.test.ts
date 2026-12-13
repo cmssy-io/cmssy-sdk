@@ -3,11 +3,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const router = { refresh: vi.fn(), replace: vi.fn() };
 const replaceState = vi.fn();
+const hooks = vi.hoisted(() => ({
+  pending: false,
+  refs: [] as { current: unknown }[],
+  ref: 0,
+  effect: null as null | (() => void),
+}));
 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useCallback: <T,>(callback: T) => callback,
+  useTransition: () => [hooks.pending, (run: () => void) => run()],
+  useRef: <T,>(initial: T) => {
+    hooks.refs[hooks.ref] ??= { current: initial };
+    return hooks.refs[hooks.ref++];
+  },
+  useEffect: (effect: () => void) => {
+    hooks.effect = effect;
+  },
 }));
 vi.mock("@cmssy/react/client", () => ({ CmssyRecordPreview: () => null }));
 
@@ -15,6 +29,7 @@ import { CmssyRecordPreview } from "../client";
 
 const HERE = "https://shop.test/p/hub?cmssyPreview=1&cmssySecret=old";
 const DRAFT = `${HERE}&cmssyDraft=abc&cmssyDraftToken=1.ab`;
+const BARE = "https://shop.test/p/hub?cmssyPreview=1";
 
 interface Passed {
   editorOrigin?: string;
@@ -23,21 +38,44 @@ interface Passed {
   applied?: { id: string; digest: string | null; fields: string[] };
 }
 
-function passed(
+const location = { href: HERE };
+
+function render(
   props: { editorOrigin?: string; applied?: Passed["applied"] } = {},
-  href = HERE,
 ): Passed {
-  vi.stubGlobal("window", {
-    location: { href },
-    history: { replaceState },
-    setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
-  });
+  hooks.ref = 0;
   const element = CmssyRecordPreview(props) as ReactElement<Passed>;
   return element.props;
 }
 
+function passed(
+  props: { editorOrigin?: string; applied?: Passed["applied"] } = {},
+  href = HERE,
+): Passed {
+  location.href = href;
+  return render(props);
+}
+
+function commit(pending: boolean, props = {}): Passed {
+  hooks.pending = pending;
+  const next = render(props);
+  hooks.effect?.();
+  return next;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
+  hooks.pending = false;
+  hooks.refs = [];
+  hooks.effect = null;
+  replaceState.mockImplementation((_state: unknown, _unused: string, url: string) => {
+    location.href = url;
+  });
+  vi.stubGlobal("window", {
+    location,
+    history: { replaceState },
+    setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
+  });
 });
 
 afterEach(() => {
@@ -45,7 +83,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   router.refresh.mockClear();
   router.replace.mockClear();
-  replaceState.mockClear();
+  replaceState.mockReset();
 });
 
 describe("@cmssy/next/client CmssyRecordPreview", () => {
@@ -98,7 +136,7 @@ describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("fetches once per draft when several arrive in a row", () => {
+  it("fetches once for drafts that arrive in the same task, with the last one on the address", () => {
     const { navigate } = passed();
 
     navigate(DRAFT, { refresh: false, from: HERE });
@@ -109,6 +147,60 @@ describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
       DRAFT,
       `${DRAFT}2`,
     ]);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds a draft that arrives while a fetch is in flight, and shows it once that fetch settled", () => {
+    const { navigate } = passed();
+
+    navigate(DRAFT, { refresh: false, from: HERE });
+    vi.runAllTimers();
+    commit(true);
+    navigate(`${DRAFT}2`, { refresh: false, from: DRAFT });
+    navigate(`${DRAFT}3`, { refresh: false, from: DRAFT });
+    vi.runAllTimers();
+
+    expect(location.href).toBe(DRAFT);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+
+    commit(false);
+
+    expect(location.href).toBe(`${DRAFT}3`);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+
+    vi.runAllTimers();
+
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+    expect(replaceState.mock.calls.map((call) => call[2])).toEqual([
+      DRAFT,
+      `${DRAFT}3`,
+    ]);
+  });
+
+  it("fetches again for a save that lands on the same address while a fetch is in flight", () => {
+    const { refresh } = passed();
+
+    refresh(HERE);
+    vi.runAllTimers();
+    commit(true);
+    refresh(HERE);
+    commit(false);
+    vi.runAllTimers();
+
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not wait forever for a fetch that never settles", () => {
+    const { navigate } = passed();
+
+    navigate(DRAFT, { refresh: false, from: HERE });
+    vi.runAllTimers();
+    commit(true);
+    vi.advanceTimersByTime(10_000);
+    navigate(`${DRAFT}2`, { refresh: false, from: DRAFT });
+    vi.runAllTimers();
+
+    expect(location.href).toBe(`${DRAFT}2`);
     expect(router.refresh).toHaveBeenCalledTimes(2);
   });
 
@@ -117,5 +209,94 @@ describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
 
     expect(passed({ applied }).applied).toBe(applied);
     expect(passed().applied).toBeUndefined();
+  });
+});
+
+describe("@cmssy/next/client CmssyRecordPreview once a refresh settled", () => {
+  it("takes the draft, its token and the preview credential off the address", () => {
+    passed().navigate(DRAFT, { refresh: false, from: HERE });
+    vi.runAllTimers();
+    commit(true);
+
+    expect(location.href).toBe(DRAFT);
+
+    commit(false);
+
+    expect(location.href).toBe(BARE);
+    expect(replaceState.mock.calls.at(-1)).toEqual([null, "", BARE]);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the address of a page nobody refreshed alone", () => {
+    passed();
+    commit(false);
+
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(location.href).toBe(HERE);
+  });
+
+  it("waits for the last refresh: a draft held behind one in flight keeps its address until its own fetch settled", () => {
+    const { navigate } = passed();
+
+    navigate(DRAFT, { refresh: false, from: HERE });
+    vi.runAllTimers();
+    commit(true);
+    navigate(`${DRAFT}2`, { refresh: false, from: DRAFT });
+    commit(false);
+
+    expect(location.href).toBe(`${DRAFT}2`);
+
+    vi.runAllTimers();
+    commit(true);
+    commit(false);
+
+    expect(location.href).toBe(BARE);
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not touch the address on a render that settles nothing", () => {
+    passed().navigate(DRAFT, { refresh: false, from: HERE });
+    commit(false);
+    vi.runAllTimers();
+    commit(false);
+
+    expect(location.href).toBe(DRAFT);
+  });
+
+  it("puts the credential it kept in memory back on the next refresh when the editor sends none", () => {
+    const first = passed();
+    first.navigate(DRAFT, { refresh: false, from: HERE });
+    vi.runAllTimers();
+    commit(true);
+    const settled = commit(false);
+    replaceState.mockClear();
+
+    settled.navigate(`${BARE}&cmssyDraft=two&cmssyDraftToken=2.bb`, {
+      refresh: false,
+      from: BARE,
+    });
+
+    expect(replaceState.mock.calls).toEqual([
+      [
+        null,
+        "",
+        `${BARE}&cmssyDraft=two&cmssyDraftToken=2.bb&cmssySecret=old`,
+      ],
+    ]);
+  });
+
+  it("prefers a credential the editor sends and keeps that one", () => {
+    const first = passed();
+    first.refresh(`${BARE}&cmssySecret=new`);
+    vi.runAllTimers();
+    commit(true);
+    const settled = commit(false);
+    replaceState.mockClear();
+
+    settled.refresh(BARE);
+
+    expect(replaceState.mock.calls).toEqual([
+      [null, "", `${BARE}&cmssySecret=new`],
+    ]);
   });
 });

@@ -129,13 +129,16 @@ export function parseRecordSavedMessage(
 export function postRecordDraftApplied(
   target: PostTarget,
   targetOrigin: string,
-  applied: { digest: string | null; fields: string[] },
+  applied: { digest: string | null; fields: string[]; reason?: string },
 ): void {
   const message: RecordDraftAppliedMessage = {
     type: "cmssy:record-draft-applied",
     protocolVersion: PROTOCOL_VERSION,
     digest: applied.digest,
     fields: [...applied.fields],
+    ...(typeof applied.reason === "string" && applied.reason !== ""
+      ? { reason: applied.reason }
+      : {}),
   };
   target.postMessage(message, normalizeOrigin(targetOrigin));
 }

@@ -3,12 +3,27 @@ import {
   CmssyRecordPreview,
   type CmssyRecordPreviewProps,
 } from "@cmssy/next/client";
-import { readAppliedCmssyRecordDraft } from "./record-draft";
+import type {
+  CmssyRecordDraftReason,
+  CmssyRecordDraftResult,
+} from "@cmssy/core";
+import {
+  readAppliedCmssyRecordDraft,
+  warnCmssyRecordDraft,
+} from "./record-draft";
 
-export type CmssyRecordDraftPreviewProps = Omit<
-  CmssyRecordPreviewProps,
-  "applied"
->;
+export interface CmssyRecordDraftPreviewProps
+  extends Omit<CmssyRecordPreviewProps, "applied"> {
+  applied?: CmssyRecordDraftResult;
+}
+
+const UNWIRED: ReadonlySet<CmssyRecordDraftReason> = new Set([
+  "draft-mode-off",
+  "headers-unavailable",
+  "no-proxy",
+  "no-secret",
+  "not-applied",
+]);
 
 async function draftModeEnabled(): Promise<boolean> {
   try {
@@ -18,13 +33,23 @@ async function draftModeEnabled(): Promise<boolean> {
   }
 }
 
-export async function CmssyRecordDraftPreview(
-  props: CmssyRecordDraftPreviewProps = {},
-) {
+export async function CmssyRecordDraftPreview({
+  applied: given,
+  ...props
+}: CmssyRecordDraftPreviewProps = {}) {
   if (!(await draftModeEnabled())) return <CmssyRecordPreview {...props} />;
+  const result = given ?? readAppliedCmssyRecordDraft();
+  if (result.reason && UNWIRED.has(result.reason)) {
+    warnCmssyRecordDraft(
+      result.reason === "draft-mode-off" ? "headers-unavailable" : result.reason,
+    );
+    return <CmssyRecordPreview {...props} />;
+  }
   const applied = {
     id: crypto.randomUUID(),
-    ...readAppliedCmssyRecordDraft(),
+    digest: result.digest,
+    fields: result.fields,
+    ...(result.reason ? { reason: result.reason } : {}),
   };
   return <CmssyRecordPreview {...props} applied={applied} />;
 }

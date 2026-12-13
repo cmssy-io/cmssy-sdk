@@ -25,7 +25,7 @@ export type {
   GetCmssyRecordsOptions,
 } from "./records";
 
-export { applyCmssyRecordDraft } from "./record-draft";
+export { applyCmssyRecordDraft, withCmssyRecordDraft } from "./record-draft";
 export type { ApplyCmssyRecordDraftOptions } from "./record-draft";
 export { CmssyRecordDraftPreview } from "./record-draft-preview";
 export type { CmssyRecordDraftPreviewProps } from "./record-draft-preview";

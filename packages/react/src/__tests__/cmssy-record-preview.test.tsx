@@ -693,6 +693,27 @@ describe("CmssyRecordPreview and an unsaved draft", () => {
     ]);
   });
 
+  it("passes on why the render refused a draft, and names no reason when it had none", () => {
+    mountWith("?cmssyPreview=1", {
+      editorOrigin: EDITOR,
+      navigate: vi.fn(),
+      applied: { id: "a", digest: null, fields: [], reason: "token-expired" },
+    });
+    cleanup();
+    mountWith("?cmssyPreview=1", {
+      editorOrigin: EDITOR,
+      navigate: vi.fn(),
+      applied: { id: "b", digest: "d1", fields: ["title"] },
+    });
+
+    expect(editor.postMessage.mock.calls).toEqual([
+      [draftReady, EDITOR],
+      [{ ...acked(null, []), reason: "token-expired" }, EDITOR],
+      [draftReady, EDITOR],
+      [acked("d1", ["title"]), EDITOR],
+    ]);
+  });
+
   it("reports nothing applied on a page that was given no applied set", () => {
     mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, navigate: vi.fn() });
 

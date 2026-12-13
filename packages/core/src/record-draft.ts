@@ -6,7 +6,9 @@ export const CMSSY_RECORD_DRAFT_HEADER = "x-cmssy-record-draft";
 export const CMSSY_RECORD_DRAFT_CAPABILITY = "record-draft";
 export const CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX = "cmssy:record-draft:";
 export const CMSSY_RECORD_DRAFT_TOKEN_TTL_SECONDS = 2 * 60;
-export const CMSSY_RECORD_DRAFT_MAX_LENGTH = 8192;
+export const CMSSY_RECORD_DRAFT_PROXY_HEADER = "x-cmssy-record-draft-proxy";
+export const CMSSY_RECORD_DRAFT_MAX_LENGTH = 4096;
+export const CMSSY_RECORD_DRAFT_TOKEN_MAX_LENGTH = 256;
 
 const MAX_TOKEN_LIFETIME_MS = 5 * 60 * 1000;
 
@@ -23,6 +25,45 @@ export interface VerifiedCmssyRecordDraft {
 
 export interface CmssyRecordDraftTokenOptions {
   now?: number;
+}
+
+export type CmssyRecordDraftReason =
+  | "draft-mode-off"
+  | "headers-unavailable"
+  | "no-proxy"
+  | "not-applied"
+  | "no-secret"
+  | "malformed"
+  | "token-expired"
+  | "token-invalid"
+  | "other-record"
+  | "other-locale"
+  | "no-data";
+
+export interface CmssyRecordDraftResult {
+  digest: string | null;
+  fields: string[];
+  reason?: CmssyRecordDraftReason;
+}
+
+export type CmssyRecordDraftCheck =
+  | ({ ok: true } & VerifiedCmssyRecordDraft)
+  | {
+      ok: false;
+      reason: "no-secret" | "malformed" | "token-expired" | "token-invalid";
+    };
+
+export interface ResolveCmssyRecordDraftInput {
+  header: string | null | undefined;
+  proxy?: string | null;
+  draftSecret: string;
+  locale?: string;
+  now?: number;
+}
+
+export interface ResolvedCmssyRecordDraft<T> {
+  record: T;
+  applied: CmssyRecordDraftResult;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -110,23 +151,151 @@ export async function mintCmssyRecordDraftToken(
   });
 }
 
+export async function checkCmssyRecordDraft(
+  payload: string | null | undefined,
+  token: string | null | undefined,
+  draftSecret: string,
+  options: CmssyRecordDraftTokenOptions = {},
+): Promise<CmssyRecordDraftCheck> {
+  if (!draftSecret) return { ok: false, reason: "no-secret" };
+  if (!payload || !token) return { ok: false, reason: "malformed" };
+  const draft = parseCmssyRecordDraft(payload);
+  if (!draft) return { ok: false, reason: "malformed" };
+  const now = options.now ?? Date.now();
+  const expiresAt = Number(token.slice(0, token.indexOf(".")));
+  if (!Number.isSafeInteger(expiresAt)) {
+    return { ok: false, reason: "token-invalid" };
+  }
+  if (expiresAt - now > MAX_TOKEN_LIFETIME_MS) {
+    return { ok: false, reason: "token-invalid" };
+  }
+  const digest = await cmssyRecordDraftDigest(payload);
+  const page = `${CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX}${digest}`;
+  if (await verifyCmssyEditToken(token, draftSecret, { page, now })) {
+    return { ok: true, draft, digest };
+  }
+  const expired =
+    expiresAt <= now &&
+    (await verifyCmssyEditToken(token, draftSecret, {
+      page,
+      now: expiresAt - 1,
+    }));
+  return { ok: false, reason: expired ? "token-expired" : "token-invalid" };
+}
+
 export async function verifyCmssyRecordDraft(
   payload: string | null | undefined,
   token: string | null | undefined,
   draftSecret: string,
   options: CmssyRecordDraftTokenOptions = {},
 ): Promise<VerifiedCmssyRecordDraft | null> {
-  if (!payload || !token || !draftSecret) return null;
-  const draft = parseCmssyRecordDraft(payload);
-  if (!draft) return null;
-  const now = options.now ?? Date.now();
-  const expiresAt = Number(token.slice(0, token.indexOf(".")));
-  if (!Number.isSafeInteger(expiresAt)) return null;
-  if (expiresAt - now > MAX_TOKEN_LIFETIME_MS) return null;
-  const digest = await cmssyRecordDraftDigest(payload);
-  const valid = await verifyCmssyEditToken(token, draftSecret, {
-    page: `${CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX}${digest}`,
-    now,
+  const checked = await checkCmssyRecordDraft(
+    payload,
+    token,
+    draftSecret,
+    options,
+  );
+  return checked.ok ? { draft: checked.draft, digest: checked.digest } : null;
+}
+
+const HEADER_PART = /^[A-Za-z0-9._-]+$/;
+
+export function formatCmssyRecordDraftHeader(
+  payload: string | null | undefined,
+  token: string | null | undefined,
+): string | null {
+  if (!payload || !token) return null;
+  if (payload.length > CMSSY_RECORD_DRAFT_MAX_LENGTH) return null;
+  if (token.length > CMSSY_RECORD_DRAFT_TOKEN_MAX_LENGTH) return null;
+  if (!HEADER_PART.test(payload) || !HEADER_PART.test(token)) return null;
+  return `${token} ${payload}`;
+}
+
+export function parseCmssyRecordDraftHeader(
+  header: string | null | undefined,
+): { token: string; payload: string } | null {
+  if (!header) return null;
+  const separator = header.indexOf(" ");
+  if (separator === -1) return null;
+  const token = header.slice(0, separator);
+  const payload = header.slice(separator + 1);
+  return formatCmssyRecordDraftHeader(payload, token) === header
+    ? { token, payload }
+    : null;
+}
+
+export function cmssyRecordDraftHeaders(
+  searchParams: URLSearchParams,
+): Record<string, string> {
+  const payload = searchParams.get(CMSSY_RECORD_DRAFT_QUERY_PARAM);
+  const token = searchParams.get(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM);
+  if (payload === null && token === null) {
+    return { [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "1" };
+  }
+  const header = formatCmssyRecordDraftHeader(payload, token);
+  if (!header) return { [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "malformed" };
+  return {
+    [CMSSY_RECORD_DRAFT_PROXY_HEADER]: "1",
+    [CMSSY_RECORD_DRAFT_HEADER]: header,
+  };
+}
+
+function replaceable(data: Record<string, unknown>, key: string): boolean {
+  if (key === "__proto__") return false;
+  if (!Object.prototype.hasOwnProperty.call(data, key)) return true;
+  const current = data[key];
+  return (
+    typeof current === "string" || current === null || current === undefined
+  );
+}
+
+export function overlayCmssyRecordDraft<T extends { data: unknown }>(
+  record: T,
+  draft: Pick<CmssyRecordDraft, "values">,
+): { record: T; fields: string[] } | null {
+  const stored = record.data;
+  if (!isObject(stored)) return null;
+  const data = { ...stored };
+  const fields: string[] = [];
+  for (const [key, value] of Object.entries(draft.values)) {
+    if (!replaceable(stored, key)) continue;
+    data[key] = value;
+    fields.push(key);
+  }
+  return { record: { ...record, data }, fields };
+}
+
+export async function resolveCmssyRecordDraft<
+  T extends { id: string; data: unknown },
+>(
+  record: T,
+  input: ResolveCmssyRecordDraftInput,
+): Promise<ResolvedCmssyRecordDraft<T>> {
+  const refused = (
+    reason?: CmssyRecordDraftReason,
+  ): ResolvedCmssyRecordDraft<T> => ({
+    record,
+    applied: { digest: null, fields: [], ...(reason ? { reason } : {}) },
   });
-  return valid ? { draft, digest } : null;
+  if (!input.header) {
+    if (!input.proxy) return refused("no-proxy");
+    return refused(input.proxy === "malformed" ? "malformed" : undefined);
+  }
+  const parts = parseCmssyRecordDraftHeader(input.header);
+  if (!parts) return refused("malformed");
+  const checked = await checkCmssyRecordDraft(
+    parts.payload,
+    parts.token,
+    input.draftSecret,
+    input.now === undefined ? {} : { now: input.now },
+  );
+  if (!checked.ok) return refused(checked.reason);
+  const { draft, digest } = checked;
+  if (draft.recordId !== record.id) return refused("other-record");
+  if (input.locale !== undefined && draft.locale !== input.locale) {
+    return refused("other-locale");
+  }
+  const laid = overlayCmssyRecordDraft(record, draft);
+  if (!laid) return refused("no-data");
+  return { record: laid.record, applied: { digest, fields: laid.fields } };
 }

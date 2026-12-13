@@ -37,6 +37,7 @@ exports[`@cmssy/next public surface > exports exactly these names from /server 1
   "isCmssyEditMode",
   "nextRetryMode",
   "resolveCmssyLayout",
+  "withCmssyRecordDraft",
 ]
 `;
 

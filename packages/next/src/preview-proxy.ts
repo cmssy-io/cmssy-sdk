@@ -2,11 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   CMSSY_EDIT_QUERY_PARAM,
   CMSSY_PREVIEW_QUERY_PARAM,
-  CMSSY_RECORD_DRAFT_MAX_LENGTH,
   CMSSY_RECORD_DRAFT_QUERY_PARAM,
   CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM,
   CMSSY_SECRET_QUERY_PARAM,
   applyCmssyCsp,
+  cmssyRecordDraftHeaders,
+  CMSSY_RECORD_DRAFT_HEADER,
   isVerifiedPreviewUrl,
   type CmssyConfig,
 } from "@cmssy/core";
@@ -23,8 +24,13 @@ const DROPPED_RESPONSE_HEADERS = [
 ];
 
 const FETCH_TIMEOUT_MS = 10_000;
-const MAX_DRAFT_TOKEN_LENGTH = 256;
-const DRAFT_HEADER_PART = /^[A-Za-z0-9._-]+$/;
+
+export function isCmssyDataRequest(request: NextRequest): boolean {
+  const destination = request.headers.get("sec-fetch-dest");
+  if (destination) return destination === "empty";
+  const accept = request.headers.get("accept");
+  return accept !== null && !accept.includes("text/html");
+}
 
 const bypassValues = new Map<string, Promise<string | null>>();
 
@@ -118,7 +124,7 @@ export function cmssyRecordDraftRedirect(
   request: NextRequest,
 ): NextResponse | null {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
-  if (request.headers.get("sec-fetch-dest") === "empty") return null;
+  if (isCmssyDataRequest(request)) return null;
   const { searchParams } = request.nextUrl;
   if (
     !searchParams.has(CMSSY_RECORD_DRAFT_QUERY_PARAM) &&
@@ -136,16 +142,11 @@ export function cmssyRecordDraftRedirect(
 }
 
 export function cmssyRecordDraftHeader(request: NextRequest): string | null {
-  const { searchParams } = request.nextUrl;
-  const payload = searchParams.get(CMSSY_RECORD_DRAFT_QUERY_PARAM);
-  const token = searchParams.get(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM);
-  if (!payload || !token) return null;
-  if (payload.length > CMSSY_RECORD_DRAFT_MAX_LENGTH) return null;
-  if (token.length > MAX_DRAFT_TOKEN_LENGTH) return null;
-  if (!DRAFT_HEADER_PART.test(payload) || !DRAFT_HEADER_PART.test(token)) {
-    return null;
-  }
-  return `${token} ${payload}`;
+  return (
+    cmssyRecordDraftHeaders(request.nextUrl.searchParams)[
+      CMSSY_RECORD_DRAFT_HEADER
+    ] ?? null
+  );
 }
 
 export async function cmssyPreviewRefreshCookie(
@@ -153,7 +154,7 @@ export async function cmssyPreviewRefreshCookie(
   config: Pick<CmssyConfig, "draftSecret">,
   options: { draftRoute?: string } = {},
 ): Promise<string | null> {
-  if (request.headers.get("sec-fetch-dest") !== "empty") return null;
+  if (!isCmssyDataRequest(request)) return null;
   return draftCookieFor(request, config, options);
 }
 

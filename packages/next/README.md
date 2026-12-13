@@ -136,13 +136,14 @@ re-exported from `@cmssy/next` (and `@cmssy/core`).
 `createDraftRoute`, `createCmssyRevalidateRoute`, `createCmssyBlockDataRoute`,
 `CmssyLayoutSlot`,
 `resolveCmssyLayout`, `isCmssyEditMode`, `getCmssyRecord`, `getCmssyRecords`,
-`applyCmssyRecordDraft`, `CmssyRecordDraftPreview`. `@cmssy/next/middleware`:
+`withCmssyRecordDraft`, `applyCmssyRecordDraft`, `CmssyRecordDraftPreview`.
+`@cmssy/next/middleware`:
 `createCmssyProxy`, `cmssyEditRewrite`, `applyCmssyCsp`, `isCmssyEditRequest`.
 `@cmssy/next/client`: `CmssyRecordPreview`. On a model record's own page render
-`CmssyRecordDraftPreview` from `@cmssy/next/server` instead, and pass the record
-through `applyCmssyRecordDraft` after reading it (outside any `use cache`
-scope): together they let the cmssy editor show unsaved text in the framed
-page. `getCmssyRecord` itself returns the stored record.
+`CmssyRecordDraftPreview` from `@cmssy/next/server` instead, pass the record
+through `withCmssyRecordDraft` after reading it (outside any `use cache`
+scope) and hand its `applied` to the component: together they let the cmssy
+editor show unsaved text in the framed page. `getCmssyRecord` itself returns the stored record.
 Root: `defineCmssyConfig`, `localizeHref`, `nextRetryMode`, `cmssyCachedFetch`,
 `CMSSY_CONTENT_TAG` and the types. The full list, with signatures, is in
 [docs/reference/sdk-api.md](../../docs/reference/sdk-api.md).
