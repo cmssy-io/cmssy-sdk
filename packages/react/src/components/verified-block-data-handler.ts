@@ -2,6 +2,7 @@ import type { CmssyClientConfig, CmssyFormDefinition } from "@cmssy/core";
 import {
   CMSSY_EDIT_TOKEN_HEADER,
   CMSSY_EDIT_URL_TOKEN_PAGE,
+  CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX,
   verifyCmssyEditToken,
 } from "@cmssy/core";
 import type { BlockDefinition } from "../registry";
@@ -45,6 +46,7 @@ export function createBlockDataHandler(
     const page = pageOf(body);
     const authorized =
       page !== CMSSY_EDIT_URL_TOKEN_PAGE &&
+      !page.startsWith(CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX) &&
       (await verifyCmssyEditToken(
         request.headers.get(CMSSY_EDIT_TOKEN_HEADER),
         config.draftSecret,

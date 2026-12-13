@@ -313,6 +313,9 @@ A model record's own page talks to the editor with three more messages:
 | `parseRecordSavedMessage`         | `(data, origin, expectedOrigin) => RecordSavedMessage \| null`         |
 | `postRecordRefreshing`            | `(target, targetOrigin) => void`                                       |
 | `CMSSY_RECORD_REFRESH_CAPABILITY` | `"record-refresh"`                                                     |
+| `parseRecordDraftMessage`         | `(data, origin, expectedOrigin) => RecordDraftMessage \| null`         |
+| `postRecordDraftApplied`          | `(target, targetOrigin, { digest, fields }) => void`                   |
+| `CMSSY_RECORD_DRAFT_CAPABILITY`   | `"record-draft"`                                                       |
 
 The page posts `cmssy:record-preview-ready` (`RecordPreviewReadyMessage`:
 `capabilities`). The editor posts `cmssy:record-saved` (`RecordSavedMessage`:
@@ -320,6 +323,33 @@ optional `credential`, a fresh value for `cmssySecret`). The page answers
 `cmssy:record-refreshing` (`RecordRefreshingMessage`) and shows the saved data;
 that answer is the whole acknowledgement - no message follows when the refresh
 is done, and the page announces itself again only if it reloaded.
+
+A page that announced `record-draft` also takes unsaved values. The editor
+posts `cmssy:record-draft` (`RecordDraftMessage`: `draft` and `token`, or
+neither to clear; optional `credential`). After every server render the page
+posts `cmssy:record-draft-applied` (`RecordDraftAppliedMessage`: `digest`, the
+sha256 of the payload the render used or `null`, and `fields`, the keys it laid
+over). `PROTOCOL_VERSION` is unchanged; a page or an editor that does not know
+the messages ignores them.
+
+| Export                                 | Signature                                                                                                                                            |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `encodeCmssyRecordDraft`               | `({ recordId, locale, values }) => string` - base64url JSON, the `cmssyDraft` parameter; `values` are strings as the delivery API returns them       |
+| `parseCmssyRecordDraft`                | `(payload) => CmssyRecordDraft \| null` - `null` unless every value is a string and the payload is at most `CMSSY_RECORD_DRAFT_MAX_LENGTH` (8192)   |
+| `cmssyRecordDraftDigest`               | `(payload) => Promise<string>` - sha256 hex of the payload text                                                                                      |
+| `mintCmssyRecordDraftToken`            | `(draftSecret, payload, { now? }?) => Promise<string>` - an edit token bound to that payload's digest, valid for two minutes (`cmssyDraftToken`)     |
+| `verifyCmssyRecordDraft`               | `(payload, token, draftSecret, { now? }?) => Promise<{ draft, digest } \| null>` - refuses the raw secret, an expired token, one that expires more than five minutes ahead, and a payload the token was not minted for |
+| `CMSSY_RECORD_DRAFT_QUERY_PARAM`       | `"cmssyDraft"`                                                                                                                                       |
+| `CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM` | `"cmssyDraftToken"`                                                                                                                                  |
+| `CMSSY_RECORD_DRAFT_HEADER`            | `"x-cmssy-record-draft"` - `<token> <payload>`. `createCmssyProxy` sets it; `applyCmssyRecordDraft` never trusts that it is there and verifies the token in it |
+| `CMSSY_RECORD_DRAFT_MAX_LENGTH`        | `8192` - the longest payload `parseCmssyRecordDraft` reads                                                                                           |
+| `CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX` | `"cmssy:record-draft:"` - the token's `page` is this plus the payload digest; the block data route refuses a page that starts with it               |
+| `CMSSY_RECORD_DRAFT_TOKEN_TTL_SECONDS` | `120`                                                                                                                                                |
+
+Types: `CmssyRecordDraft` (`{ recordId, locale, values }`),
+`VerifiedCmssyRecordDraft` (`{ draft, digest }`),
+`CmssyRecordDraftTokenOptions` (`{ now? }`), `RecordDraftMessage`,
+`RecordDraftAppliedMessage`.
 
 Message types: `AppToEditorMessage`, `EditorToAppMessage`, `ReadyMessage`,
 `SelectMessage`, `PatchMessage`, `ClickMessage`, `BoundsMessage`,
@@ -592,8 +622,19 @@ anywhere else it does nothing. Put it on a model record's own route. Props
 (`CmssyRecordPreviewProps`): `editorOrigin` (default `https://cmssy.io` and
 `https://www.cmssy.io`; entries that are not origins are ignored) and `refresh`,
 `(url) => void` - when given, a save calls it with the address to show instead
-of reloading, so a router can refresh its data in place. On Next import the
-component from `@cmssy/next/client`, which passes `refresh` for you.
+of reloading, so a router can refresh its data in place. Two more props carry
+unsaved values and exist for an adapter that can navigate in place and render
+on the server: `navigate`, `(url, { refresh, from }) => void`, and `applied`
+(`CmssyRecordDraftApplied`: `{ id, digest, fields }`) - what the server render
+used, posted to the editor once per `id`. Only with both does the component
+announce `record-draft`. It then puts a draft the editor sends on the address
+(or takes it off) and calls `navigate`, and after a save calls it with the
+address without the draft and `refresh: true`. `from` is the address the page
+is on, or the one it last asked for when that navigation has not finished, so
+the adapter can tell a move from a refresh. Without both props the component
+ignores `cmssy:record-draft` and handles a save as before, which is how Astro
+and React Router behave. On Next import the component from
+`@cmssy/next/client`, which passes `refresh` and `navigate` for you.
 
 `EditBridgeConfig` is `{ editorOrigin, schemas?, blockMeta?, layoutRegions? }`.
 `layoutRegions` is the site's `config.layout.regions`; when present it rides
@@ -646,8 +687,10 @@ the middleware preset.
 | `resolveCmssyLayout`                      | `(config, options) => Promise<CmssyLayoutResolution>` - the slot as a function: `{ groups, settings, page, element, ... }`, Next retry default applied                                                                                                                                          | any route                           |
 | `resolveCmssyLayoutSlot` (`@cmssy/react`) | `(config, options) => Promise<CmssyLayoutSlotResolution>` - the framework-free half                                                                                                                                                                                                             | any adapter                         |
 | `isCmssyEditMode`                         | `() => Promise<boolean>` - reads `headers()`, so it makes the route dynamic                                                                                                                                                                                                                     | `/cmssy-edit` only                  |
-| `getCmssyRecord` | `(config, modelSlug, filter, options?) => Promise<CmssyModelRecord \| null>` - the first record matching `filter`; unpublished too while `draftMode()` is on, which is what `createCmssyProxy` turns on for the editor. Reads `draftMode()` only, so the route stays static | a record route of your own |
-| `getCmssyRecords` | `(config, modelSlug, options?) => Promise<CmssyRecordList>` - `filter`, `sort`, `locale`, `limit`, `offset`, `after`, `populate`, `cache` (`{ revalidate, tags? }`), `preview` (overrides draft mode). Safe in `generateStaticParams` | a record route of your own |
+| `getCmssyRecord` | `(config, modelSlug, filter, options?) => Promise<CmssyModelRecord \| null>` - the first record matching `filter`; unpublished too while `draftMode()` is on, which is what `createCmssyProxy` turns on for the editor. Reads `draftMode()` only, so the route stays static. Returns the stored record: unsaved values are laid over by `applyCmssyRecordDraft`, which the page calls itself | a record route of your own |
+| `getCmssyRecords` | `(config, modelSlug, options?) => Promise<CmssyRecordList>` - `filter`, `sort`, `locale`, `limit`, `offset`, `after`, `populate`, `cache` (`{ revalidate, tags? }`), `preview` (overrides draft mode). Safe in `generateStaticParams`. Never shows unsaved values | a record route of your own |
+| `applyCmssyRecordDraft` | `(config, record, { locale? }?) => Promise<typeof record>` - `record` is any object with `id` and a `data` object. Returns it unchanged unless draft mode is on and the request header `x-cmssy-record-draft` carries a payload whose token verifies against `config.draftSecret` and whose `recordId` (and `locale`, when given) match; then returns a copy with each value laid over where the stored one is a string, `null` or missing. Reads `draftMode()` first and `headers()` only in draft mode; a failure of either returns the record unchanged. Call it after the fetch, outside any cache and outside any `use cache` scope (Next refuses `headers()` there). Pass `locale` on a site with more than one language - without it a draft typed in any language is laid over. Options type: `ApplyCmssyRecordDraftOptions` | a record route of your own |
+| `CmssyRecordDraftPreview` | `(props) => Promise<JSX>` - server component, props `editorOrigin`. Renders `CmssyRecordPreview` from `@cmssy/next/client`; in draft mode it passes what `applyCmssyRecordDraft` laid over so far in this request, so render it in or below the component that called `applyCmssyRecordDraft`, and in place of `CmssyRecordPreview`, not next to it. Props type: `CmssyRecordDraftPreviewProps`. Outside draft mode it reads nothing request-bound, so a static or Cache Components page stays static | a record route of your own |
 
 `createCmssyBlockDataEndpoint` (`@cmssy/astro`) and `createCmssyBlockDataAction`
 (`@cmssy/remix`) are the same route for the other adapters, over the same
@@ -855,9 +898,17 @@ framework-neutral: the `fetch` option it already had is the whole seam.
 ### `@cmssy/next/client`
 
 `CmssyRecordPreview` for Next: the component from `@cmssy/react/client`, but a
-save refreshes the route's data in place (`router.refresh()`, or
-`router.replace(url, { scroll: false })` when the editor sends a new
-credential) instead of reloading the document. Props: `editorOrigin`.
+save fetches the route's data again in place (`router.refresh()`) instead of
+reloading the document. When the address has to change - a new credential, a
+draft set or removed - it rewrites it with `history.replaceState` and then
+calls `router.refresh()` in a later task; it never navigates with
+`router.replace`, because the proxy serves every preview address as the same
+route and the router then skips every second navigation. Props:
+`editorOrigin`, and `applied`, which `CmssyRecordDraftPreview` from
+`@cmssy/next/server` passes in draft mode. Rendered directly, without
+`applied`, it takes no draft. Rendered by `CmssyRecordDraftPreview` it also
+shows unsaved values: on `cmssy:record-draft` the address gets `cmssyDraft`
+and `cmssyDraftToken` set or removed, and after a save they are removed.
 
 ### `@cmssy/next/middleware`
 
@@ -877,10 +928,18 @@ answer a verified record preview (`?cmssyPreview=1&cmssySecret=...`) by renderin
 the same path in draft mode - it reads the bypass value from `draftRoute`
 (default `/api/draft`) and sets no cookie in the browser; a data refresh from
 that page (`sec-fetch-dest: empty`) is not fetched but carries the draft cookie
-through the rest of the proxy - then resolve the
+through the rest of the proxy, and its `cmssyDraft` + `cmssyDraftToken`
+parameters move onto the request header `x-cmssy-record-draft` - then resolve the
 language, rewrite verified editor traffic onto `/cmssy-edit` carrying
 that language and the edit flag, apply the CSP, and strip the language prefix if
 `stripLocalePrefix` is set.
+
+Before any of that, a document request (GET or HEAD, `sec-fetch-dest` other than
+`empty`) whose address carries `cmssyDraft` or `cmssyDraftToken` is answered
+with a 307 to the same address without them, `cache-control: no-store`. On
+every request the proxy handles it also removes an `x-cmssy-record-draft`
+header the client sent; a path outside the proxy's matcher keeps it, which is
+why `applyCmssyRecordDraft` verifies the token instead of trusting the header.
 
 Your app has cookies of its own to write - a refreshed session, a minted cart
 id? Pass `cookies`; they are set on the response **and** merged into the cookie

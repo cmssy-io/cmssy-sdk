@@ -2,8 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CMSSY_EDIT_TOKEN_HEADER,
   CMSSY_EDIT_URL_TOKEN_PAGE,
+  CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX,
+  cmssyRecordDraftDigest,
+  encodeCmssyRecordDraft,
   fields,
   mintCmssyEditToken,
+  mintCmssyRecordDraftToken,
 } from "@cmssy/core";
 import { defineBlock } from "../registry";
 import { createBlockDataHandler } from "../components/verified-block-data-handler";
@@ -139,6 +143,32 @@ describe("createBlockDataHandler", () => {
       post(
         { [CMSSY_EDIT_TOKEN_HEADER]: await tokenFor(CMSSY_EDIT_URL_TOKEN_PAGE) },
         { ...payload, page: { slug: CMSSY_EDIT_URL_TOKEN_PAGE, id: "p1" } },
+      ),
+    );
+
+    expect(response.status).toBe(403);
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("refuses a record draft token, which rides a page address, for a body that names its page", async () => {
+    ran.mockClear();
+    const handle = createBlockDataHandler(CONFIG, [grid]);
+    const draft = encodeCmssyRecordDraft({
+      recordId: "rec_1",
+      locale: "en",
+      values: { title: "Unsaved" },
+    });
+    const slug = `${CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX}${await cmssyRecordDraftDigest(draft)}`;
+
+    const response = await handle(
+      post(
+        {
+          [CMSSY_EDIT_TOKEN_HEADER]: await mintCmssyRecordDraftToken(
+            CONFIG.draftSecret,
+            draft,
+          ),
+        },
+        { ...payload, page: { slug, id: "p1" } },
       ),
     );
 

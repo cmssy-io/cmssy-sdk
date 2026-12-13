@@ -2,7 +2,9 @@ import { describe, it, expect, vi } from "vitest";
 import {
   isOriginAllowed,
   parseEditorMessage,
+  parseRecordDraftMessage,
   parseRecordSavedMessage,
+  postRecordDraftApplied,
   postRecordPreviewReady,
   postRecordRefreshing,
   postToEditor,
@@ -525,5 +527,114 @@ describe("postRecordRefreshing", () => {
         "https://www.cmssy.io",
       ],
     ]);
+  });
+});
+
+describe("parseRecordDraftMessage", () => {
+  const clear = {
+    type: "cmssy:record-draft",
+    protocolVersion: PROTOCOL_VERSION,
+  };
+  const set = { ...clear, draft: "payload", token: "1.ab" };
+
+  it("accepts a draft with its token, with or without a new credential", () => {
+    expect(parseRecordDraftMessage(set, ORIGIN, [ORIGIN])).toEqual(set);
+    expect(
+      parseRecordDraftMessage({ ...set, credential: "tok" }, ORIGIN, ORIGIN),
+    ).toEqual({ ...set, credential: "tok" });
+  });
+
+  it("reads a message without a draft as a clear and drops a stray token", () => {
+    expect(parseRecordDraftMessage(clear, ORIGIN, ORIGIN)).toEqual(clear);
+    expect(
+      parseRecordDraftMessage({ ...clear, token: "1.ab" }, ORIGIN, ORIGIN),
+    ).toEqual(clear);
+    expect(
+      parseRecordDraftMessage({ ...clear, credential: "tok" }, ORIGIN, ORIGIN),
+    ).toEqual({ ...clear, credential: "tok" });
+  });
+
+  it("refuses a draft that is not text or comes without a token", () => {
+    expect(
+      parseRecordDraftMessage({ ...set, draft: 7 }, ORIGIN, ORIGIN),
+    ).toBeNull();
+    expect(
+      parseRecordDraftMessage({ ...set, draft: "" }, ORIGIN, ORIGIN),
+    ).toBeNull();
+    expect(
+      parseRecordDraftMessage({ ...clear, draft: "payload" }, ORIGIN, ORIGIN),
+    ).toBeNull();
+    expect(
+      parseRecordDraftMessage({ ...set, token: "" }, ORIGIN, ORIGIN),
+    ).toBeNull();
+  });
+
+  it("drops a credential that is not a non-empty string", () => {
+    expect(
+      parseRecordDraftMessage({ ...set, credential: 7 }, ORIGIN, ORIGIN),
+    ).toEqual(set);
+  });
+
+  it("refuses another origin, another message, another protocol version and a non-object", () => {
+    expect(parseRecordDraftMessage(set, "https://evil.com", ORIGIN)).toBeNull();
+    expect(
+      parseRecordDraftMessage(
+        { ...set, type: "cmssy:record-saved" },
+        ORIGIN,
+        ORIGIN,
+      ),
+    ).toBeNull();
+    expect(
+      parseRecordDraftMessage(
+        { ...set, protocolVersion: PROTOCOL_VERSION + 1 },
+        ORIGIN,
+        ORIGIN,
+      ),
+    ).toBeNull();
+    expect(
+      parseRecordDraftMessage("cmssy:record-draft", ORIGIN, ORIGIN),
+    ).toBeNull();
+  });
+});
+
+describe("postRecordDraftApplied", () => {
+  it("tells one editor which payload the render used and which fields it laid over", () => {
+    const target = { postMessage: vi.fn() };
+
+    postRecordDraftApplied(target, "https://www.cmssy.io/dashboard", {
+      digest: "abc",
+      fields: ["title"],
+    });
+    postRecordDraftApplied(target, "https://www.cmssy.io", {
+      digest: null,
+      fields: [],
+    });
+
+    expect(target.postMessage.mock.calls).toEqual([
+      [
+        {
+          type: "cmssy:record-draft-applied",
+          protocolVersion: PROTOCOL_VERSION,
+          digest: "abc",
+          fields: ["title"],
+        },
+        "https://www.cmssy.io",
+      ],
+      [
+        {
+          type: "cmssy:record-draft-applied",
+          protocolVersion: PROTOCOL_VERSION,
+          digest: null,
+          fields: [],
+        },
+        "https://www.cmssy.io",
+      ],
+    ]);
+  });
+});
+
+describe("the record preview contract", () => {
+  it("adds the draft messages without a protocol version change", () => {
+    expect(PROTOCOL_VERSION).toBe(3);
   });
 });

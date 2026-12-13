@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { createCmssyProxy } from "../preset/proxy";
-import { CMSSY_EDIT_HEADER } from "@cmssy/core";
+import {
+  CMSSY_EDIT_HEADER,
+  CMSSY_RECORD_DRAFT_HEADER,
+  encodeCmssyRecordDraft,
+  mintCmssyRecordDraftToken,
+  verifyCmssyRecordDraft,
+} from "@cmssy/core";
 import { CMSSY_LOCALE_HEADER } from "@cmssy/core/internal";
 
 const CONFIG = {
@@ -369,5 +375,296 @@ describe("createCmssyProxy cookies", () => {
     expect(rewrittenTo(response)).toBeNull();
     expect(forwarded(response, CMSSY_LOCALE_HEADER)).toBe("no");
     expect(forwarded(response, CMSSY_EDIT_HEADER)).toBeNull();
+  });
+});
+
+describe("createCmssyProxy and an unsaved record draft", () => {
+  const DRAFT = { recordId: "rec_1", locale: "no", values: { title: "New" } };
+
+  function stubDraftSite() {
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input));
+        fetched.push(url.pathname);
+        if (url.pathname === "/api/draft") {
+          return new Response(null, {
+            status: 307,
+            headers: { "set-cookie": "__prerender_bypass=id; Path=/" },
+          });
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: {
+              public: {
+                siteConfig: {
+                  defaultLanguage: "no",
+                  enabledLanguages: ["no", "en"],
+                },
+              },
+            },
+          }),
+        };
+      }),
+    );
+    return fetched;
+  }
+
+  async function signed() {
+    const payload = encodeCmssyRecordDraft(DRAFT);
+    const token = await mintCmssyRecordDraftToken(CONFIG.draftSecret, payload);
+    return { payload, token };
+  }
+
+  const draftQuery = (draft: { payload: string; token: string }) =>
+    `cmssyDraft=${draft.payload}&cmssyDraftToken=${draft.token}`;
+  const previewQuery = (credential = CONFIG.draftSecret) =>
+    `cmssyPreview=1&cmssySecret=${credential}`;
+  const visit = (
+    host: string,
+    pathAndQuery: string,
+    init: ConstructorParameters<typeof NextRequest>[1] = {},
+  ) => new NextRequest(`https://${host}.test${pathAndQuery}`, init);
+  const refreshHeaders = { "sec-fetch-dest": "empty" };
+
+  it("hands the draft of a verified data refresh to the render as a request header, off the address", async () => {
+    const fetched = stubDraftSite();
+    const draft = await signed();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const response = await proxy(
+      visit("draft-a", `/p/hub?ref=a&${previewQuery()}&${draftQuery(draft)}`, {
+        headers: refreshHeaders,
+      }),
+    );
+
+    expect(forwarded(response, CMSSY_RECORD_DRAFT_HEADER)).toBe(
+      `${draft.token} ${draft.payload}`,
+    );
+    const rewritten = new URL(rewrittenTo(response) ?? "");
+    expect(rewritten.pathname).toBe("/p/hub");
+    expect(rewritten.search).toBe("?ref=a");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(fetched).not.toContain("/p/hub");
+    await expect(
+      verifyCmssyRecordDraft(draft.payload, draft.token, CONFIG.draftSecret),
+    ).resolves.toMatchObject({ draft: DRAFT });
+  });
+
+  it("does the same on a page whose language prefix it strips", async () => {
+    stubDraftSite();
+    const draft = await signed();
+    const proxy = createCmssyProxy(CONFIG, { stripLocalePrefix: true });
+
+    const response = await proxy(
+      visit("draft-b", `/en/p/hub?${previewQuery()}&${draftQuery(draft)}`, {
+        headers: refreshHeaders,
+      }),
+    );
+
+    expect(forwarded(response, CMSSY_RECORD_DRAFT_HEADER)).toBe(
+      `${draft.token} ${draft.payload}`,
+    );
+    const rewritten = new URL(rewrittenTo(response) ?? "");
+    expect(rewritten.pathname).toBe("/p/hub");
+    expect(rewritten.search).toBe("");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("drops a draft header the client sent, on a visit, a verified refresh and an editor request", async () => {
+    stubDraftSite();
+    const draft = await signed();
+    const forged = {
+      [CMSSY_RECORD_DRAFT_HEADER]: `${draft.token} ${draft.payload}`,
+    };
+    const proxy = createCmssyProxy(CONFIG);
+
+    const visitResponse = await proxy(
+      visit("draft-c", "/p/hub", { headers: forged }),
+    );
+    const refreshResponse = await proxy(
+      visit("draft-c", `/p/hub?${previewQuery()}`, {
+        headers: { ...refreshHeaders, ...forged },
+      }),
+    );
+    const editResponse = await proxy(
+      visit("draft-c", `/about?cmssyEdit=1&cmssySecret=${CONFIG.draftSecret}`, {
+        headers: forged,
+      }),
+    );
+
+    expect(forwarded(visitResponse, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+    expect(rewrittenTo(refreshResponse)).toContain("/p/hub");
+    expect(forwarded(refreshResponse, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+    expect(rewrittenTo(editResponse)).toContain("/cmssy-edit/about");
+    expect(forwarded(editResponse, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+    for (const response of [visitResponse, refreshResponse, editResponse]) {
+      expect(
+        response.headers.get("x-middleware-override-headers") ?? "",
+      ).not.toContain(CMSSY_RECORD_DRAFT_HEADER);
+    }
+  });
+
+  it("sets no header for a data request whose preview credential is forged", async () => {
+    stubDraftSite();
+    const draft = await signed();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const response = await proxy(
+      visit(
+        "draft-d",
+        `/p/hub?${previewQuery("guessed-secret-0000")}&${draftQuery(draft)}`,
+        { headers: refreshHeaders },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(forwarded(response, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+    expect(rewrittenTo(response)).toBeNull();
+  });
+
+  it("sets no header for a data request without the preview flag, an editor request or a write", async () => {
+    stubDraftSite();
+    const draft = await signed();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const plain = await proxy(
+      visit("draft-e", `/p/hub?${draftQuery(draft)}`, {
+        headers: refreshHeaders,
+      }),
+    );
+    const edit = await proxy(
+      visit(
+        "draft-e",
+        `/about?cmssyEdit=1&${previewQuery()}&${draftQuery(draft)}`,
+        { headers: refreshHeaders },
+      ),
+    );
+    const write = await proxy(
+      visit("draft-e", `/p/hub?${previewQuery()}&${draftQuery(draft)}`, {
+        method: "POST",
+        headers: refreshHeaders,
+      }),
+    );
+
+    for (const response of [plain, edit, write]) {
+      expect(response.status).toBe(200);
+      expect(forwarded(response, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+    }
+  });
+
+  it("sets no header for a draft that could not be one", async () => {
+    stubDraftSite();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const response = await proxy(
+      visit(
+        "draft-f",
+        `/p/hub?${previewQuery()}&cmssyDraft=a%0Ab&cmssyDraftToken=1.ab`,
+        { headers: refreshHeaders },
+      ),
+    );
+
+    expect(forwarded(response, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+    expect(new URL(rewrittenTo(response) ?? "").search).toBe("");
+  });
+
+  it.each([
+    [
+      "a verified preview",
+      `ref=a&${previewQuery()}`,
+      `?ref=a&${previewQuery()}`,
+    ],
+    [
+      "a forged preview",
+      previewQuery("guessed-secret-0000"),
+      `?${previewQuery("guessed-secret-0000")}`,
+    ],
+    ["a plain visit", "ref=a", "?ref=a"],
+    [
+      "an editor request",
+      `cmssyEdit=1&cmssySecret=${CONFIG.draftSecret}`,
+      `?cmssyEdit=1&cmssySecret=${CONFIG.draftSecret}`,
+    ],
+  ])(
+    "sends a document load of %s with a draft to the same address without it",
+    async (_label, query, expected) => {
+      const fetched = stubDraftSite();
+      const draft = await signed();
+      const cookies = vi.fn(() => [{ name: "session", value: "fresh" }]);
+      const proxy = createCmssyProxy(CONFIG, { cookies });
+
+      const response = await proxy(
+        visit("draft-g", `/p/hub?${query}&${draftQuery(draft)}`, {
+          headers: { "sec-fetch-dest": "iframe" },
+        }),
+      );
+
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(
+        `https://draft-g.test/p/hub${expected}`,
+      );
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(rewrittenTo(response)).toBeNull();
+      expect(forwarded(response, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+      expect(fetched).toEqual([]);
+      expect(cookies).not.toHaveBeenCalled();
+    },
+  );
+
+  it("redirects a document load that names no fetch destination, a HEAD, and one carrying only the token", async () => {
+    stubDraftSite();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const bare = await proxy(visit("draft-h", "/p/hub?cmssyDraft=abc"));
+    const head = await proxy(
+      visit("draft-h", "/p/hub?cmssyDraft=abc", { method: "HEAD" }),
+    );
+    const tokenOnly = await proxy(
+      visit("draft-h", "/p/hub?a=1&cmssyDraftToken=1.ab", {
+        headers: { "sec-fetch-dest": "document" },
+      }),
+    );
+
+    expect(bare.status).toBe(307);
+    expect(bare.headers.get("location")).toBe("https://draft-h.test/p/hub");
+    expect(head.status).toBe(307);
+    expect(tokenOnly.status).toBe(307);
+    expect(tokenOnly.headers.get("location")).toBe(
+      "https://draft-h.test/p/hub?a=1",
+    );
+  });
+
+  it("redirects to the address the browser asked for, language prefix included", async () => {
+    stubDraftSite();
+    const proxy = createCmssyProxy(CONFIG, { stripLocalePrefix: true });
+
+    const response = await proxy(
+      visit("draft-i", `/en/p/hub?${previewQuery()}&cmssyDraft=abc`, {
+        headers: { "sec-fetch-dest": "iframe" },
+      }),
+    );
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      `https://draft-i.test/en/p/hub?${previewQuery()}`,
+    );
+  });
+
+  it("does not redirect a document write or a page without a draft", async () => {
+    stubDraftSite();
+    const proxy = createCmssyProxy(CONFIG);
+
+    const write = await proxy(
+      visit("draft-j", "/p/hub?cmssyDraft=abc", { method: "POST" }),
+    );
+    const plain = await proxy(visit("draft-j", "/p/hub?ref=a"));
+
+    expect(write.status).toBe(200);
+    expect(forwarded(write, CMSSY_RECORD_DRAFT_HEADER)).toBeNull();
+    expect(plain.status).toBe(200);
   });
 });

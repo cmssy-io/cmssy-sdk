@@ -170,8 +170,12 @@ the record on that page, the form beside it, before the record is published.
 // app/products/[slug]/page.tsx
 import { notFound } from "next/navigation";
 import { resolveEditorOrigin } from "@cmssy/next";
-import { getCmssyRecord, getCmssyRecords } from "@cmssy/next/server";
-import { CmssyRecordPreview } from "@cmssy/next/client";
+import {
+  applyCmssyRecordDraft,
+  CmssyRecordDraftPreview,
+  getCmssyRecord,
+  getCmssyRecords,
+} from "@cmssy/next/server";
 import { cmssy } from "@/cmssy.config";
 
 export const revalidate = 3600;
@@ -191,12 +195,13 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const product = await getCmssyRecord(cmssy, "product", { slug }, { cache });
-  if (!product) notFound();
+  const stored = await getCmssyRecord(cmssy, "product", { slug }, { cache });
+  if (!stored) notFound();
+  const product = await applyCmssyRecordDraft(cmssy, stored);
 
   return (
     <main>
-      <CmssyRecordPreview
+      <CmssyRecordDraftPreview
         editorOrigin={resolveEditorOrigin(cmssy.editorOrigin)}
       />
       <h1>{String(product.data.name)}</h1>
@@ -212,9 +217,11 @@ What happens when an editor opens the record:
    renders the same path in Next draft mode. Nothing is stored in the browser.
 3. `getCmssyRecord` sees draft mode and asks the delivery API for the
    unpublished record as well.
-4. `CmssyRecordPreview` stops links and forms on the page from navigating while
-   it is framed, and tells the editor it is there.
-5. When the editor saves the record it tells the page. The page refreshes its
+4. `CmssyRecordDraftPreview` renders the client `CmssyRecordPreview`, which
+   stops links and forms on the page from navigating while it is framed, and
+   tells the editor it is there.
+5. While the editor types, the page shows the unsaved text (next section).
+6. When the editor saves the record it tells the page. The page refreshes its
    data in place - same document, same scroll position - and the proxy answers
    that refresh in draft mode too.
 
@@ -224,9 +231,80 @@ the site uses the default editor (`https://cmssy.io`); pass it when
 prefix (`stripLocalePrefix`), the refresh goes through the same prefix strip as
 the page load.
 
+### Unsaved changes in the frame
+
+From 19.42 the framed page shows what the editor typed before it is saved. It
+covers top-level `text`, `textarea`, `richText` and `markdown` fields; every
+other field, and anything nested in an object or a list, appears after a save.
+The editor says which of the two the page is showing. Nothing is stored, and a
+visitor who opens the page gets the stored record.
+
+How it travels: the editor signs the changed values with the draft secret (a
+token bound to exactly those values, valid for two minutes) and the page
+navigates in place to its own address with `cmssyDraft` and `cmssyDraftToken`
+added. `createCmssyProxy` moves the two onto a request header for that verified
+data refresh only, `applyCmssyRecordDraft` verifies the token again and lays
+the values over the record the page fetched, and `CmssyRecordDraftPreview`
+tells the editor what the render used. The response is `private, no-store`,
+and the overlay is applied after the read, so it never enters the data cache.
+
+What a site needs:
+
+- **`@cmssy/*` 19.42 and `createCmssyProxy`.** A site that composes its own
+  middleware gets no draft: the header is set by the proxy alone. The helper
+  does not trust the header for being there - it verifies the token in it.
+- **`CmssyRecordDraftPreview` from `@cmssy/next/server` in place of
+  `CmssyRecordPreview`.** Render one of them, not both. Put it in the component
+  that read the record, or below it: it reports what was applied up to the
+  point it renders. A page that keeps `CmssyRecordPreview` is not sent a draft
+  and shows a change after the save, as on 19.41.
+- **One call to `applyCmssyRecordDraft` after the read.** Nothing applies a
+  draft for you: `getCmssyRecord` and `getCmssyRecords` return the stored
+  record, as before. Pass the record the page fetched - from `getCmssyRecord`
+  as above, or from a query of your own - through the helper:
+
+  ```ts
+  import { applyCmssyRecordDraft } from "@cmssy/next/server";
+
+  const row = await loadProductRow(slug, locale);
+  const product = await applyCmssyRecordDraft(cmssy, row, { locale });
+  ```
+
+  `row` is any object with the record's `id` and a `data` object. The helper
+  returns it unchanged unless draft mode is on and the request carries a draft
+  signed for that record. It replaces a value only where the stored one is
+  text, empty or missing - never a number, a list or an object. It reads
+  `draftMode()` first and `headers()` only in draft mode, so a public page
+  stays static.
+- **Call it outside any `use cache` scope**, and outside any cache of your
+  own. In draft mode it reads `headers()`, which Next refuses inside
+  `use cache`; and a cached function would keep the unsaved text. Read in the
+  cached function, apply in the component that called it.
+- **Pass `locale` on a site with more than one language**: the language the
+  page read the record in, in the code the workspace uses. With it, a draft
+  typed in another language is left out. Without it, a draft typed in any
+  language is laid over the record.
+
+Three things to know:
+
+- **The unsaved text is in the address.** It rides the site's own data
+  request, so it reaches that host's access log, and it sits in the framed
+  page's own URL while it is shown, where every script on that page can read
+  it. It is signed, not encrypted.
+- **Never navigate in place to an address taken from input.** A page loaded as
+  a document with `cmssyDraft` in its address is redirected to the address
+  without it. An in-place navigation (`router.push(value)`, a `<Link>`) to an
+  address carrying a signed draft and a valid preview credential is the one
+  way a draft is applied, so do not build one from a query parameter or a
+  form value.
+- **The clocks must agree.** The token is minted in the editor's browser and
+  checked on the site; a clock more than about two minutes off shows the saved
+  record and the editor says so.
+
 On Astro and React Router import `CmssyRecordPreview` from
 `@cmssy/react/client`: there it reloads the page on a save and puts the scroll
-position back. The config is server-only, so resolve the origin on the server
+position back. It does not show unsaved changes - the page shows a change after
+the save, as before. The config is server-only, so resolve the origin on the server
 and pass it down - in Astro from the frontmatter, on an island that hydrates:
 
 ```astro

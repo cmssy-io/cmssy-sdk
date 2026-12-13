@@ -26,6 +26,10 @@ export const SERVER_SYMBOLS = new Set([
   "getCmssyRecords",
   "GetCmssyRecordOptions",
   "GetCmssyRecordsOptions",
+  "applyCmssyRecordDraft",
+  "ApplyCmssyRecordDraftOptions",
+  "CmssyRecordDraftPreview",
+  "CmssyRecordDraftPreviewProps",
 ]);
 
 export const MIDDLEWARE_SYMBOLS = new Set([

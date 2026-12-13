@@ -246,6 +246,8 @@ export type {
   ParentReadyMessage,
   ViewportMessage,
   EditorToAppMessage,
+  RecordDraftAppliedMessage,
+  RecordDraftMessage,
   RecordPreviewReadyMessage,
   RecordRefreshingMessage,
   RecordSavedMessage,
@@ -258,6 +260,8 @@ export {
   postRecordPreviewReady,
   postRecordRefreshing,
   parseRecordSavedMessage,
+  postRecordDraftApplied,
+  parseRecordDraftMessage,
 } from "./bridge/messages";
 export type { PostTarget } from "./bridge/messages";
 export {
@@ -271,6 +275,25 @@ export {
   isVerifiedEditUrl,
   isVerifiedPreviewUrl,
 } from "./edit-request";
+export {
+  CMSSY_RECORD_DRAFT_CAPABILITY,
+  CMSSY_RECORD_DRAFT_HEADER,
+  CMSSY_RECORD_DRAFT_MAX_LENGTH,
+  CMSSY_RECORD_DRAFT_QUERY_PARAM,
+  CMSSY_RECORD_DRAFT_TOKEN_PAGE_PREFIX,
+  CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM,
+  CMSSY_RECORD_DRAFT_TOKEN_TTL_SECONDS,
+  cmssyRecordDraftDigest,
+  encodeCmssyRecordDraft,
+  mintCmssyRecordDraftToken,
+  parseCmssyRecordDraft,
+  verifyCmssyRecordDraft,
+} from "./record-draft";
+export type {
+  CmssyRecordDraft,
+  CmssyRecordDraftTokenOptions,
+  VerifiedCmssyRecordDraft,
+} from "./record-draft";
 export { applyCmssyCsp } from "./csp";
 export type { CmssyCspOptions } from "./csp";
 

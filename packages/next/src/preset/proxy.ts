@@ -2,11 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { resolveSiteLocales } from "@cmssy/core/internal/locale";
 import type { CmssyConfig } from "@cmssy/core";
 import { applyCmssyCsp } from "@cmssy/core";
-import { CMSSY_EDIT_HEADER } from "@cmssy/core";
+import { CMSSY_EDIT_HEADER, CMSSY_RECORD_DRAFT_HEADER } from "@cmssy/core";
 import { cmssyEditRewrite } from "../edit-middleware";
 import {
   cmssyPreviewRefreshCookie,
   cmssyPreviewResponse,
+  cmssyRecordDraftHeader,
+  cmssyRecordDraftRedirect,
   withoutPreviewParams,
 } from "../preview-proxy";
 import { CMSSY_LOCALE_HEADER, localeForPathname } from "@cmssy/core/internal/locale";
@@ -52,6 +54,9 @@ export function createCmssyProxy(
   options: CmssyProxyOptions = {},
 ) {
   return async function cmssyProxy(request: NextRequest): Promise<NextResponse> {
+    const draftRedirect = cmssyRecordDraftRedirect(request);
+    if (draftRedirect) return draftRedirect;
+
     const { pathname } = request.nextUrl;
 
     const refreshCookie = await cmssyPreviewRefreshCookie(request, config, {
@@ -67,7 +72,12 @@ export function createCmssyProxy(
     const requestHeaders = new Headers(request.headers);
     requestHeaders.delete(CMSSY_EDIT_HEADER);
     requestHeaders.delete(CMSSY_LOCALE_HEADER);
-    if (refreshCookie) requestHeaders.set("cookie", refreshCookie);
+    requestHeaders.delete(CMSSY_RECORD_DRAFT_HEADER);
+    if (refreshCookie) {
+      requestHeaders.set("cookie", refreshCookie);
+      const recordDraft = cmssyRecordDraftHeader(request);
+      if (recordDraft) requestHeaders.set(CMSSY_RECORD_DRAFT_HEADER, recordDraft);
+    }
 
     const writes = (await options.cookies?.(request)) ?? [];
     if (writes.length > 0) {

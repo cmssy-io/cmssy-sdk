@@ -22,6 +22,7 @@ export default defineConfig({
     "server-only",
     /^next/,
     /^@cmssy\/(react|core)/,
+    "@cmssy/next/client",
   ],
   async onSuccess() {
     for (const file of CLIENT_OUTPUTS) {

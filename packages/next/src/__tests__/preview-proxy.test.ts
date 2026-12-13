@@ -4,6 +4,9 @@ import { CMSSY_EDIT_URL_TOKEN_PAGE, mintCmssyEditToken } from "@cmssy/core";
 import {
   cmssyPreviewRefreshCookie,
   cmssyPreviewResponse,
+  cmssyRecordDraftHeader,
+  cmssyRecordDraftRedirect,
+  withoutPreviewParams,
 } from "../preview-proxy";
 
 const SECRET = "draft-secret-1234";
@@ -447,5 +450,121 @@ describe("cmssyPreviewResponse", () => {
 
     expect(site.draftCalls()).toHaveLength(2);
     expect(site.pageCalls()).toHaveLength(0);
+  });
+});
+
+describe("withoutPreviewParams", () => {
+  it("drops the preview flag, the credential and a record draft, and nothing else", () => {
+    const url = new URL(
+      "https://shop.test/p/hub?a=1&cmssyPreview=1&cmssySecret=s&cmssyDraft=d&cmssyDraftToken=t&b=2",
+    );
+
+    expect(withoutPreviewParams(url).href).toBe(
+      "https://shop.test/p/hub?a=1&b=2",
+    );
+    expect(url.searchParams.get("cmssyDraft")).toBe("d");
+  });
+
+  it("keeps a record draft out of the page the preview fetches from itself", async () => {
+    const site = stubSite();
+
+    await cmssyPreviewResponse(
+      request(preview("/p/hub?ref=a&cmssyDraft=d&cmssyDraftToken=1.ab")),
+      CONFIG,
+    );
+
+    expect(site.pageCalls()[0]?.url.search).toBe("?ref=a");
+  });
+});
+
+describe("cmssyRecordDraftRedirect", () => {
+  it("answers a document load carrying a draft with the same address without it, never cached", () => {
+    const response = cmssyRecordDraftRedirect(
+      request(preview("/p/hub?ref=a&cmssyDraft=d&cmssyDraftToken=1.ab")),
+    );
+
+    expect(response?.status).toBe(307);
+    expect(response?.headers.get("location")).toBe(
+      `https://shop${host}.test/p/hub?ref=a&cmssyPreview=1&cmssySecret=${SECRET}`,
+    );
+    expect(response?.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("redirects on either parameter alone, and a HEAD like a GET", () => {
+    expect(
+      cmssyRecordDraftRedirect(request("/p/hub?cmssyDraft=d"))?.status,
+    ).toBe(307);
+    expect(
+      cmssyRecordDraftRedirect(
+        request("/p/hub?cmssyDraftToken=1.ab", { method: "HEAD" }),
+      )?.headers.get("location"),
+    ).toBe(`https://shop${host}.test/p/hub`);
+  });
+
+  it("keeps the app's basePath on the address it redirects to", () => {
+    const response = cmssyRecordDraftRedirect(
+      new NextRequest(`https://shop${host}.test/docs/p/hub?cmssyDraft=d`, {
+        nextConfig: { basePath: "/docs" },
+      }),
+    );
+
+    expect(response?.headers.get("location")).toBe(
+      `https://shop${host}.test/docs/p/hub`,
+    );
+  });
+
+  it("leaves a data request, a write and a page without a draft alone", () => {
+    expect(
+      cmssyRecordDraftRedirect(
+        request("/p/hub?cmssyDraft=d&cmssyDraftToken=1.ab", {
+          headers: { "sec-fetch-dest": "empty" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      cmssyRecordDraftRedirect(
+        request("/p/hub?cmssyDraft=d", { method: "POST" }),
+      ),
+    ).toBeNull();
+    expect(cmssyRecordDraftRedirect(request(preview("/p/hub")))).toBeNull();
+  });
+});
+
+describe("cmssyRecordDraftHeader", () => {
+  it("joins the token and the payload", () => {
+    expect(
+      cmssyRecordDraftHeader(
+        request("/p/hub?cmssyDraft=eyJ-_w&cmssyDraftToken=17.ab"),
+      ),
+    ).toBe("17.ab eyJ-_w");
+  });
+
+  it.each([
+    ["no payload", "cmssyDraftToken=1.ab"],
+    ["no token", "cmssyDraft=abc"],
+    ["an empty token", "cmssyDraft=abc&cmssyDraftToken="],
+    ["a payload with a space", "cmssyDraft=a+b&cmssyDraftToken=1.ab"],
+    ["a payload with a line break", "cmssyDraft=a%0Ab&cmssyDraftToken=1.ab"],
+    ["a token with a space", "cmssyDraft=abc&cmssyDraftToken=1.ab%20x"],
+    [
+      "a payload over the bound",
+      `cmssyDraft=${"a".repeat(8193)}&cmssyDraftToken=1.ab`,
+    ],
+    [
+      "a token over the bound",
+      `cmssyDraft=abc&cmssyDraftToken=${"a".repeat(257)}`,
+    ],
+  ])("has no header for %s", (_label, query) => {
+    expect(cmssyRecordDraftHeader(request(`/p/hub?${query}`))).toBeNull();
+  });
+
+  it("takes a payload and a token at the bound", () => {
+    expect(
+      cmssyRecordDraftHeader(
+        request(
+          `/p/hub?cmssyDraft=${"a".repeat(8192)}&cmssyDraftToken=${"b".repeat(256)}`,
+        ),
+      ),
+    ).toBe(`${"b".repeat(256)} ${"a".repeat(8192)}`);
   });
 });

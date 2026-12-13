@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/core",
-  "version": "19.41.0",
+  "version": "19.42.0",
   "engines": {
     "node": ">=20"
   },

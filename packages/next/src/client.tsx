@@ -7,16 +7,21 @@ import {
   type CmssyRecordPreviewProps as RecordPreviewProps,
 } from "@cmssy/react/client";
 
-export type CmssyRecordPreviewProps = Omit<RecordPreviewProps, "refresh">;
+export type CmssyRecordPreviewProps = Omit<
+  RecordPreviewProps,
+  "refresh" | "navigate"
+>;
 
 export function CmssyRecordPreview(props: CmssyRecordPreviewProps) {
   const router = useRouter();
-  const refresh = useCallback(
+  const show = useCallback(
     (url: string) => {
-      if (url === window.location.href) router.refresh();
-      else router.replace(url, { scroll: false });
+      if (url !== window.location.href) {
+        window.history.replaceState(null, "", url);
+      }
+      window.setTimeout(() => router.refresh(), 0);
     },
     [router],
   );
-  return <RecordPreview {...props} refresh={refresh} />;
+  return <RecordPreview {...props} refresh={show} navigate={show} />;
 }

@@ -4,10 +4,15 @@ import { useEffect, useRef } from "react";
 import {
   CMSSY_EDIT_TOKEN_CAPABILITY,
   CMSSY_PREVIEW_QUERY_PARAM,
+  CMSSY_RECORD_DRAFT_CAPABILITY,
+  CMSSY_RECORD_DRAFT_QUERY_PARAM,
+  CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM,
   CMSSY_RECORD_REFRESH_CAPABILITY,
   CMSSY_SECRET_QUERY_PARAM,
   DEFAULT_CMSSY_EDITOR_ORIGINS,
+  parseRecordDraftMessage,
   parseRecordSavedMessage,
+  postRecordDraftApplied,
   postRecordPreviewReady,
   postRecordRefreshing,
   recordPreviewTargets,
@@ -22,9 +27,17 @@ interface PreviewReturn {
   editor: string;
 }
 
+export interface CmssyRecordDraftApplied {
+  id: string;
+  digest: string | null;
+  fields: string[];
+}
+
 export interface CmssyRecordPreviewProps {
   editorOrigin?: string | string[];
   refresh?: (url: string) => void;
+  navigate?: (url: string, options: { refresh: boolean; from: string }) => void;
+  applied?: CmssyRecordDraftApplied;
 }
 
 export function isCmssyRecordPreview(view: Window): boolean {
@@ -76,6 +89,31 @@ export function savedPreviewUrl(href: string, credential?: string): string {
   return next.href;
 }
 
+export function hasRecordDraftParams(href: string): boolean {
+  const { searchParams } = new URL(href);
+  return (
+    searchParams.has(CMSSY_RECORD_DRAFT_QUERY_PARAM) ||
+    searchParams.has(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM)
+  );
+}
+
+export function recordDraftUrl(
+  href: string,
+  draft: { draft: string; token: string } | null,
+  credential?: string,
+): string {
+  const next = new URL(href);
+  if (draft) {
+    next.searchParams.set(CMSSY_RECORD_DRAFT_QUERY_PARAM, draft.draft);
+    next.searchParams.set(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM, draft.token);
+  } else {
+    next.searchParams.delete(CMSSY_RECORD_DRAFT_QUERY_PARAM);
+    next.searchParams.delete(CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM);
+  }
+  if (credential) next.searchParams.set(CMSSY_SECRET_QUERY_PARAM, credential);
+  return next.href;
+}
+
 export function reloadSavedPreview(
   view: Window,
   editor: string,
@@ -95,10 +133,22 @@ function originList(editorOrigin: string | string[] | undefined): string[] {
 export function CmssyRecordPreview({
   editorOrigin,
   refresh,
+  navigate,
+  applied,
 }: CmssyRecordPreviewProps = {}): null {
   const origins = originList(editorOrigin).join(",");
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  const appliedRef = useRef(applied);
+  appliedRef.current = applied;
+  const originsRef = useRef(origins);
+  originsRef.current = origins;
+  const editorRef = useRef<string | null>(null);
+  const requestedRef = useRef<{ from: string; url: string } | null>(null);
+  const canDraft = navigate !== undefined && applied !== undefined;
+  const appliedId = applied?.id;
 
   useEffect(() => {
     if (!isCmssyRecordPreview(window)) return;
@@ -110,11 +160,57 @@ export function CmssyRecordPreview({
       event.preventDefault();
     };
     const onSubmit = (event: SubmitEvent) => event.preventDefault();
+    const heading = (): string => {
+      const here = window.location.href;
+      const requested = requestedRef.current;
+      if (requested && requested.from === here) return requested.url;
+      requestedRef.current = null;
+      return here;
+    };
+    const move = (
+      go: NonNullable<CmssyRecordPreviewProps["navigate"]>,
+      from: string,
+      url: string,
+      refresh: boolean,
+    ) => {
+      requestedRef.current = { from: window.location.href, url };
+      go(url, { refresh, from });
+    };
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window.parent) return;
       const saved = parseRecordSavedMessage(event.data, event.origin, allowed);
-      if (!saved) return;
+      const go = canDraft ? navigateRef.current : undefined;
+      if (!saved) {
+        if (!go) return;
+        const draft = parseRecordDraftMessage(
+          event.data,
+          event.origin,
+          allowed,
+        );
+        if (!draft) return;
+        editorRef.current = event.origin;
+        const from = heading();
+        move(
+          go,
+          from,
+          recordDraftUrl(
+            from,
+            draft.draft !== undefined && draft.token !== undefined
+              ? { draft: draft.draft, token: draft.token }
+              : null,
+            draft.credential,
+          ),
+          false,
+        );
+        return;
+      }
+      editorRef.current = event.origin;
       postRecordRefreshing(window.parent, event.origin);
+      const from = go ? heading() : window.location.href;
+      if (go && hasRecordDraftParams(from)) {
+        move(go, from, recordDraftUrl(from, null, saved.credential), true);
+        return;
+      }
       const soft = refreshRef.current;
       if (soft) {
         soft(savedPreviewUrl(window.location.href, saved.credential));
@@ -124,6 +220,7 @@ export function CmssyRecordPreview({
     };
 
     const returned = takeReturn(window);
+    if (returned) editorRef.current = returned.editor;
     const restore = () => {
       if (returned?.path === window.location.pathname) {
         window.scrollTo(returned.x, returned.y);
@@ -141,7 +238,11 @@ export function CmssyRecordPreview({
     postRecordPreviewReady(
       window.parent,
       recordPreviewTargets(allowed, returned?.editor ?? null),
-      [CMSSY_EDIT_TOKEN_CAPABILITY, CMSSY_RECORD_REFRESH_CAPABILITY],
+      [
+        CMSSY_EDIT_TOKEN_CAPABILITY,
+        CMSSY_RECORD_REFRESH_CAPABILITY,
+        ...(canDraft ? [CMSSY_RECORD_DRAFT_CAPABILITY] : []),
+      ],
     );
     return () => {
       document.removeEventListener("click", onClick, true);
@@ -150,6 +251,22 @@ export function CmssyRecordPreview({
       window.removeEventListener("message", onMessage);
       window.removeEventListener("load", restore);
     };
-  }, [origins]);
+  }, [origins, canDraft]);
+
+  useEffect(() => {
+    const current = appliedRef.current;
+    if (appliedId === undefined || !current) return;
+    if (!isCmssyRecordPreview(window)) return;
+    const targets = recordPreviewTargets(
+      originsRef.current.split(","),
+      editorRef.current,
+    );
+    for (const target of targets) {
+      postRecordDraftApplied(window.parent, target, {
+        digest: current.digest,
+        fields: current.fields,
+      });
+    }
+  }, [appliedId]);
   return null;
 }

@@ -4,7 +4,9 @@ import { cleanup, render } from "@testing-library/react";
 import { PROTOCOL_VERSION } from "@cmssy/core";
 import {
   CmssyRecordPreview,
+  type CmssyRecordPreviewProps,
   isCmssyRecordPreview,
+  recordDraftUrl,
   reloadSavedPreview,
   savedPreviewUrl,
 } from "../components/cmssy-record-preview";
@@ -354,6 +356,378 @@ describe("CmssyRecordPreview and the editor", () => {
     mount("?cmssyPreview=1", true);
 
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("CmssyRecordPreview and an unsaved draft", () => {
+  const draftReady = {
+    ...ready,
+    capabilities: ["edit-token", "record-refresh", "record-draft"],
+  };
+  const draft = {
+    type: "cmssy:record-draft",
+    protocolVersion: PROTOCOL_VERSION,
+  };
+  const page = () => `${window.location.origin}/p/hub`;
+  const acked = (digest: string | null, fields: string[]) => ({
+    type: "cmssy:record-draft-applied",
+    protocolVersion: PROTOCOL_VERSION,
+    digest,
+    fields,
+  });
+
+  function mountWith(
+    search: string,
+    props: CmssyRecordPreviewProps,
+    framed = true,
+  ) {
+    window.history.replaceState(null, "", `/p/hub${search}`);
+    vi.spyOn(window, "parent", "get").mockReturnValue(
+      framed ? (editor as unknown as Window) : window,
+    );
+    return render(<CmssyRecordPreview {...props} />);
+  }
+
+  const none = { id: "r0", digest: null, fields: [] };
+
+  function follow() {
+    return vi.fn((url: string) => {
+      window.history.replaceState(null, "", url);
+    });
+  }
+
+  it("announces that it shows a draft only when it can navigate in place and is told what each render applied", () => {
+    mountWith("?cmssyPreview=1", {
+      editorOrigin: EDITOR,
+      navigate: vi.fn(),
+      applied: none,
+    });
+    cleanup();
+    mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, navigate: vi.fn() });
+    cleanup();
+    mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, refresh: vi.fn() });
+    cleanup();
+    mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, applied: none });
+
+    expect(editor.postMessage.mock.calls).toEqual([
+      [draftReady, EDITOR],
+      [acked(null, []), EDITOR],
+      [ready, EDITOR],
+      [ready, EDITOR],
+      [ready, EDITOR],
+      [acked(null, []), EDITOR],
+    ]);
+  });
+
+  it("ignores a draft, and refreshes after a save as it always did, on a page that is not told what a render applied", () => {
+    const navigate = vi.fn();
+    const refresh = vi.fn();
+    mountWith(
+      "?cmssyPreview=1&cmssySecret=old&cmssyDraft=one&cmssyDraftToken=1.aa",
+      { navigate, refresh },
+    );
+    editor.postMessage.mockClear();
+
+    tell({ ...draft, draft: "two", token: "2.bb" }, EDITOR);
+    tell(draft, EDITOR);
+    expect(editor.postMessage).not.toHaveBeenCalled();
+    tell(saved, EDITOR);
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(refresh.mock.calls).toEqual([
+      [
+        `${page()}?cmssyPreview=1&cmssySecret=old&cmssyDraft=one&cmssyDraftToken=1.aa`,
+      ],
+    ]);
+    expect(editor.postMessage.mock.calls).toEqual([[refreshing, EDITOR]]);
+  });
+
+  it("puts the draft and its token on the address and navigates in place, never reloading", () => {
+    const navigate = follow();
+    const refresh = vi.fn();
+    mountWith("?cmssyPreview=1&cmssySecret=old", {
+      navigate,
+      refresh,
+      applied: none,
+    });
+    editor.postMessage.mockClear();
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+    tell({ ...draft, draft: "two", token: "2.bb" }, EDITOR);
+    tell(draft, EDITOR);
+
+    const base = `${page()}?cmssyPreview=1&cmssySecret=old`;
+    const one = `${base}&cmssyDraft=one&cmssyDraftToken=1.aa`;
+    const two = `${base}&cmssyDraft=two&cmssyDraftToken=2.bb`;
+    expect(navigate.mock.calls).toEqual([
+      [one, { refresh: false, from: base }],
+      [two, { refresh: false, from: one }],
+      [base, { refresh: false, from: two }],
+    ]);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(kept()).toBeNull();
+    expect(editor.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("swaps the credential the editor sends along with a draft or a clear", () => {
+    const navigate = follow();
+    mountWith("?cmssyPreview=1&cmssySecret=old", { navigate, applied: none });
+
+    tell({ ...draft, draft: "one", token: "1.aa", credential: "new" }, EDITOR);
+    tell({ ...draft, credential: "newer" }, EDITOR);
+
+    const one = `${page()}?cmssyPreview=1&cmssySecret=new&cmssyDraft=one&cmssyDraftToken=1.aa`;
+    expect(navigate.mock.calls).toEqual([
+      [
+        one,
+        { refresh: false, from: `${page()}?cmssyPreview=1&cmssySecret=old` },
+      ],
+      [
+        `${page()}?cmssyPreview=1&cmssySecret=newer`,
+        { refresh: false, from: one },
+      ],
+    ]);
+  });
+
+  it("ignores a draft when the site cannot navigate in place", () => {
+    const refresh = vi.fn();
+    mountWith("?cmssyPreview=1", { refresh });
+    editor.postMessage.mockClear();
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(kept()).toBeNull();
+    expect(window.location.search).toBe("?cmssyPreview=1");
+    expect(editor.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("ignores a draft from another origin, another window, or one it cannot read", () => {
+    const navigate = vi.fn();
+    mountWith("?cmssyPreview=1", { navigate, applied: none });
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, "https://evil.com");
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR, {});
+    tell({ ...draft, draft: "one" }, EDITOR);
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("ignores a draft sent to a page a visitor opened outside the editor", () => {
+    const navigate = vi.fn();
+    mountWith("?cmssyPreview=1", { navigate, applied: none }, false);
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR, window);
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("after a save drops the draft from the address and asks for fresh data", () => {
+    const navigate = follow();
+    const refresh = vi.fn();
+    mountWith(
+      "?cmssyPreview=1&cmssySecret=old&cmssyDraft=one&cmssyDraftToken=1.aa",
+      { navigate, refresh, applied: none },
+    );
+    editor.postMessage.mockClear();
+
+    tell({ ...saved, credential: "new" }, EDITOR);
+
+    expect(navigate.mock.calls).toEqual([
+      [
+        `${page()}?cmssyPreview=1&cmssySecret=new`,
+        {
+          refresh: true,
+          from: `${page()}?cmssyPreview=1&cmssySecret=old&cmssyDraft=one&cmssyDraftToken=1.aa`,
+        },
+      ],
+    ]);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(kept()).toBeNull();
+    expect(editor.postMessage.mock.calls).toEqual([[refreshing, EDITOR]]);
+  });
+
+  it("clears a draft whose navigation has not reached the address yet", () => {
+    const navigate = vi.fn();
+    mountWith("?cmssyPreview=1&cmssySecret=old", { navigate, applied: none });
+    const base = `${page()}?cmssyPreview=1&cmssySecret=old`;
+    const one = `${base}&cmssyDraft=one&cmssyDraftToken=1.aa`;
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+    tell(draft, EDITOR);
+
+    expect(window.location.href).toBe(base);
+    expect(navigate.mock.calls).toEqual([
+      [one, { refresh: false, from: base }],
+      [base, { refresh: false, from: one }],
+    ]);
+  });
+
+  it("after a save drops a draft whose navigation has not reached the address yet", () => {
+    const navigate = vi.fn();
+    const refresh = vi.fn();
+    mountWith("?cmssyPreview=1&cmssySecret=old", {
+      navigate,
+      refresh,
+      applied: none,
+    });
+    const base = `${page()}?cmssyPreview=1&cmssySecret=old`;
+    const one = `${base}&cmssyDraft=one&cmssyDraftToken=1.aa`;
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+    tell(saved, EDITOR);
+
+    expect(navigate.mock.calls).toEqual([
+      [one, { refresh: false, from: base }],
+      [base, { refresh: true, from: one }],
+    ]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("forgets a navigation it asked for once the address has moved on", () => {
+    const navigate = vi.fn();
+    mountWith("?cmssyPreview=1", { navigate, applied: none });
+    const base = `${page()}?cmssyPreview=1`;
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+    window.history.replaceState(null, "", "/p/hub?cmssyPreview=1&ref=a");
+    tell({ ...draft, draft: "two", token: "2.bb" }, EDITOR);
+
+    expect(navigate.mock.calls[1]).toEqual([
+      `${base}&ref=a&cmssyDraft=two&cmssyDraftToken=2.bb`,
+      { refresh: false, from: `${base}&ref=a` },
+    ]);
+  });
+
+  it("after a save with no draft on the address refreshes as it always did", () => {
+    const navigate = vi.fn();
+    const refresh = vi.fn();
+    mountWith("?cmssyPreview=1&cmssySecret=old", {
+      navigate,
+      refresh,
+      applied: none,
+    });
+
+    tell(saved, EDITOR);
+
+    expect(refresh.mock.calls).toEqual([
+      [`${page()}?cmssyPreview=1&cmssySecret=old`],
+    ]);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("reloads after a save when it cannot navigate, draft on the address or not", () => {
+    mountWith("?cmssyPreview=1&cmssyDraft=one&cmssyDraftToken=1.aa", {});
+
+    tell(saved, EDITOR);
+
+    expect(kept()).toMatchObject({ path: "/p/hub", editor: EDITOR });
+  });
+
+  it("tells the editor what each server render applied, once per render", () => {
+    const first = { id: "a", digest: "d1", fields: ["title"] };
+    const { rerender } = mountWith("?cmssyPreview=1", {
+      editorOrigin: EDITOR,
+      navigate: vi.fn(),
+      applied: first,
+    });
+
+    expect(editor.postMessage.mock.calls).toEqual([
+      [draftReady, EDITOR],
+      [acked("d1", ["title"]), EDITOR],
+    ]);
+    editor.postMessage.mockClear();
+
+    rerender(
+      <CmssyRecordPreview
+        editorOrigin={EDITOR}
+        navigate={vi.fn()}
+        applied={{ ...first }}
+      />,
+    );
+    expect(editor.postMessage).not.toHaveBeenCalled();
+
+    rerender(
+      <CmssyRecordPreview
+        editorOrigin={EDITOR}
+        navigate={vi.fn()}
+        applied={{ ...first, id: "b" }}
+      />,
+    );
+    rerender(
+      <CmssyRecordPreview
+        editorOrigin={EDITOR}
+        navigate={vi.fn()}
+        applied={{ id: "c", digest: null, fields: [] }}
+      />,
+    );
+
+    expect(editor.postMessage.mock.calls).toEqual([
+      [acked("d1", ["title"]), EDITOR],
+      [acked(null, []), EDITOR],
+    ]);
+  });
+
+  it("answers the editor that last spoke, and every allowed one before any did", () => {
+    const { rerender } = mountWith("?cmssyPreview=1", {
+      navigate: vi.fn(),
+      applied: { id: "a", digest: null, fields: [] },
+    });
+
+    expect(editor.postMessage.mock.calls.slice(2)).toEqual([
+      [acked(null, []), "https://cmssy.io"],
+      [acked(null, []), "https://www.cmssy.io"],
+    ]);
+    editor.postMessage.mockClear();
+
+    tell({ ...draft, draft: "one", token: "1.aa" }, EDITOR);
+    rerender(
+      <CmssyRecordPreview
+        navigate={vi.fn()}
+        applied={{ id: "b", digest: "d1", fields: ["title"] }}
+      />,
+    );
+
+    expect(editor.postMessage.mock.calls).toEqual([
+      [acked("d1", ["title"]), EDITOR],
+    ]);
+  });
+
+  it("reports nothing applied on a page that was given no applied set", () => {
+    mountWith("?cmssyPreview=1", { editorOrigin: EDITOR, navigate: vi.fn() });
+
+    expect(editor.postMessage.mock.calls).toEqual([[ready, EDITOR]]);
+  });
+
+  it("reports nothing outside the editor frame", () => {
+    const self = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+    mountWith(
+      "?cmssyPreview=1",
+      { applied: { id: "a", digest: "d1", fields: ["title"] } },
+      false,
+    );
+
+    expect(editor.postMessage).not.toHaveBeenCalled();
+    expect(self).not.toHaveBeenCalled();
+  });
+});
+
+describe("recordDraftUrl", () => {
+  it("replaces a draft already on the address and keeps every other parameter", () => {
+    expect(
+      recordDraftUrl(
+        "https://shop.test/p/hub?a=1&cmssyDraft=old&cmssyDraftToken=0.aa&cmssyPreview=1",
+        { draft: "new", token: "1.bb" },
+      ),
+    ).toBe(
+      "https://shop.test/p/hub?a=1&cmssyDraft=new&cmssyDraftToken=1.bb&cmssyPreview=1",
+    );
+    expect(
+      recordDraftUrl(
+        "https://shop.test/p/hub?a=1&cmssyDraft=old&cmssyDraftToken=0.aa&cmssyPreview=1",
+        null,
+      ),
+    ).toBe("https://shop.test/p/hub?a=1&cmssyPreview=1");
   });
 });
 
