@@ -1553,7 +1553,7 @@ type CatalogItem {
   onHand: Int
 
   """
-  The record's absolute storefront link: the site's publicSiteUrl plus the model's urlPattern, filled from this record in the given locale (default language when omitted or not enabled). Null when the model has no urlPattern or is not delivered, the site has no publicSiteUrl, the record (or a record it links to) is unpublished, or a token is empty.
+  The record's absolute storefront link: the site's publicSiteUrl plus the model's urlPattern, filled from this record in the given locale (default language when omitted or not enabled). Null when the model has no urlPattern or is not delivered, the site has no publicSiteUrl, the record (or a record it links to, or any record of a tree token's chain) is unpublished, a token is empty or is a dot segment (. or ..), or a tree token's chain is longer than 10 records, loops, or names a parent that cannot be read.
   """
   publicUrl(locale: String): String
 
@@ -1742,7 +1742,7 @@ input CreateModelDefinitionInput {
   uniqueFields: [String!]
 
   """
-  Where this model's records live on the storefront, appended to the site's publicSiteUrl, e.g. /p/{slug} or /{locale}/shop/{category.slug}/{slug}. Must start with /. Tokens: {fieldKey} (a visible text, number, date, select or radio field of this model), {relationField.fieldKey} (that field of the record a single relation links to) and {locale}. Null when the model has no storefront page.
+  Where this model's records live on the storefront, appended to the site's publicSiteUrl, e.g. /p/{slug} or /{locale}/shop/{category.slug}/{slug}. Must start with /. Tokens: {fieldKey} (a visible text, number, date, select or radio field of this model), {relationField.fieldKey} (that field of the record a single relation links to), {relationField.parentField*.fieldKey} (one path segment per record of a tree, root first: the linked record and every ancestor reached through parentField, a single relation to its own model, e.g. /{category.parent*.slug}/{slug}; {parentField*.fieldKey} starts at the record itself; a chain holds at most 10 records, a longer or looping one gives no URL) {locale} and {locale?} (the locale only when it is not the default language, e.g. /{locale?}/p/{slug} gives /p/x and /pl/p/x). Null when the model has no storefront page.
   """
   urlPattern: String
 }
@@ -3379,7 +3379,7 @@ type ModelDefinition {
   updatedAt: DateTime!
 
   """
-  Where this model's records live on the storefront, appended to the site's publicSiteUrl, e.g. /p/{slug} or /{locale}/shop/{category.slug}/{slug}. Must start with /. Tokens: {fieldKey} (a visible text, number, date, select or radio field of this model), {relationField.fieldKey} (that field of the record a single relation links to) and {locale}. Null when the model has no storefront page.
+  Where this model's records live on the storefront, appended to the site's publicSiteUrl, e.g. /p/{slug} or /{locale}/shop/{category.slug}/{slug}. Must start with /. Tokens: {fieldKey} (a visible text, number, date, select or radio field of this model), {relationField.fieldKey} (that field of the record a single relation links to), {relationField.parentField*.fieldKey} (one path segment per record of a tree, root first: the linked record and every ancestor reached through parentField, a single relation to its own model, e.g. /{category.parent*.slug}/{slug}; {parentField*.fieldKey} starts at the record itself; a chain holds at most 10 records, a longer or looping one gives no URL) {locale} and {locale?} (the locale only when it is not the default language, e.g. /{locale?}/p/{slug} gives /p/x and /pl/p/x). Null when the model has no storefront page.
   """
   urlPattern: String
   workspaceId: String!
@@ -3484,7 +3484,7 @@ type ModelRecord {
   priceTiers: [PriceTier!]!
 
   """
-  The record's absolute storefront link: the site's publicSiteUrl plus the model's urlPattern, filled from this record in the given locale (default language when omitted or not enabled). Null when the model has no urlPattern or is not delivered, the site has no publicSiteUrl, the record (or a record it links to) is unpublished, or a token is empty.
+  The record's absolute storefront link: the site's publicSiteUrl plus the model's urlPattern, filled from this record in the given locale (default language when omitted or not enabled). Null when the model has no urlPattern or is not delivered, the site has no publicSiteUrl, the record (or a record it links to, or any record of a tree token's chain) is unpublished, a token is empty or is a dot segment (. or ..), or a tree token's chain is longer than 10 records, loops, or names a parent that cannot be read.
   """
   publicUrl(locale: String): String
 
@@ -3512,7 +3512,7 @@ type ModelRecord {
   updatedBy: String
 
   """
-  The record's path on the site: the model's urlPattern filled from this record in the given locale (default language when omitted or not enabled), with no host. Unlike publicUrl it is served for an unpublished record too, and for a record linking to an unpublished one - the editor frames this path on the preview site. Null when the model has no urlPattern or is not delivered or a token is empty.
+  The record's path on the site: the model's urlPattern filled from this record in the given locale (default language when omitted or not enabled), with no host. Unlike publicUrl it is served for an unpublished record too, and for a record linking to an unpublished one - the editor frames this path on the preview site. Null when the model has no urlPattern or is not delivered, a token is empty or is a dot segment (. or ..), or a tree token's chain is longer than 10 records, loops, or names a parent that cannot be read.
   """
   urlPath(locale: String): String
 
@@ -8260,7 +8260,7 @@ input UpdateModelDefinitionInput {
   uniqueFields: [String!]
 
   """
-  Where this model's records live on the storefront, appended to the site's publicSiteUrl, e.g. /p/{slug} or /{locale}/shop/{category.slug}/{slug}. Must start with /. Tokens: {fieldKey} (a visible text, number, date, select or radio field of this model), {relationField.fieldKey} (that field of the record a single relation links to) and {locale}. Null when the model has no storefront page.
+  Where this model's records live on the storefront, appended to the site's publicSiteUrl, e.g. /p/{slug} or /{locale}/shop/{category.slug}/{slug}. Must start with /. Tokens: {fieldKey} (a visible text, number, date, select or radio field of this model), {relationField.fieldKey} (that field of the record a single relation links to), {relationField.parentField*.fieldKey} (one path segment per record of a tree, root first: the linked record and every ancestor reached through parentField, a single relation to its own model, e.g. /{category.parent*.slug}/{slug}; {parentField*.fieldKey} starts at the record itself; a chain holds at most 10 records, a longer or looping one gives no URL) {locale} and {locale?} (the locale only when it is not the default language, e.g. /{locale?}/p/{slug} gives /p/x and /pl/p/x). Null when the model has no storefront page.
   """
   urlPattern: String
 }
