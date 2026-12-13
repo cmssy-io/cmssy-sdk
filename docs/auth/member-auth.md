@@ -26,16 +26,20 @@ A complete implementation is in
 All of them live under `siteMember` and take the member `modelSlug` from your
 workspace:
 
-| Mutation              | Input                                       | Returns                                               |
-| --------------------- | ------------------------------------------- | ----------------------------------------------------- |
-| `siteMember.login`    | `{ modelSlug, identity, password }`         | `accessToken`, `refreshToken`, `accessTokenExpiresIn` |
-| `siteMember.register` | `{ modelSlug, identity, password, fields }` | `success`, `message`                                  |
-| `siteMember.refresh`  | `refreshToken`                              | a rotated token pair                                  |
-| `siteMember.logout`   | `refreshToken`                              | `success`, `message`                                  |
+| Mutation              | Input                                       | Returns                                                       | `code` when `success` is `false`                                                                                                                                                                     |
+| --------------------- | ------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `siteMember.login`    | `{ modelSlug, identity, password }`         | `success`, `code`, `accessToken`, `refreshToken`, `accessTokenExpiresIn` | `INVALID_CREDENTIALS`                                                                                                                                                                      |
+| `siteMember.register` | `{ modelSlug, identity, password, fields }` | `success`, `code`, `message`                                  | `REGISTRATION_UNAVAILABLE`, `FIELD_NOT_AVAILABLE_AT_REGISTRATION`, `INVALID_IDENTITY`, `INVALID_EMAIL`, `WEAK_PASSWORD`, `INVALID_FIELDS`, `DUPLICATE_VALUE`, `FIELD_TOO_LARGE`, `INVALID_MEDIA` |
+| `siteMember.refresh`  | `refreshToken`                              | `success`, `code`, a rotated token pair                       | `INVALID_CREDENTIALS`                                                                                                                                                                                |
+| `siteMember.logout`   | `refreshToken`                              | `success`, `code`, `message`                                  | -                                                                                                                                                                                                    |
+
+`code` is a `SiteMemberAuthFailure` enum: `null` on success, set whenever
+`success` is `false`. Branch on `code`, never on the `message` text.
 
 `fields` on `register` takes only fields the account model opens to members
 ("Member can change", `memberCanSet`). Any other non-null key refuses the
-sign-up and `message` names it: `Not available at registration: vatId`. The
+sign-up with `code: FIELD_NOT_AVAILABLE_AT_REGISTRATION`, and `message` names
+the field: `Not available at registration: vatId`. The
 login comes from `identity`, the password from `password`; the company field
 is never accepted - the workspace assigns it.
 
@@ -105,14 +109,14 @@ A signed-in member reads and changes their own record with the same access
 token. No operation takes a record id - each one acts on the session's member,
 in the workspace of the route.
 
-| Operation                                                  | Returns                                                                                |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `account.profile(workspaceId)`                             | `id`, `login`, `pendingLogin`, `data`, `editableFields`, `loginField`, `passwordField`, `priceList` |
-| `siteMember.updateProfile(fields)`                         | the updated profile                                                                    |
-| `siteMember.changePassword(currentPassword, newPassword)`  | a fresh token pair - every older session ends                                          |
-| `siteMember.requestLoginChange(newLogin, currentPassword)` | `success`, `message` - raises `account.login_change_requested`                         |
-| `siteMember.confirmLoginChange(token)`                     | `success`, `message` - needs no session                                                |
-| `siteMember.deleteAccount(currentPassword)`                | `success`, `message` - the record is removed                                           |
+| Operation                                                  | Returns                                                                                             | `code` when `success` is `false`                                     |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `account.profile(workspaceId)`                             | `id`, `login`, `pendingLogin`, `data`, `editableFields`, `loginField`, `passwordField`, `priceList` | -                                                                    |
+| `siteMember.updateProfile(fields)`                         | the updated profile                                                                                 | - (refusals are GraphQL errors)                                      |
+| `siteMember.changePassword(currentPassword, newPassword)`  | `success`, `code`, a fresh token pair - every older session ends                                    | `NOT_SIGNED_IN`, `NOT_ALLOWED_FOR_MEMBERS`, `WEAK_PASSWORD`, `WRONG_PASSWORD` |
+| `siteMember.requestLoginChange(newLogin, currentPassword)` | `success`, `code`, `message` - raises `account.login_change_requested`                              | `NOT_SIGNED_IN`, `NOT_ALLOWED_FOR_MEMBERS`, `ALREADY_YOUR_LOGIN`, `WRONG_PASSWORD`, `INVALID_IDENTITY`, `INVALID_EMAIL`, `INVALID_FIELDS` |
+| `siteMember.confirmLoginChange(token)`                     | `success`, `code`, `message` - needs no session                                                     | `INVALID_OR_EXPIRED_LINK`, `LOGIN_IN_USE`, `DUPLICATE_VALUE`, `CONCURRENT_UPDATE` |
+| `siteMember.deleteAccount(currentPassword)`                | `success`, `code`, `message` - the record is removed                                                | `NOT_SIGNED_IN`, `WRONG_PASSWORD`                                    |
 
 - **Which fields a member may change** is set per field on the account model:
   "Member can change" (`memberCanSet`) in the field editor. Nothing is open by
@@ -583,7 +587,7 @@ rather than reinventing:
    default precisely because it also carries mutations - a blind-retried
    `register` creates two members.
 4. **A signed-out visitor is not an error.** Every one of these calls returns
-   `{ success, message }`; render the logged-out state rather than throwing.
+   `{ success, code, message }`; render the logged-out state rather than throwing.
 
 ## Telling blocks who is signed in
 

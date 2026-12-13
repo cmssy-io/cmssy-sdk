@@ -3105,6 +3105,7 @@ type MemberAuthConfig {
 input MemberAuthConfigInput {
   afterLoginUrl: String
   afterLogoutUrl: String
+  allowRegistration: Boolean @deprecated(reason: "Never enforced: siteMember.register ignores it. Close sign-up on the accounts model instead - ModelAuthConfig.registration = closed.")
   enabled: Boolean
   loginButtonLabel: JSON
   loginUrl: String
@@ -3210,6 +3211,17 @@ type MfaStatus {
   enabled: Boolean!
   enabledAt: String
   recoveryCodesLeft: Int!
+}
+
+input MintRecordDraftTokenInput {
+  """One of the workspace's enabled languages."""
+  locale: String!
+  recordId: ID!
+
+  """
+  Unsaved text by field key. A key outside the model's `previewFieldKeys` and a value that is not a string are left out of the signed payload.
+  """
+  values: JSON!
 }
 
 type ModelAuthConfig {
@@ -3367,6 +3379,11 @@ type ModelDefinition {
   icon: String!
   id: String!
   name: String!
+
+  """
+  Keys of the fields whose unsaved text the record editor may show on the framed site before saving: text, textarea, rich text and markdown fields that are not hidden, not unique, and not read by the URL pattern, the cart (SKU, price, image, tax rate, inventory) or the member login. `record.mintDraftToken` signs no other key.
+  """
+  previewFieldKeys: [String!]!
   product: ModelProductConfig
   recordCount: Int!
   slug: String!
@@ -6856,6 +6873,26 @@ input ReceiveReturnInput {
 }
 
 """
+A short-lived proof that lets the framed site show one record's unsaved text. The site verifies `token` against `payload` with its own copy of the workspace draft secret, which this type never carries.
+"""
+type RecordDraftToken {
+  """SHA-256 hex of `payload`."""
+  digest: String!
+
+  """Two minutes after the server signed it."""
+  expiresAt: DateTime!
+
+  """The field keys that made it into `payload`."""
+  keys: [String!]!
+
+  """
+  base64url JSON `{ recordId, locale, values }` - what was signed. At most 4096 characters: the largest values are left out first until it fits.
+  """
+  payload: String!
+  token: String!
+}
+
+"""
 Why an import failed: `stalled` made no progress for too long, `enqueueFailed` could not queue its next step, `unexpected` hit an error the admin cannot act on - these three can be resumed. `modelUnavailable` lost its model and `invalidUpsertKey` names a key the model no longer allows; these cannot.
 """
 enum RecordImportFailureReason {
@@ -7055,6 +7092,11 @@ type RecordMutations {
   create(input: CreateModelRecordInput!): ModelRecord!
   delete(force: Boolean, id: ID!): DeletionResult!
   import(input: ImportModelRecordsInput!): ImportModelRecordsResult!
+
+  """
+  Signs a record's unsaved text for the framed site's preview. Needs a signed-in session with models:edit - an API token is refused.
+  """
+  mintDraftToken(input: MintRecordDraftTokenInput!): RecordDraftToken!
   patch(input: PatchModelRecordInput!): ModelRecord
 
   """
@@ -7827,7 +7869,33 @@ type SiteConfigQueries {
   get: SiteConfig
 }
 
+"""
+Why a site-member auth mutation failed. Set whenever success is false, null on success; branch on it, not on message.
+"""
+enum SiteMemberAuthFailure {
+  ALREADY_YOUR_LOGIN
+  CONCURRENT_UPDATE
+  DUPLICATE_VALUE
+  FIELD_NOT_AVAILABLE_AT_REGISTRATION
+  FIELD_TOO_LARGE
+  INVALID_CREDENTIALS
+  INVALID_EMAIL
+  INVALID_FIELDS
+  INVALID_IDENTITY
+  INVALID_MEDIA
+  INVALID_OR_EXPIRED_LINK
+  LOGIN_IN_USE
+  NOT_ALLOWED_FOR_MEMBERS
+  NOT_SIGNED_IN
+  REGISTRATION_UNAVAILABLE
+  VERIFICATION_FAILED
+  WEAK_PASSWORD
+  WRONG_PASSWORD
+}
+
 type SiteMemberAuthResponse {
+  """Why the call failed, when success is false; null on success."""
+  code: SiteMemberAuthFailure
   message: String!
   success: Boolean!
 }
@@ -7841,6 +7909,9 @@ input SiteMemberLoginInput {
 type SiteMemberLoginResponse {
   accessToken: String
   accessTokenExpiresIn: Int
+
+  """Why the call failed, when success is false; null on success."""
+  code: SiteMemberAuthFailure
   message: String!
   refreshToken: String
   success: Boolean!
