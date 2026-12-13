@@ -40,10 +40,14 @@ nothing, and a page wired half-way is no longer sent drafts it cannot show.
 - **A page wired half-way announces nothing.** The `record-draft` capability
   is announced only when the request passed `createCmssyProxy` (it marks every
   request it handles with `x-cmssy-record-draft-proxy`) and the draft was
-  applied in a place that can read the request. Missing proxy, a matcher that
-  skips the path, an apply call inside `use cache`, an empty draft secret, no
-  apply call: the page behaves as on 19.41 (save, then see) and the server
-  prints once in development what is missing.
+  applied in a place that can read the request. An apply call inside
+  `use cache`, an empty draft secret, no apply call, draft mode turned on
+  without the proxy: the page behaves as on 19.41 (save, then see) and the
+  server prints once in development what is missing. With no proxy at all, or
+  a matcher that skips the path, draft mode never turns on, so the server has
+  nothing to notice: the framed page says it in the browser console in
+  development instead (`CmssyRecordDraftPreview` only), and an unpublished
+  record answers 404 as before.
 - **A refused draft carries its reason.** `cmssy:record-draft-applied` gains an
   optional `reason` (`malformed`, `token-expired`, `token-invalid`,
   `other-record`, `other-locale`, `no-data`); an editor that does not read it
@@ -52,7 +56,11 @@ nothing, and a page wired half-way is no longer sent drafts it cannot show.
 - **The address is cleaned once the refresh settled.** `cmssyDraft`,
   `cmssyDraftToken` and `cmssySecret` are taken off the framed page's address
   when its data refresh has rendered; the credential is kept in memory and put
-  back for the next refresh. A draft that arrives while a refresh is in flight
+  back for the next refresh. A refresh the component did not start - Fast
+  Refresh of a server file in development, a `router.refresh()` of your own -
+  fetches the cleaned address, so it renders outside draft mode until the
+  editor's next message; a remount forgets the credential the same way. A
+  draft that arrives while a refresh is in flight
   waits for it and then shows the latest one - two overlapping refreshes made
   Next reload the document, which dropped the draft.
 - **A data refresh is recognised without `sec-fetch-dest`.** When a proxy in

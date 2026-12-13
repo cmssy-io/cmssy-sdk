@@ -721,7 +721,7 @@ the middleware preset.
 | `getCmssyRecords` | `(config, modelSlug, options?) => Promise<CmssyRecordList>` - `filter`, `sort`, `locale`, `limit`, `offset`, `after`, `populate`, `cache` (`{ revalidate, tags? }`), `preview` (overrides draft mode). Safe in `generateStaticParams`. Never shows unsaved values | a record route of your own |
 | `withCmssyRecordDraft` | `(config, record, { locale? }?) => Promise<{ record, applied }>` - `record` is any object with `id` and a `data` object. `record` comes back unchanged unless draft mode is on and the request header `x-cmssy-record-draft` carries a payload whose token verifies against `config.draftSecret` and whose `recordId` (and `locale`, when given) match; then it is a copy with each value laid over where the stored one is a string, `null` or missing. `applied` (`CmssyRecordDraftResult`: `{ digest, fields, reason? }`) says what happened - pass it to `CmssyRecordDraftPreview`. Reads `draftMode()` first and `headers()` only in draft mode; a failure of either returns the record unchanged with the reason. Call it after the fetch, outside any cache and outside any `use cache` scope (Next refuses `headers()` there). Pass `locale` on a site with more than one language - without it a draft typed in any language is laid over. In development it prints once per reason what stops a draft from showing. Options type: `ApplyCmssyRecordDraftOptions` | a record route of your own |
 | `applyCmssyRecordDraft` | `(config, record, { locale? }?) => Promise<typeof record>` - `withCmssyRecordDraft` returning the record alone, for a second record on the page or a page that renders `CmssyRecordDraftPreview` after the call | a record route of your own |
-| `CmssyRecordDraftPreview` | `(props) => Promise<JSX>` - server component, props `editorOrigin` and `applied`. Renders `CmssyRecordPreview` from `@cmssy/next/client`, in place of it, not next to it. Pass `applied` from `withCmssyRecordDraft`: the report then does not depend on where the component renders. Without the prop it reports what `applyCmssyRecordDraft` laid over so far in this request, which is right only when it renders in or below the component that made the call. It announces `record-draft` only when the wiring is whole - the request passed `createCmssyProxy`, and a draft was applied where the request can be read; otherwise it renders the plain record preview (save, then see) and the server prints in development what is missing. Props type: `CmssyRecordDraftPreviewProps`. Outside draft mode it reads nothing request-bound, so a static or Cache Components page stays static | a record route of your own |
+| `CmssyRecordDraftPreview` | `(props) => Promise<JSX>` - server component, props `editorOrigin` and `applied`. Renders `CmssyRecordPreview` from `@cmssy/next/client`, in place of it, not next to it. Pass `applied` from `withCmssyRecordDraft`: the report then does not depend on where the component renders. Without the prop it reports what `applyCmssyRecordDraft` laid over so far in this request, which is right only when it renders in or below the component that made the call. It announces `record-draft` only when the wiring is whole - the request passed `createCmssyProxy`, and a draft was applied where the request can be read; otherwise it renders the plain record preview (save, then see) and the server prints in development what is missing. Outside draft mode it passes `outsideDraftMode`, so a page framed as a preview that the proxy never handled says so in the browser console in development. Props type: `CmssyRecordDraftPreviewProps`. Outside draft mode it reads nothing request-bound, so a static or Cache Components page stays static | a record route of your own |
 
 `createCmssyBlockDataEndpoint` (`@cmssy/astro`) and `createCmssyBlockDataAction`
 (`@cmssy/remix`) are the same route for the other adapters, over the same
@@ -941,7 +941,14 @@ refresh makes Next reload the document. Once the refresh has rendered, the
 component takes `cmssyDraft`, `cmssyDraftToken` and `cmssySecret` off the
 address, keeps the credential in memory and puts it back for the next refresh;
 a page nobody refreshed keeps its address. A document reload of the cleaned
-address is an ordinary visit, and the editor frames the page again. Props:
+address is an ordinary visit, and the editor frames the page again. So is a
+refresh the component did not start - Fast Refresh of a server file in
+development, a `router.refresh()` of your own: it fetches the cleaned address
+and renders outside draft mode until the editor's next message brings the
+credential back. The prop `outsideDraftMode` is set by
+`CmssyRecordDraftPreview`: framed as a preview with it, the component says in
+the browser console, in development, that draft mode is off and why that
+happens. Props:
 `editorOrigin`, and `applied`, which `CmssyRecordDraftPreview` from
 `@cmssy/next/server` passes when the wiring is whole. Rendered directly,
 without `applied`, it takes no draft. Rendered by `CmssyRecordDraftPreview` it
@@ -992,14 +999,14 @@ announces that the page shows drafts.
 #### Wiring the unsaved record preview
 
 Four pieces, all needed; with one missing the page keeps "save, then see" and
-the dev server says which:
+says which, in development only:
 
-| Piece | Where | Missing: dev console names |
-| ----- | ----- | -------------------------- |
-| `createCmssyProxy(cmssy)` with a matcher that covers the record's path (`cmssyProxyMatcher`) | `proxy.ts` | `createCmssyProxy` and `config.matcher` |
-| `createDraftRoute(cmssy)` and a `CMSSY_DRAFT_SECRET` of 16+ characters | `app/api/draft/route.ts` | the draft route (the page answers 404 for an unpublished record) |
-| `withCmssyRecordDraft(cmssy, record, { locale })` after the read, outside `use cache` | the record page | `use cache`, or `CMSSY_DRAFT_SECRET` |
-| `<CmssyRecordDraftPreview applied={applied} />` in place of `CmssyRecordPreview` | the record page | `withCmssyRecordDraft` when it rendered with nothing applied |
+| Piece | Where | Missing: what names it |
+| ----- | ----- | ---------------------- |
+| `createCmssyProxy(cmssy)` with a matcher that covers the record's path (`cmssyProxyMatcher`) | `proxy.ts` | the framed page's browser console: `createCmssyProxy` and `config.matcher`. Draft mode never turns on, so the server sees an ordinary visit and an unpublished record answers 404 |
+| `createDraftRoute(cmssy)` and a `CMSSY_DRAFT_SECRET` of 16+ characters | `app/api/draft/route.ts` | the server console: the draft route (the page answers 404 for an unpublished record) |
+| `withCmssyRecordDraft(cmssy, record, { locale })` after the read, outside `use cache` | the record page | the server console: `use cache`, or `CMSSY_DRAFT_SECRET` |
+| `<CmssyRecordDraftPreview applied={applied} />` in place of `CmssyRecordPreview` | the record page | the server console: `withCmssyRecordDraft`, when it rendered with nothing applied |
 
 Your app has cookies of its own to write - a refreshed session, a minted cart
 id? Pass `cookies`; they are set on the response **and** merged into the cookie

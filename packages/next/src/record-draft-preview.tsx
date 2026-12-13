@@ -13,7 +13,7 @@ import {
 } from "./record-draft";
 
 export interface CmssyRecordDraftPreviewProps
-  extends Omit<CmssyRecordPreviewProps, "applied"> {
+  extends Omit<CmssyRecordPreviewProps, "applied" | "outsideDraftMode"> {
   applied?: CmssyRecordDraftResult;
 }
 
@@ -37,7 +37,9 @@ export async function CmssyRecordDraftPreview({
   applied: given,
   ...props
 }: CmssyRecordDraftPreviewProps = {}) {
-  if (!(await draftModeEnabled())) return <CmssyRecordPreview {...props} />;
+  if (!(await draftModeEnabled())) {
+    return <CmssyRecordPreview {...props} outsideDraftMode />;
+  }
   const result = given ?? readAppliedCmssyRecordDraft();
   if (result.reason && UNWIRED.has(result.reason)) {
     warnCmssyRecordDraft(

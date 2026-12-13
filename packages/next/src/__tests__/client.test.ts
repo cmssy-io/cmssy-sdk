@@ -8,6 +8,7 @@ const hooks = vi.hoisted(() => ({
   refs: [] as { current: unknown }[],
   ref: 0,
   effect: null as null | (() => void),
+  effects: [] as (() => void)[],
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -20,7 +21,8 @@ vi.mock("react", async (original) => ({
     return hooks.refs[hooks.ref++];
   },
   useEffect: (effect: () => void) => {
-    hooks.effect = effect;
+    hooks.effects.push(effect);
+    hooks.effect = hooks.effects[0] ?? effect;
   },
 }));
 vi.mock("@cmssy/react/client", () => ({ CmssyRecordPreview: () => null }));
@@ -44,6 +46,7 @@ function render(
   props: { editorOrigin?: string; applied?: Passed["applied"] } = {},
 ): Passed {
   hooks.ref = 0;
+  hooks.effects = [];
   const element = CmssyRecordPreview(props) as ReactElement<Passed>;
   return element.props;
 }
@@ -190,6 +193,34 @@ describe("@cmssy/next/client CmssyRecordPreview and an unsaved draft", () => {
     expect(router.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("settles a fetch restarted over a stalled one: a later draft is shown and the address cleaned", () => {
+    const { navigate } = passed();
+
+    navigate(DRAFT, { refresh: false, from: HERE });
+    vi.runAllTimers();
+    commit(true);
+    vi.advanceTimersByTime(11_000);
+    navigate(`${DRAFT}2`, { refresh: false, from: DRAFT });
+    vi.runAllTimers();
+    render();
+    vi.advanceTimersByTime(3_000);
+    navigate(`${DRAFT}3`, { refresh: false, from: DRAFT });
+    vi.runAllTimers();
+
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+
+    commit(false);
+    vi.runAllTimers();
+
+    expect(location.href).toBe(`${DRAFT}3`);
+    expect(router.refresh).toHaveBeenCalledTimes(3);
+
+    commit(true);
+    commit(false);
+
+    expect(location.href).toBe(BARE);
+  });
+
   it("does not wait forever for a fetch that never settles", () => {
     const { navigate } = passed();
 
@@ -298,5 +329,68 @@ describe("@cmssy/next/client CmssyRecordPreview once a refresh settled", () => {
     expect(replaceState.mock.calls).toEqual([
       [null, "", `${BARE}&cmssySecret=new`],
     ]);
+  });
+});
+
+describe("@cmssy/next/client CmssyRecordPreview framed outside draft mode", () => {
+  const env = process.env.NODE_ENV;
+  const framed = (search: string, parent: unknown = {}) => {
+    const view = {
+      location: { href: `https://shop.test/p/hub${search}`, search },
+      history: { replaceState },
+      setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
+    } as Record<string, unknown>;
+    view.parent = parent === "self" ? view : parent;
+    vi.stubGlobal("window", view);
+  };
+  const mount = (props: Record<string, unknown>) => {
+    hooks.ref = 0;
+    hooks.effects = [];
+    CmssyRecordPreview(props);
+    for (const effect of hooks.effects) effect();
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    process.env.NODE_ENV = env;
+  });
+
+  it("says in the frame's console, in development, that the proxy did not turn draft mode on", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    framed("?cmssyPreview=1&cmssySecret=old");
+
+    mount({ outsideDraftMode: true });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain("createCmssyProxy");
+    expect(warn.mock.calls[0]?.[0]).toContain("config.matcher");
+  });
+
+  it("stays quiet for a visitor, in draft mode, and in production", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    vi.stubEnv("NODE_ENV", "development");
+    framed("?cmssyPreview=1", "self");
+    mount({ outsideDraftMode: true });
+    framed("");
+    mount({ outsideDraftMode: true });
+    framed("?cmssyPreview=1");
+    mount({});
+    vi.stubEnv("NODE_ENV", "production");
+    mount({ outsideDraftMode: true });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("does not hand the flag on to the record preview", () => {
+    framed("");
+    hooks.ref = 0;
+    const element = CmssyRecordPreview({
+      outsideDraftMode: true,
+    }) as ReactElement<Record<string, unknown>>;
+
+    expect(element.props).not.toHaveProperty("outsideDraftMode");
   });
 });

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
+  CMSSY_PREVIEW_QUERY_PARAM,
   CMSSY_RECORD_DRAFT_QUERY_PARAM,
   CMSSY_RECORD_DRAFT_TOKEN_QUERY_PARAM,
   CMSSY_SECRET_QUERY_PARAM,
@@ -12,10 +13,28 @@ import {
   type CmssyRecordPreviewProps as RecordPreviewProps,
 } from "@cmssy/react/client";
 
-export type CmssyRecordPreviewProps = Omit<
-  RecordPreviewProps,
-  "refresh" | "navigate"
->;
+export interface CmssyRecordPreviewProps
+  extends Omit<RecordPreviewProps, "refresh" | "navigate"> {
+  outsideDraftMode?: boolean;
+}
+
+let warnedOutsideDraftMode = false;
+
+function warnFramedOutsideDraftMode(): void {
+  if (process.env.NODE_ENV === "production" || warnedOutsideDraftMode) return;
+  if (window.parent === window) return;
+  const framed = new URLSearchParams(window.location.search)
+    .getAll(CMSSY_PREVIEW_QUERY_PARAM)
+    .includes("1");
+  if (!framed) return;
+  warnedOutsideDraftMode = true;
+  console.warn(
+    "[cmssy] This page is framed as a record preview but rendered outside draft mode, so the editor " +
+      "shows the published record and no unsaved changes. createCmssyProxy did not handle the request " +
+      "(no proxy.ts, or its config.matcher skips this path - copy cmssyProxyMatcher), the draft route " +
+      "did not turn draft mode on, or the preview credential has expired.",
+  );
+}
 
 const STALLED_MS = 10_000;
 
@@ -25,6 +44,7 @@ interface RefreshState {
   asked: number;
   fetched: number;
   phase: "idle" | "queued" | "flying";
+  pending: boolean;
   since: number;
   sawPending: boolean;
 }
@@ -41,7 +61,10 @@ function rewriteAddress(url: string): void {
   if (url !== window.location.href) window.history.replaceState(null, "", url);
 }
 
-export function CmssyRecordPreview(props: CmssyRecordPreviewProps) {
+export function CmssyRecordPreview({
+  outsideDraftMode,
+  ...props
+}: CmssyRecordPreviewProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const state = useRef<RefreshState>({
@@ -50,16 +73,18 @@ export function CmssyRecordPreview(props: CmssyRecordPreviewProps) {
     asked: 0,
     fetched: 0,
     phase: "idle",
+    pending: false,
     since: 0,
     sawPending: false,
   });
+  state.current.pending = pending;
   const fetchLater = useCallback(() => {
     const current = state.current;
     current.phase = "queued";
     window.setTimeout(() => {
       current.phase = "flying";
       current.since = Date.now();
-      current.sawPending = false;
+      current.sawPending = current.pending;
       current.fetched = current.asked;
       startTransition(() => router.refresh());
     }, 0);
@@ -99,5 +124,8 @@ export function CmssyRecordPreview(props: CmssyRecordPreviewProps) {
     current.wanted = null;
     rewriteAddress(settledPreviewUrl(window.location.href));
   }, [pending, fetchLater]);
+  useEffect(() => {
+    if (outsideDraftMode) warnFramedOutsideDraftMode();
+  }, [outsideDraftMode]);
   return <RecordPreview {...props} refresh={show} navigate={show} />;
 }

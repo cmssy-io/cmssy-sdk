@@ -93,7 +93,10 @@ describe("CmssyRecordDraftPreview", () => {
     const element = await rendered("https://www.cmssy.dev");
 
     expect(element.type).toBe(RecordPreview);
-    expect(element.props).toEqual({ editorOrigin: "https://www.cmssy.dev" });
+    expect(element.props).toEqual({
+      editorOrigin: "https://www.cmssy.dev",
+      outsideDraftMode: true,
+    });
     expect(headers).not.toHaveBeenCalled();
     expect(uuid).not.toHaveBeenCalled();
     expect(random).not.toHaveBeenCalled();
@@ -107,7 +110,7 @@ describe("CmssyRecordDraftPreview", () => {
     const element = await rendered();
 
     expect(element.type).toBe(RecordPreview);
-    expect(element.props).toEqual({});
+    expect(element.props).toEqual({ outsideDraftMode: true });
     expect(uuid).not.toHaveBeenCalled();
   });
 

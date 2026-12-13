@@ -300,13 +300,15 @@ What a site needs:
   language is laid over the record.
 
 When a piece is missing the page does not announce that it shows drafts, the
-editor falls back to "save, then see", and the dev server prints once what to
-fix: the proxy did not handle the request (no `proxy.ts`, or a matcher that
-skips the path), the helper could not read the request (it ran inside
-`use cache`), the draft secret is empty, or the component rendered with
-nothing applied. When the wiring is whole and one draft is refused - an
-expired or foreign token, another language, another record - the page tells
-the editor the reason.
+editor falls back to "save, then see", and in development the site says what
+to fix. The server console names a helper that could not read the request (it
+ran inside `use cache`), an empty draft secret, and a component that rendered
+with nothing applied. The framed page's browser console names a request the
+proxy did not handle (no `proxy.ts`, or a matcher that skips the path): draft
+mode never turns on there, so the server sees an ordinary visit and an
+unpublished record answers 404. When the wiring is whole and one draft is
+refused - an expired or foreign token, another language, another record - the
+page tells the editor the reason.
 
 Three things to know:
 

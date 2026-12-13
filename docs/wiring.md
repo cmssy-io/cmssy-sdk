@@ -83,7 +83,11 @@ export const proxy = createCmssyProxy(cmssy, {
 
 // Next parses this at compile time, so the matcher must be a literal - an
 // imported constant is rejected.
-export const config = { matcher: ["/((?!_next/|api/|.*\\..*).*)"] };
+export const config = {
+  matcher: [
+    "/((?!_next/|api/|\\.well-known/|.*\\.(?:avif|bmp|css|csv|eot|gif|gz|ico|jpeg|jpg|js|json|map|mjs|mp3|mp4|ogg|otf|pdf|png|svg|ttf|txt|wasm|wav|webm|webmanifest|webp|woff|woff2|xml|zip)$).*)",
+  ],
+};
 ```
 
 The preset resolves the language, sends verified editor traffic to `/cmssy-edit`
