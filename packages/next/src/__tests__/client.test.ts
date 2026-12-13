@@ -334,6 +334,7 @@ describe("@cmssy/next/client CmssyRecordPreview once a refresh settled", () => {
 
 describe("@cmssy/next/client CmssyRecordPreview framed outside draft mode", () => {
   const env = process.env.NODE_ENV;
+  const PREVIEW = "?cmssyPreview=1&cmssySecret=old";
   const framed = (search: string, parent: unknown = {}) => {
     const view = {
       location: { href: `https://shop.test/p/hub${search}`, search },
@@ -343,12 +344,21 @@ describe("@cmssy/next/client CmssyRecordPreview framed outside draft mode", () =
     view.parent = parent === "self" ? view : parent;
     vi.stubGlobal("window", view);
   };
-  const mount = (props: Record<string, unknown>) => {
+  async function freshMount(props: Record<string, unknown>) {
+    vi.resetModules();
+    const fresh = await import("../client");
     hooks.ref = 0;
+    hooks.refs = [];
     hooks.effects = [];
-    CmssyRecordPreview(props);
+    fresh.CmssyRecordPreview(props);
     for (const effect of hooks.effects) effect();
-  };
+  }
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "development");
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
 
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -356,30 +366,50 @@ describe("@cmssy/next/client CmssyRecordPreview framed outside draft mode", () =
     process.env.NODE_ENV = env;
   });
 
-  it("says in the frame's console, in development, that the proxy did not turn draft mode on", () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    framed("?cmssyPreview=1&cmssySecret=old");
+  it("says in the frame's console, in development, that the proxy did not turn draft mode on", async () => {
+    framed(PREVIEW);
 
-    mount({ outsideDraftMode: true });
+    await freshMount({ outsideDraftMode: true });
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toContain("createCmssyProxy");
     expect(warn.mock.calls[0]?.[0]).toContain("config.matcher");
   });
 
-  it("stays quiet for a visitor, in draft mode, and in production", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("stays quiet for a page that is not framed", async () => {
+    framed(PREVIEW, "self");
+    await freshMount({ outsideDraftMode: true });
 
-    vi.stubEnv("NODE_ENV", "development");
-    framed("?cmssyPreview=1", "self");
-    mount({ outsideDraftMode: true });
-    framed("");
-    mount({ outsideDraftMode: true });
-    framed("?cmssyPreview=1");
-    mount({});
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet for a framed page that is not a preview", async () => {
+    framed("?cmssySecret=old");
+    await freshMount({ outsideDraftMode: true });
+    framed("?cmssyPreview=0&cmssySecret=old");
+    await freshMount({ outsideDraftMode: true });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet in draft mode", async () => {
+    framed(PREVIEW);
+    await freshMount({});
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    mount({ outsideDraftMode: true });
+    framed(PREVIEW);
+    await freshMount({ outsideDraftMode: true });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("does not blame the proxy for a render of the address it cleaned itself, which carries no credential", async () => {
+    framed("?cmssyPreview=1");
+    await freshMount({ outsideDraftMode: true });
 
     expect(warn).not.toHaveBeenCalled();
   });

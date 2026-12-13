@@ -946,9 +946,10 @@ refresh the component did not start - Fast Refresh of a server file in
 development, a `router.refresh()` of your own: it fetches the cleaned address
 and renders outside draft mode until the editor's next message brings the
 credential back. The prop `outsideDraftMode` is set by
-`CmssyRecordDraftPreview`: framed as a preview with it, the component says in
-the browser console, in development, that draft mode is off and why that
-happens. Props:
+`CmssyRecordDraftPreview`: framed as a preview with it and with the credential
+still on the address - a load the proxy should have answered, not an address
+the component cleaned itself - the component says in the browser console, in
+development, that draft mode is off and why that happens. Props:
 `editorOrigin`, and `applied`, which `CmssyRecordDraftPreview` from
 `@cmssy/next/server` passes when the wiring is whole. Rendered directly,
 without `applied`, it takes no draft. Rendered by `CmssyRecordDraftPreview` it

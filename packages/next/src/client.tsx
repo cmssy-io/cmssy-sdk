@@ -23,10 +23,9 @@ let warnedOutsideDraftMode = false;
 function warnFramedOutsideDraftMode(): void {
   if (process.env.NODE_ENV === "production" || warnedOutsideDraftMode) return;
   if (window.parent === window) return;
-  const framed = new URLSearchParams(window.location.search)
-    .getAll(CMSSY_PREVIEW_QUERY_PARAM)
-    .includes("1");
-  if (!framed) return;
+  const search = new URLSearchParams(window.location.search);
+  if (!search.getAll(CMSSY_PREVIEW_QUERY_PARAM).includes("1")) return;
+  if (!search.has(CMSSY_SECRET_QUERY_PARAM)) return;
   warnedOutsideDraftMode = true;
   console.warn(
     "[cmssy] This page is framed as a record preview but rendered outside draft mode, so the editor " +
