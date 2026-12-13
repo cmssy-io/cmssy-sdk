@@ -121,7 +121,7 @@ in the workspace of the route.
 Without a valid access token, `updateProfile`, `changePassword`,
 `requestLoginChange` and `deleteAccount` fail with a GraphQL `UNAUTHORIZED`
 error before any result is built. `code: NOT_SIGNED_IN` means the token was
-valid but the member record is gone. `logoutEverywhere` is the one call that
+valid but the member is gone or no longer active. `logoutEverywhere` is the one call that
 answers a missing token with `code: NOT_SIGNED_IN`.
 
 - **Which fields a member may change** is set per field on the account model:
@@ -594,8 +594,10 @@ rather than reinventing:
    `register` creates two members.
 4. **A signed-out visitor is not an error.** `login`, `register`, `refresh`,
    `logout` and `logoutEverywhere` return `{ success, code, message }` instead
-   of throwing; render the logged-out state. The account operations are the
-   exception: see [The member's own account](#the-members-own-account).
+   of throwing; render the logged-out state. Two exceptions: past the rate
+   limits these calls fail with a GraphQL `TOO_MANY_REQUESTS` error, and the
+   account operations throw `UNAUTHORIZED` without a token (see
+   [The member's own account](#the-members-own-account)).
 
 ## Telling blocks who is signed in
 
