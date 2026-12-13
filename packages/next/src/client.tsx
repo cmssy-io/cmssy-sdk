@@ -14,20 +14,14 @@ export type CmssyRecordPreviewProps = Omit<
 
 export function CmssyRecordPreview(props: CmssyRecordPreviewProps) {
   const router = useRouter();
-  const refresh = useCallback(
+  const show = useCallback(
     (url: string) => {
-      if (url === window.location.href) router.refresh();
-      else router.replace(url, { scroll: false });
+      if (url !== window.location.href) {
+        window.history.replaceState(null, "", url);
+      }
+      window.setTimeout(() => router.refresh(), 0);
     },
     [router],
   );
-  const navigate = useCallback(
-    (url: string, options: { refresh: boolean; from: string }) => {
-      const moved = url !== options.from;
-      if (moved) router.replace(url, { scroll: false });
-      if (options.refresh || !moved) router.refresh();
-    },
-    [router],
-  );
-  return <RecordPreview {...props} refresh={refresh} navigate={navigate} />;
+  return <RecordPreview {...props} refresh={show} navigate={show} />;
 }

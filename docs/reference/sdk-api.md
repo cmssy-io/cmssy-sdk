@@ -898,15 +898,17 @@ framework-neutral: the `fetch` option it already had is the whole seam.
 ### `@cmssy/next/client`
 
 `CmssyRecordPreview` for Next: the component from `@cmssy/react/client`, but a
-save refreshes the route's data in place (`router.refresh()`, or
-`router.replace(url, { scroll: false })` when the editor sends a new
-credential) instead of reloading the document. Props: `editorOrigin`, and
-`applied`, which `CmssyRecordDraftPreview` from `@cmssy/next/server` passes in
-draft mode. Rendered directly, without `applied`, it behaves as on 19.41 and
-takes no draft. Rendered by `CmssyRecordDraftPreview` it also shows unsaved
-values: on `cmssy:record-draft` it moves in place to the address with
-`cmssyDraft` and `cmssyDraftToken` set or removed, and after a save to the
-address without them, followed by `router.refresh()`.
+save fetches the route's data again in place (`router.refresh()`) instead of
+reloading the document. When the address has to change - a new credential, a
+draft set or removed - it rewrites it with `history.replaceState` and then
+calls `router.refresh()` in a later task; it never navigates with
+`router.replace`, because the proxy serves every preview address as the same
+route and the router then skips every second navigation. Props:
+`editorOrigin`, and `applied`, which `CmssyRecordDraftPreview` from
+`@cmssy/next/server` passes in draft mode. Rendered directly, without
+`applied`, it takes no draft. Rendered by `CmssyRecordDraftPreview` it also
+shows unsaved values: on `cmssy:record-draft` the address gets `cmssyDraft`
+and `cmssyDraftToken` set or removed, and after a save they are removed.
 
 ### `@cmssy/next/middleware`
 
