@@ -322,7 +322,7 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
   const source = generateOperationsFile();
 
-  let previous: string | null = null;
+  let previous: string | null;
   try {
     previous = readFileSync(outPath, "utf8");
   } catch {
@@ -397,10 +397,9 @@ export async function runTypes(
   options: TypesOptions,
   deps: TypesDeps,
 ): Promise<number> {
-  let operationsStatus = 0;
   try {
     loadEnvFiles(deps.cwd, deps.env);
-    operationsStatus = syncOperations(options, deps);
+    const operationsStatus = syncOperations(options, deps);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,
@@ -450,7 +449,7 @@ export async function runTypes(
       );
     }
 
-    let previous: string | null = null;
+    let previous: string | null;
     try {
       previous = readFileSync(outPath, "utf8");
     } catch {

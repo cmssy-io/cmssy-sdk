@@ -86,7 +86,7 @@ export async function adminGraphql<T>(
       "check your network connection and CMSSY_API_URL (leave it unset for cmssy cloud)",
     );
   }
-  let envelope: { data?: T; errors?: AdminGraphqlError[] } | null = null;
+  let envelope: { data?: T; errors?: AdminGraphqlError[] } | null;
   try {
     envelope = (await response.json()) as {
       data?: T;

@@ -6,7 +6,6 @@ import { CmssyServerPage } from "../components/cmssy-server-page";
 import { defineBlock, type BlockProps } from "../registry";
 import { fields } from "@cmssy/core";
 import type { RawBlock } from "@cmssy/core";
-import type { CmssyBlockContext } from "@cmssy/core";
 
 const formSchemas = {
   contact: { formId: fields.form() },

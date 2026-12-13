@@ -26,21 +26,21 @@ describe("defineCmssyLayout", () => {
     expectTypeOf<CmssyRegion<typeof layout>>().toEqualTypeOf<
       "header" | "footer"
     >();
-    const config = defineCmssyConfig({
+    const _config = defineCmssyConfig({
       org: "acme",
       workspaceSlug: "acme",
       draftSecret: "shhh",
       layout,
     });
-    expectTypeOf<CmssyRegionOf<typeof config>>().toEqualTypeOf<
+    expectTypeOf<CmssyRegionOf<typeof _config>>().toEqualTypeOf<
       "header" | "footer"
     >();
-    const bare = defineCmssyConfig({
+    const _bare = defineCmssyConfig({
       org: "acme",
       workspaceSlug: "acme",
       draftSecret: "shhh",
     });
-    expectTypeOf<CmssyRegionOf<typeof bare>>().toEqualTypeOf<string>();
+    expectTypeOf<CmssyRegionOf<typeof _bare>>().toEqualTypeOf<string>();
   });
 
   it("refuses an empty declaration", () => {
@@ -81,7 +81,7 @@ describe("defineCmssyLayout", () => {
   });
 
   it("types a region's settings values off its schema", () => {
-    const layout = defineCmssyLayout({
+    const _layout = defineCmssyLayout({
       regions: [
         { id: "header" },
         {
@@ -95,25 +95,25 @@ describe("defineCmssyLayout", () => {
       ],
     });
     expectTypeOf<
-      CmssyRegionSettings<typeof layout, "sidebar_left">
+      CmssyRegionSettings<typeof _layout, "sidebar_left">
     >().toEqualTypeOf<{
       showOnMobile?: boolean;
       width: number;
       align?: "left" | "right";
     }>();
     expectTypeOf<
-      CmssyRegionSettings<typeof layout, "header">
+      CmssyRegionSettings<typeof _layout, "header">
     >().toEqualTypeOf<Record<string, never>>();
   });
 
   it("distributes over a union of region ids", () => {
-    const layout = defineCmssyLayout({
+    const _layout = defineCmssyLayout({
       regions: [
         { id: "header", settings: { sticky: fields.boolean() } },
         { id: "sidebar_left", settings: { width: fields.number() } },
       ],
     });
-    type Both = CmssyRegionSettings<typeof layout, "header" | "sidebar_left">;
+    type Both = CmssyRegionSettings<typeof _layout, "header" | "sidebar_left">;
     expectTypeOf<Both>().toEqualTypeOf<
       { sticky?: boolean } | { width?: number }
     >();
@@ -127,8 +127,8 @@ describe("defineCmssyLayout", () => {
     const regions: LayoutRegion[] = [
       { id: "header", settings: { sticky: fields.boolean() } },
     ];
-    const layout = defineCmssyLayout({ regions });
-    type Widened = CmssyRegionSettings<typeof layout, "header">;
+    const _layout = defineCmssyLayout({ regions });
+    type Widened = CmssyRegionSettings<typeof _layout, "header">;
     expectTypeOf<Widened>().toEqualTypeOf<Record<string, never>>();
     // @ts-expect-error a widened layout promises no settings key
     const anything: Widened = { anything: "goes" };

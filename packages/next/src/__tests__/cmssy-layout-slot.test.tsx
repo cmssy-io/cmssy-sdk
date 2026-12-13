@@ -478,13 +478,13 @@ describe("CmssyLayoutSlot region typing", () => {
     const layout = defineCmssyLayout({
       regions: [{ id: "header" }, { id: "sidebar_left" }],
     });
-    const declared = defineCmssyConfig({ ...CONFIG, layout });
+    const _declared = defineCmssyConfig({ ...CONFIG, layout });
     expectTypeOf<
-      CmssyLayoutSlotProps<typeof declared>["region"]
+      CmssyLayoutSlotProps<typeof _declared>["region"]
     >().toEqualTypeOf<"header" | "sidebar_left">();
-    const undeclared = defineCmssyConfig(CONFIG);
+    const _undeclared = defineCmssyConfig(CONFIG);
     expectTypeOf<
-      CmssyLayoutSlotProps<typeof undeclared>["region"]
+      CmssyLayoutSlotProps<typeof _undeclared>["region"]
     >().toEqualTypeOf<string>();
   });
 
@@ -495,9 +495,9 @@ describe("CmssyLayoutSlot region typing", () => {
         { id: "sidebar", settings: { width: fields.number() } },
       ],
     });
-    const declared = defineCmssyConfig({ ...CONFIG, layout });
+    const _declared = defineCmssyConfig({ ...CONFIG, layout });
     expectTypeOf<
-      CmssyLayoutSlotRenderProps<typeof declared, "sidebar">["settings"]
+      CmssyLayoutSlotRenderProps<typeof _declared, "sidebar">["settings"]
     >().toEqualTypeOf<{ width?: number } | null>();
   });
 });
