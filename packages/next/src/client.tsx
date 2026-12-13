@@ -108,6 +108,9 @@ export function CmssyRecordPreview({
     [fetchLater],
   );
   useEffect(() => {
+    if (outsideDraftMode) warnFramedOutsideDraftMode();
+  }, [outsideDraftMode]);
+  useEffect(() => {
     const current = state.current;
     if (pending) {
       current.sawPending = true;
@@ -123,8 +126,5 @@ export function CmssyRecordPreview({
     current.wanted = null;
     rewriteAddress(settledPreviewUrl(window.location.href));
   }, [pending, fetchLater]);
-  useEffect(() => {
-    if (outsideDraftMode) warnFramedOutsideDraftMode();
-  }, [outsideDraftMode]);
   return <RecordPreview {...props} refresh={show} navigate={show} />;
 }

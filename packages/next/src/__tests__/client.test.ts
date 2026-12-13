@@ -62,7 +62,7 @@ function passed(
 function commit(pending: boolean, props = {}): Passed {
   hooks.pending = pending;
   const next = render(props);
-  hooks.effect?.();
+  for (const effect of hooks.effects) effect();
   return next;
 }
 
@@ -412,6 +412,40 @@ describe("@cmssy/next/client CmssyRecordPreview framed outside draft mode", () =
     await freshMount({ outsideDraftMode: true });
 
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("names a refresh that came back outside draft mode before it cleans that refresh's credential off the address", async () => {
+    vi.resetModules();
+    const fresh = await import("../client");
+    const view = {
+      location: { href: HERE, search: "?cmssyPreview=1&cmssySecret=old" },
+      history: {
+        replaceState: (_state: unknown, _unused: string, url: string) => {
+          view.location.href = url;
+          view.location.search = new URL(url).search;
+        },
+      },
+      setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
+      parent: {},
+    };
+    vi.stubGlobal("window", view);
+    const pass = (pending: boolean, props: Record<string, unknown>) => {
+      hooks.pending = pending;
+      hooks.ref = 0;
+      hooks.effects = [];
+      const element = fresh.CmssyRecordPreview(props) as ReactElement<Passed>;
+      for (const effect of hooks.effects) effect();
+      return element.props;
+    };
+    hooks.refs = [];
+
+    pass(false, {}).refresh(HERE);
+    vi.runAllTimers();
+    pass(true, {});
+    pass(false, { outsideDraftMode: true });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(view.location.href).toBe(BARE);
   });
 
   it("does not hand the flag on to the record preview", () => {
