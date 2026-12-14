@@ -3532,9 +3532,14 @@ type ModelRecord {
   updatedBy: String
 
   """
-  The record's path on the site: the model's urlPattern filled from this record in the given locale (default language when omitted or not enabled), with no host. Unlike publicUrl it is served for an unpublished record too, and for a record linking to an unpublished one - the editor frames this path on the preview site. Null when the model has no urlPattern or is not delivered, a token is empty or is a dot segment (. or ..), or a tree token's chain is longer than 10 records, loops, or names a parent that cannot be read.
+  The record's path on the site: the supplied pattern (requires models:view) or the model's saved urlPattern, filled from this record in the given locale (default language when omitted or not enabled), with no host. Unlike publicUrl it is served for an unpublished record too, and for a record linking to an unpublished one - the editor frames this path on the preview site. Null when neither pattern is set, the model is not delivered, a token is empty or is a dot segment (. or ..), or a tree token's chain is longer than 10 records, loops, or names a parent that cannot be read.
   """
-  urlPath(locale: String): String
+  urlPath(
+    locale: String
+
+    """Preview an unsaved URL pattern against the stored model and record."""
+    pattern: String
+  ): String
 
   """
   Each variant's prices in additional currencies, in stored variant order.
