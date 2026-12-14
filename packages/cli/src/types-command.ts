@@ -306,6 +306,7 @@ function operationTarget(path: string, depth = 0): string {
     return candidate;
   }
   const link = readlinkSync(candidate);
+  if (link.endsWith(sep)) throw new CliError("output must be a file", "check the link destination");
   return operationTarget(isAbsolute(link) ? link : directory + sep + link, depth + 1);
 }
 
@@ -360,11 +361,11 @@ function existingOperationNames(
 
 // Inspect the open descriptor, so a change between lookup and open cannot
 // turn a GraphQL read into a blocking wait on a named pipe.
-function readRegularDocument(path: string) {
+function readRegularDocument(path: string, label = "GraphQL document") {
   const descriptor = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     if (!fstatSync(descriptor).isFile()) {
-      throw new CliError("expected a regular file", "check the GraphQL document path");
+      throw new CliError("expected a regular file", "check the " + label + " path");
     }
     return readFileSync(descriptor, "utf8");
   } finally {
@@ -442,12 +443,16 @@ function modelTarget(path: string) {
   }
 }
 
-function writeModels(path: string, source: string, operations?: string) {
+function writeModels(path: string, requested: string, source: string, operations?: string) {
   // Check the opened file before truncating it. Another process can create
   // a hard link between the initial check and the models response.
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
     const file = fstatSync(fd);
+    const current = statSync(requested, { throwIfNoEntry: false });
+    if (!current || file.dev !== current.dev || file.ino !== current.ino) {
+      throw new CliError("models output changed during generation", "retry with a stable output path");
+    }
     const document = operations && statSync(operations, { throwIfNoEntry: false });
     if (!file.isFile() || (document && file.dev === document.dev && file.ino === document.ino)) {
       throw new CliError("models output is not an independent file", "choose a separate --out");
@@ -620,11 +625,18 @@ export async function runTypes(
       );
     }
 
-    let previous: string | null;
-    try {
-      previous = lstatSync(outPath).isFile() ? readFileSync(outPath, "utf8") : null;
-    } catch {
-      previous = null;
+    let previous: string | null = null;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        previous = readRegularDocument(outPath, "model");
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT") break;
+        if (code !== "EAGAIN" && code !== "EWOULDBLOCK") throw error;
+        if (attempt >= 40) throw new CliError("models output is busy", "retry after the writer finishes");
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
     }
     if (previous === source) {
       deps.log(`cmssy: ${shown} is up to date`);
@@ -646,7 +658,7 @@ export async function runTypes(
     }
 
     mkdirSync(dirname(outPath), { recursive: true });
-    writeModels(outPath, source, options.noOperations ? undefined : operations);
+    writeModels(outPath, requested, source, options.noOperations ? undefined : operations);
 
     const fieldCount = models.reduce(
       (total, model) => total + model.fields.length,
