@@ -97,12 +97,10 @@ type SafeFields<Data> =
   | CompatibleKey<Data, keyof Data & string>
   | CompatibleKey<Data, KnownFields<Data>>;
 
-export type CmssyNumericDraftField<
-  Data,
-  K extends string,
-> = unknown extends Data
-  ? string
-  : SafeFields<NonNullable<Data>> | (K & CompatibleKey<NonNullable<Data>, K>);
+export type CmssyNumericDraftField<Data, K extends string> =
+  K & (unknown extends Data
+    ? string
+    : SafeFields<NonNullable<Data>> | CompatibleKey<NonNullable<Data>, K>);
 
 export interface ResolveCmssyRecordDraftInput<Key extends string = never> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
@@ -304,7 +302,7 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
 
 export function overlayCmssyRecordDraft<
   T extends { data: unknown },
-  const K extends string = never,
+  const K extends string = string,
 >(
   record: T,
   draft: Pick<CmssyRecordDraft, "values">,
@@ -341,7 +339,7 @@ export function overlayCmssyRecordDraft<
 
 export async function resolveCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends string = never,
+  const K extends string = string,
 >(
   record: T,
   input: ResolveCmssyRecordDraftInput<CmssyNumericDraftField<T["data"], K>>,

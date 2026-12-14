@@ -128,7 +128,7 @@ function note(applied: CmssyRecordDraftResult): void {
 
 export async function withCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends string = never,
+  const K extends string = string,
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
@@ -143,7 +143,7 @@ export async function withCmssyRecordDraft<
 
 export async function applyCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends string = never,
+  const K extends string = string,
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,

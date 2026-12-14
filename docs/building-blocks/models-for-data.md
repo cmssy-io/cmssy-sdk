@@ -244,7 +244,10 @@ From 19.44, pass `{ locale, numericFields: ["price"] }` to
 The stored field must already be a number. For a separately typed options
 variable use `ApplyCmssyRecordDraftOptions<"price">`. Declare the keys you want to preview as `number`
 or nullable numbers. Literal unions such as `0 | 1` cannot accept an arbitrary
-price. The signer sends canonical,
+price. If a dictionary mixes unrestricted prices and restricted numbers,
+pass concrete keys such as `"price_usd"`. TypeScript may reject a template
+pattern when it cannot prove that the sets of names are disjoint.
+The signer sends canonical,
 nonnegative amounts, including zero. Keep cart and checkout on live prices.
 Nested fields appear after a save.
 The editor says which of the two the page is showing. Nothing is stored, and a

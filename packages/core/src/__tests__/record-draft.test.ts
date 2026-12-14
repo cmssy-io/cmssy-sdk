@@ -494,6 +494,8 @@ describe("resolveCmssyRecordDraft", () => {
   it("supports typed helpers without admitting overlapping index patterns", () => {
     const row = { data: { price: 1, fee: 2 } };
     const draft = { values: { price: "5" } };
+    // @ts-expect-error an explicit price-only allowlist must not accept fee
+    overlayCmssyRecordDraft<typeof row, "price">(row, draft, ["fee"]);
     const show = <K extends "price" | "fee">(key: K) =>
       overlayCmssyRecordDraft(row, draft, [key]);
     expect(show("price")?.record.data.price).toBe(5);
