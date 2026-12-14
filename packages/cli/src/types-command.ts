@@ -365,30 +365,34 @@ function readOperations(target: string) {
 // A completed first write becomes visible in one step on volumes with
 // hard links. Else reserve an empty file exclusively and rename over it.
 // An empty file is valid input on retry, even after an interrupted run.
-function installNewDocument(temporary: string, target: string, source: string) {
+async function installNewDocument(temporary: string, target: string, source: string) {
   try {
-    linkSync(temporary, target);
-    return;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "EEXIST") {
+    try {
+      linkSync(temporary, target);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
       if (!code || !["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS", "EISDIR"].includes(code)) {
         throw error;
       }
-      try {
-        writeFileSync(target, "", { flag: "wx" });
-      } catch (reserveError) {
-        if ((reserveError as NodeJS.ErrnoException).code !== "EEXIST") throw reserveError;
-      }
+    }
+    writeFileSync(target, "", { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    // The competing writer owns the path, even while it looks empty.
+    // Accept only an identical completed document. Never replace theirs.
+    for (let attempt = 0; ; attempt++) {
+      const current = readOperations(target);
+      if (current === source) return;
+      if (current !== "" || attempt >= 10) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25));
     }
   }
-  const current = readOperations(target);
-  if (current === source) return;
-  if (current !== "") throw new Error("operations changed during generation");
+  if (readOperations(target) !== "") throw new Error("operations changed during generation");
   renameSync(temporary, target);
 }
 
-function syncOperations(options: TypesOptions, deps: TypesDeps): number {
+async function syncOperations(options: TypesOptions, deps: TypesDeps): Promise<number> {
   if (options.noOperations) return 0;
 
   const requested = options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT;
@@ -439,7 +443,7 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
       writeFileSync(temporary, source, { flag: "wx", mode });
       if (mode !== undefined) chmodSync(temporary, mode);
       if (previous === null) {
-        installNewDocument(temporary, target, source);
+        await installNewDocument(temporary, target, source);
       } else {
         const current = readOperations(target);
         if (current !== source) {
@@ -488,7 +492,7 @@ export async function runTypes(
 ): Promise<number> {
   try {
     loadEnvFiles(deps.cwd, deps.env);
-    const operationsStatus = syncOperations(options, deps);
+    const operationsStatus = await syncOperations(options, deps);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,
