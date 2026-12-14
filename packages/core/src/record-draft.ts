@@ -74,31 +74,20 @@ type RestrictedKeys<Data> = Data extends unknown
     }
   : never;
 
-type DeclaredKeys<Data> = Data extends unknown
-  ? keyof {
-      [
-        K in keyof Data as object extends Record<K, unknown> ? never : K
-      ]: Data[K];
-    }
-  : never;
+type RestrictedNames<Data> = `${RestrictedKeys<Data> & (string | number)}`;
 
-type CompatibleKey<Data, K extends keyof Data> = K extends string
-  ? [RejectingMembers<Data, K> | Extract<RestrictedKeys<Data>, K>] extends [
+// Infer the literal the caller chose before checking its value type. Computing
+// all allowed names up front loses exceptions under template index signatures.
+type CompatibleKey<Data, K extends string> = K extends keyof Data
+  ? [RejectingMembers<Data, K> | Extract<RestrictedNames<Data>, K>] extends [
       never,
     ]
     ? K
     : never
   : never;
 
-type CompatibleFields<Data> =
-  | CompatibleKey<Data, keyof Data>
-  | CompatibleKey<Data, DeclaredKeys<Data> & keyof Data>;
-
-export type CmssyNumericDraftField<Data> = [NonNullable<Data>] extends [never]
-  ? never
-  : unknown extends Data
-    ? string
-    : CompatibleFields<NonNullable<Data>>;
+export type CmssyNumericDraftField<Data, K extends string> = K &
+  (unknown extends Data ? string : CompatibleKey<NonNullable<Data>, K>);
 
 export interface ResolveCmssyRecordDraftInput<Key extends string = never> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
@@ -298,10 +287,13 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
   );
 }
 
-export function overlayCmssyRecordDraft<T extends { data: unknown }>(
+export function overlayCmssyRecordDraft<
+  T extends { data: unknown },
+  const K extends string = never,
+>(
   record: T,
   draft: Pick<CmssyRecordDraft, "values">,
-  numericFields: readonly CmssyNumericDraftField<T["data"]>[] = [],
+  numericFields: readonly CmssyNumericDraftField<T["data"], K>[] = [],
 ): { record: T; fields: string[] } | null {
   const stored = record.data;
   if (!isObject(stored)) return null;
@@ -334,9 +326,10 @@ export function overlayCmssyRecordDraft<T extends { data: unknown }>(
 
 export async function resolveCmssyRecordDraft<
   T extends { id: string; data: unknown },
+  const K extends string = never,
 >(
   record: T,
-  input: ResolveCmssyRecordDraftInput<CmssyNumericDraftField<T["data"]>>,
+  input: ResolveCmssyRecordDraftInput<CmssyNumericDraftField<T["data"], K>>,
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   const refused = (
     reason?: CmssyRecordDraftReason,
@@ -363,7 +356,11 @@ export async function resolveCmssyRecordDraft<
   if (input.locale !== undefined && draft.locale !== input.locale) {
     return refused("other-locale");
   }
-  const laid = overlayCmssyRecordDraft(record, draft, input.numericFields);
+  const laid = overlayCmssyRecordDraft<T, K>(
+    record,
+    draft,
+    input.numericFields,
+  );
   if (!laid) return refused("no-data");
   return { record: laid.record, applied: { digest, fields: laid.fields } };
 }

@@ -24,14 +24,12 @@ interface AppliedStore {
   reason: CmssyRecordDraftReason | undefined;
 }
 
-const requestAppliedStore = perRequest(
-  (): AppliedStore => ({
-    calls: 0,
-    digest: null,
-    fields: new Set(),
-    reason: undefined,
-  }),
-);
+const requestAppliedStore = perRequest((): AppliedStore => ({
+  calls: 0,
+  digest: null,
+  fields: new Set(),
+  reason: undefined,
+}));
 
 const WARNINGS: Partial<Record<CmssyRecordDraftReason, string>> = {
   "headers-unavailable":
@@ -75,10 +73,13 @@ function refused<T>(
   return { record, applied: { digest: null, fields: [], reason } };
 }
 
-async function resolve<T extends { id: string; data: unknown }>(
+async function resolve<
+  T extends { id: string; data: unknown },
+  K extends string,
+>(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"]>>,
+  options: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"], K>>,
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   try {
     if (!(await draftMode()).isEnabled) {
@@ -94,7 +95,7 @@ async function resolve<T extends { id: string; data: unknown }>(
     return refused(record, "headers-unavailable");
   }
   try {
-    return await resolveCmssyRecordDraft(record, {
+    return await resolveCmssyRecordDraft<T, K>(record, {
       header: requestHeaders.get(CMSSY_RECORD_DRAFT_HEADER),
       proxy: requestHeaders.get(CMSSY_RECORD_DRAFT_PROXY_HEADER),
       draftSecret: config.draftSecret,
@@ -127,24 +128,30 @@ function note(applied: CmssyRecordDraftResult): void {
 
 export async function withCmssyRecordDraft<
   T extends { id: string; data: unknown },
+  const K extends string = never,
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"]>> = {},
+  options: ApplyCmssyRecordDraftOptions<
+    CmssyNumericDraftField<T["data"], K>
+  > = {},
 ): Promise<ResolvedCmssyRecordDraft<T>> {
-  const resolved = await resolve(config, record, options);
+  const resolved = await resolve<T, K>(config, record, options);
   note(resolved.applied);
   return resolved;
 }
 
 export async function applyCmssyRecordDraft<
   T extends { id: string; data: unknown },
+  const K extends string = never,
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"]>> = {},
+  options: ApplyCmssyRecordDraftOptions<
+    CmssyNumericDraftField<T["data"], K>
+  > = {},
 ): Promise<T> {
-  return (await withCmssyRecordDraft(config, record, options)).record;
+  return (await withCmssyRecordDraft<T, K>(config, record, options)).record;
 }
 
 export function readAppliedCmssyRecordDraft(): CmssyRecordDraftResult {

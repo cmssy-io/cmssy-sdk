@@ -466,6 +466,31 @@ describe("resolveCmssyRecordDraft", () => {
     overlayCmssyRecordDraft(row, draft, ["amount_usd"]);
   });
 
+  it("checks the selected key within mixed dictionaries", () => {
+    const row: {
+      data: { [key: `amount_${string}`]: number; amount_usd: 0 | 1 };
+    } = { data: { amount_usd: 1, amount_eur: 4 } };
+    const draft = { values: { amount_eur: "5" } };
+    expect(overlayCmssyRecordDraft(row, draft, ["amount_eur"])?.fields).toEqual(
+      ["amount_eur"],
+    );
+    const mixed: {
+      data: {
+        [key: string]: number;
+        [key: `amount_${string}`]: number;
+        enabled: 0 | 1;
+        [key: number]: 0 | 1;
+      };
+    } = { data: { enabled: 1, amount_eur: 4, 0: 1 } };
+    expect(
+      overlayCmssyRecordDraft(mixed, draft, ["amount_eur"])?.fields,
+    ).toEqual(["amount_eur"]);
+    const indexed: { data: { [key: string]: number; [key: number]: 0 | 1 } } =
+      mixed;
+    // @ts-expect-error a numeric property is also accessible via its string key
+    overlayCmssyRecordDraft(indexed, draft, ["0"]);
+  });
+
   it("allows zero only for existing numbers in the opt-in list", () => {
     const target: { data: Record<string, unknown> } = {
       data: { price: 669, nullable: null, text: "669", stock: 25 },
