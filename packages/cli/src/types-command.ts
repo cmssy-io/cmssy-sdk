@@ -290,7 +290,7 @@ const ANY_OPERATION_NAME =
 
 // Let the OS resolve links before "..". For new files, pin the existing
 // directory as well, even when the requested path is a dangling symlink.
-function operationTarget(path: string, depth = 0): string {
+function operationTarget(path: string, depth = 0, parentDirectory = false): string {
   try {
     return realpathSync.native(path);
   } catch (error) {
@@ -300,14 +300,14 @@ function operationTarget(path: string, depth = 0): string {
   if (parent === path || depth > 64 || ["..", "."].includes(basename(path))) {
     throw new Error("Cannot resolve operations path");
   }
-  const directory = operationTarget(parent, depth + 1);
+  const directory = operationTarget(parent, depth + 1, true);
   const candidate = resolvePath(directory, basename(path));
   if (!lstatSync(candidate, { throwIfNoEntry: false })?.isSymbolicLink()) {
     return candidate;
   }
   const link = readlinkSync(candidate);
-  if (link.endsWith(sep)) throw new CliError("output must be a file", "check the link destination");
-  return operationTarget(isAbsolute(link) ? link : directory + sep + link, depth + 1);
+  if (!parentDirectory && link.endsWith(sep)) throw new CliError("output must be a file", "check the link destination");
+  return operationTarget(isAbsolute(link) ? link : directory + sep + link, depth + 1, parentDirectory);
 }
 
 function existingOperationNames(
@@ -632,11 +632,14 @@ export async function runTypes(
         break;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOENT") break;
+        if (code === "ENOENT" || (!options.check && code === "EACCES")) break;
         if (code !== "EAGAIN" && code !== "EWOULDBLOCK") throw error;
         if (attempt >= 40) throw new CliError("models output is busy", "retry after the writer finishes");
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
+    }
+    if (modelTarget(requested) !== outPath) {
+      throw new CliError("models output changed during generation", "retry with a stable output path");
     }
     if (previous === source) {
       deps.log(`cmssy: ${shown} is up to date`);
