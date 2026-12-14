@@ -1,7 +1,7 @@
+export { fetchAllCmssyPageSummaries as fetchPages } from "./data/page-summaries";
 export {
   fetchPage,
   fetchPageById,
-  fetchPages,
   fetchPageMeta,
   fetchLayouts,
   fetchLayoutKey,

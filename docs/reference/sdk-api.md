@@ -207,6 +207,10 @@ self-hosted endpoint check. `CMSSY_RATE_LIMIT_WINDOW_MS` (60_000) is the window
 the delivery API rate-limits on, and the default `maxRetryAfterMs`: a
 `Retry-After` inside that window is waited out, anything longer fails at once.
 
+For published summaries use [`fetchCmssyPageSummaries` for one window or
+`fetchAllCmssyPageSummaries` for all pages](delivery-api.md#published-pages).
+Both accept the same fetch, signal and retry options.
+
 There is no `fetchPage` / `fetchPages` / `fetchSiteConfig` in the public surface:
 write the query. The example's
 [`services/`](https://github.com/cmssy-io/examples/tree/main/simple-blog/services)

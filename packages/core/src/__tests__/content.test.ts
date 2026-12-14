@@ -1,11 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
+import { fetchCmssyPageSummaries, fetchAllCmssyPageSummaries as fetchPages } from "../index";
 import { getBlockContentForLanguage } from "../content/get-block-content";
 import {
   normalizeSlug,
   fetchPage,
   resetDevPreviewRefusalWarnings,
   fetchPageById,
-  fetchPages,
   fetchLayouts,
   fetchLayoutKey,
   fetchLayoutsByKey,
@@ -774,23 +774,159 @@ describe("fetchPages", () => {
     });
   }
 
+  it("reads a bounded window with total and forwards the cursor", async () => {
+    const window = { items: [], total: 14, hasMore: false, nextCursor: null };
+    const fetch = vi.fn(
+      mockFetch({ data: { public: { page: { listPage: window } } } }),
+    );
+    const result = await fetchCmssyPageSummaries(config, {
+      fetch,
+      limit: 3,
+      after: "last",
+    });
+    expect(result).toEqual(window);
+    const [, init] = fetch.mock.calls[0]!;
+    expect(JSON.parse(init.body)).toMatchObject({
+      query: expect.stringContaining("listPage("),
+      variables: {
+        workspaceSlug: "ws",
+        limit: 3,
+        after: "last",
+        includeTotal: true,
+      },
+    });
+  });
+
+  it("collects all 101 paths with the same token and signal, without requesting counts", async () => {
+    const rows = Array.from({ length: 101 }, (_, i) => ({
+      order: i === 100 ? 0 : 1,
+      id: String(i),
+      slug: "/" + i,
+      updatedAt: null,
+      publishedAt: null,
+    }));
+    const signal = new AbortController().signal;
+    const fetch = vi.fn<FetchLike>(async (_url, init) => {
+      const { variables } = JSON.parse(init.body);
+      const page =
+        variables.after === "second"
+          ? { items: rows.slice(100), hasMore: false, nextCursor: null }
+          : { items: rows.slice(0, 100), hasMore: true, nextCursor: "second" };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { public: { page: { listPage: page } } } }),
+      };
+    });
+    const result = await fetchPages(
+      { ...config, apiToken: "cs_test" },
+      { fetch, signal },
+    );
+    expect(result.map((page) => page.id)).toEqual([
+      "100",
+      ...rows.slice(0, 100).map((page) => page.id),
+    ]);
+    expect(result[0]).not.toHaveProperty("order");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [url, init] of fetch.mock.calls) {
+      expect(url).toBe("https://api.test/public/acme/ws/graphql");
+      expect(init.signal).toBe(signal);
+      expect(init.headers["x-cmssy-api-token"]).toBe("cs_test");
+      expect(JSON.parse(init.body).variables).toMatchObject({
+        limit: 100,
+        includeTotal: false,
+        workspaceSlug: "ws",
+      });
+    }
+  });
+
+  it.each([null, "loop"])(
+    "refuses a missing or repeated continuation (%s)",
+    async (nextCursor) => {
+      const fetch = vi.fn(
+        mockFetch({
+          data: {
+            public: {
+              page: {
+                listPage: {
+                  items: [{ id: "p1" }],
+                  hasMore: true,
+                  nextCursor,
+                },
+              },
+            },
+          },
+        }),
+      );
+      await expect(fetchPages(config, { fetch })).rejects.toThrow(/cursor/i);
+      expect(fetch).toHaveBeenCalledTimes(nextCursor ? 2 : 1);
+    },
+  );
+
+  it("refuses a partial window instead of returning a truncated sitemap", async () => {
+    const fetch = mockFetch({
+      data: {
+        public: {
+          page: {
+            listPage: {
+              items: [],
+              hasMore: false,
+              nextCursor: "unread",
+            },
+          },
+        },
+      },
+    });
+    await expect(fetchPages(config, { fetch })).rejects.toThrow(/cursor/i);
+  });
+
+  it("fails the entire read on a second-window error", async () => {
+    const fetch = vi
+      .fn<FetchLike>()
+      .mockImplementationOnce(
+        mockFetch({
+          data: {
+            public: {
+              page: {
+                listPage: {
+                  items: [{ id: "p1" }],
+                  hasMore: true,
+                  nextCursor: "more",
+                },
+              },
+            },
+          },
+        }),
+      )
+      .mockImplementationOnce(
+        mockFetch({ errors: [{ message: "window failed" }] }),
+      );
+    await expect(fetchPages(config, { fetch })).rejects.toThrow(
+      "window failed",
+    );
+  });
+
   it("returns the published page summaries", async () => {
     const fetch = mockFetch({
       data: {
         public: {
           page: {
-            list: [
-              {
-                slug: "/",
-                updatedAt: "2026-01-01T00:00:00Z",
-                publishedAt: null,
-              },
-              {
-                slug: "/about",
-                updatedAt: null,
-                publishedAt: "2026-02-02T00:00:00Z",
-              },
-            ],
+            listPage: {
+              hasMore: false,
+              nextCursor: null,
+              items: [
+                {
+                  slug: "/",
+                  updatedAt: "2026-01-01T00:00:00Z",
+                  publishedAt: null,
+                },
+                {
+                  slug: "/about",
+                  updatedAt: null,
+                  publishedAt: "2026-02-02T00:00:00Z",
+                },
+              ],
+            },
           },
         },
       },
@@ -802,7 +938,13 @@ describe("fetchPages", () => {
   });
 
   it("returns [] when the query yields nothing", async () => {
-    const fetch = mockFetch({ data: { public: { page: { list: null } } } });
+    const fetch = mockFetch({
+      data: {
+        public: {
+          page: { listPage: { items: [], hasMore: false, nextCursor: null } },
+        },
+      },
+    });
     expect(await fetchPages(config, { fetch })).toEqual([]);
   });
 

@@ -6,9 +6,9 @@ import {
   fetchPage,
   fetchPageById,
   fetchPageMeta,
-  fetchPages,
   type FetchLike,
 } from "../content/content-client";
+import { fetchPages } from "../internal";
 import { createCmssyClient } from "../data/client";
 import { graphqlRequest } from "../data/graphql-request";
 import { clearWorkspaceIdCache } from "../data/settings-client";
@@ -23,7 +23,7 @@ const base = {
 
 const TOKEN_HEADER = "x-cmssy-api-token";
 
-function capturingFetch(payload: unknown = { data: {} }): {
+function capturingFetch(payload: unknown = { data: { public: { page: { listPage: { items: [], hasMore: false, nextCursor: null } } } } }): {
   fetch: FetchLike;
   calls: Array<{ url: string; headers: Record<string, string> }>;
 } {

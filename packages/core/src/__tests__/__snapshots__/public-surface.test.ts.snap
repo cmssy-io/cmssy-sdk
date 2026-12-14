@@ -59,6 +59,8 @@ exports[`@cmssy/core public surface > exports exactly these names from the root 
   "defineCmssyLayout",
   "encodeCmssyRecordDraft",
   "evaluateFieldConditionGroup",
+  "fetchAllCmssyPageSummaries",
+  "fetchCmssyPageSummaries",
   "fetchCmssyRecord",
   "fetchCmssyRecords",
   "fields",

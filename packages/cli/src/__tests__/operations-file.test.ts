@@ -63,6 +63,8 @@ describe("generateOperationsFile", () => {
     expect(operationNames()).toHaveLength(CMSSY_DELIVERY_OPERATIONS.length);
     expect(operationNames()).toContain("PublicSiteConfig");
     expect(operationNames()).toContain("SubmitForm");
+    expect(operationNames()).toContain("PublicPages");
+    expect(operationNames()).toContain("PublicPageSummaries");
     expect(operationNames()).not.toContain("PublicPagesByType");
   });
 
@@ -86,7 +88,7 @@ describe("cmssy types, operations half", () => {
     expect(written).toContain("query PublicSiteConfig(");
     expect(fetchCalls).toHaveLength(0);
     expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("13 operations");
+    expect(lines.join("\n")).toContain("14 operations");
   });
 
   it("rewrites an edited file instead of protecting it", async () => {

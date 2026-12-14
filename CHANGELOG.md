@@ -6,6 +6,15 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.45.0
+
+**No migration required.** Existing `PublicPages` documents still return an
+array. For new code, `@cmssy/core` exports `fetchCmssyPageSummaries` for one
+window and `fetchAllCmssyPageSummaries` for sitemaps and static paths.
+The Next scaffold uses the latter. It makes one delivery request per 100
+pages and propagates errors so a failed batch cannot silently drop paths.
+On a self-hosted backend, deploy `public.page.listPage` before using these reads.
+
 ## 19.44.0
 
 **No migration required.** To preview a signed base price, pass

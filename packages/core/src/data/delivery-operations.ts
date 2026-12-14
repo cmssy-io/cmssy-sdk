@@ -1,3 +1,4 @@
+import { PUBLIC_PAGE_SUMMARIES_QUERY } from "./page-summaries";
 import {
   PUBLIC_PAGES_QUERY,
   PUBLIC_PAGE_BY_ID_QUERY,
@@ -35,7 +36,11 @@ export const CMSSY_DELIVERY_OPERATIONS: readonly CmssyDeliveryOperation[] = [
     document: PUBLIC_PAGE_BY_ID_QUERY,
   },
   {
-    purpose: "The published page list - sitemaps, and static params.",
+    purpose: "Published page summaries - follow nextCursor for sitemaps and static paths.",
+    document: PUBLIC_PAGE_SUMMARIES_QUERY,
+  },
+  {
+    purpose: "Legacy all-pages array for existing generated clients.",
     document: PUBLIC_PAGES_QUERY,
   },
   {
