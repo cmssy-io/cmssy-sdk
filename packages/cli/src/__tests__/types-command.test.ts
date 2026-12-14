@@ -255,10 +255,31 @@ describe("runTypes", () => {
     const { cwd, deps } = makeDeps();
     mkdirSync(join(cwd, "cmssy"), { recursive: true });
     const shared = join(cwd, "shared.ts");
-    writeFileSync(shared, "// old");
+    writeFileSync(shared, "// old".repeat(4096));
     linkSync(shared, join(cwd, "cmssy/models.ts"));
     expect(await runTypes({}, deps)).toBe(0);
-    expect(readFileSync(shared, "utf8")).toContain("Product");
+    const generated = readFileSync(shared, "utf8");
+    expect(generated).toContain("Product");
+    expect(generated).not.toContain("// old");
+  });
+
+  it("creates missing parents for the destination of a model symlink", async () => {
+    const { cwd, deps } = makeDeps();
+    symlinkSync("shared/generated/models.ts", join(cwd, "models.ts"));
+    expect(await runTypes({ out: "models.ts" }, deps)).toBe(0);
+    expect(readFileSync(join(cwd, "shared/generated/models.ts"), "utf8")).toContain("Product");
+  });
+
+  it("refuses a model link redirected during the fetch", async () => {
+    const { cwd, deps } = makeDeps({
+      definitions: () => {
+        symlinkSync("keep.ts", join(cwd, "models.ts"));
+        return { data: { public: { model: { definitions: MODELS } } } };
+      },
+    });
+    writeFileSync(join(cwd, "keep.ts"), "// keep");
+    expect(await runTypes({ out: "models.ts" }, deps)).toBe(1);
+    expect(readFileSync(join(cwd, "keep.ts"), "utf8")).toBe("// keep");
   });
 
   it("refuses shared outputs before either file is created", async () => {

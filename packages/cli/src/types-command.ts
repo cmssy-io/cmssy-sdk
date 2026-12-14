@@ -423,11 +423,9 @@ function rejectSharedOutput(target: string, requested: string) {
     const models = operationTarget(requested);
     const a = statSync(target, { throwIfNoEntry: false });
     const b = statSync(models, { throwIfNoEntry: false });
-    // Existing files have authoritative identities. Before either exists,
-    // reserve case variants as well on platforms with case folding.
-    const shared = a && b ? a.dev === b.dev && a.ino === b.ino
-      : target === models || (!a && !b && process.platform !== "linux" &&
-          target.normalize().toUpperCase() === models.normalize().toUpperCase());
+    // The volume decides whether different spellings alias. Recheck
+    // after creation when the filesystem can supply both identities.
+    const shared = target === models || (a && b && a.dev === b.dev && a.ino === b.ino);
     if (shared) throw new CliError("models and operations share a file", "choose separate outputs");
   } catch (error) {
     // An unusable parent cannot alias operations. Zero models need no file.
@@ -435,13 +433,22 @@ function rejectSharedOutput(target: string, requested: string) {
   }
 }
 
-function writeModels(path: string, source: string, operations: string) {
+function modelTarget(path: string) {
+  try {
+    return operationTarget(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
+    return path;
+  }
+}
+
+function writeModels(path: string, source: string, operations?: string) {
   // Check the opened file before truncating it. Another process can create
   // a hard link between the initial check and the models response.
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK);
+  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
     const file = fstatSync(fd);
-    const document = statSync(operations, { throwIfNoEntry: false });
+    const document = operations && statSync(operations, { throwIfNoEntry: false });
     if (!file.isFile() || (document && file.dev === document.dev && file.ino === document.ino)) {
       throw new CliError("models output is not an independent file", "choose a separate --out");
     }
@@ -560,6 +567,9 @@ export async function runTypes(
     loadEnvFiles(deps.cwd, deps.env);
     const operations = resolvePath(deps.cwd, options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT);
     const operationsStatus = options.noOperations ? 0 : await syncOperations(options, deps, operations);
+    const requested = resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT);
+    const outPath = modelTarget(requested);
+    if (!options.noOperations) rejectSharedOutput(operationTarget(operations), requested);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,
@@ -590,9 +600,11 @@ export async function runTypes(
       return operationsStatus;
     }
 
-    const outPath = resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT);
-    const inside = relative(deps.cwd, outPath);
-    const shown = inside && !inside.startsWith("..") ? inside : outPath;
+    if (modelTarget(requested) !== outPath) {
+      throw new CliError("models output changed during generation", "retry with a stable output path");
+    }
+    const inside = relative(deps.cwd, requested);
+    const shown = inside && !inside.startsWith("..") ? inside : requested;
     const source = generateModelTypes(models, {
       workspace,
       language: site.public.siteConfig?.defaultLanguage,
@@ -610,7 +622,7 @@ export async function runTypes(
 
     let previous: string | null;
     try {
-      previous = readRegularDocument(outPath);
+      previous = lstatSync(outPath).isFile() ? readFileSync(outPath, "utf8") : null;
     } catch {
       previous = null;
     }
@@ -634,8 +646,7 @@ export async function runTypes(
     }
 
     mkdirSync(dirname(outPath), { recursive: true });
-    if (options.noOperations) writeFileSync(outPath, source);
-    else writeModels(outPath, source, operations);
+    writeModels(outPath, source, options.noOperations ? undefined : operations);
 
     const fieldCount = models.reduce(
       (total, model) => total + model.fields.length,
