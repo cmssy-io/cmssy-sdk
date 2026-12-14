@@ -55,12 +55,38 @@ fields.
 | ------------------------------ | ---------------------------------------- | ------------------------------------------------------------ |
 | `public.page.get`              | `fetchPage`                              | `{ id, blocks, publishedBlocks }`                            |
 | `public.page.getById`          | `fetchPageById`                          | `{ id, publishedBlocks }`                                    |
-| `public.page.list`             | `fetchPages`                             | `[{ id, slug, updatedAt, publishedAt }]`                     |
+| `public.page.listPage`         | `fetchCmssyPageSummaries`                | `{ items, total, hasMore, nextCursor }`                       |
+| `public.page.listPage`         | `fetchAllCmssyPageSummaries`             | `[{ id, slug, updatedAt, publishedAt }]`                     |
 | `public.page.get` (SEO fields) | `fetchPageMeta`                          | `{ id, seoTitle, seoDescription, seoKeywords, displayName }` |
 | `public.page.layouts`          | `fetchLayouts`                           | `[{ region, blocks }]`                                     |
 | `public.siteConfig`            | `fetchSiteConfig` / `resolveSiteLocales` | site name, locales, features, branding                       |
 | `public.form.get`              | `resolveForms` (and `context.forms`)     | form fields + settings                                       |
 | `public.form.submit`           | `SUBMIT_FORM_MUTATION`                   | `{ success, message, submissionId, ... }`                    |
+
+### Published pages
+
+```ts
+import { fetchCmssyPageSummaries, fetchAllCmssyPageSummaries } from "@cmssy/core";
+
+const first = await fetchCmssyPageSummaries(cmssy, { limit: 25 });
+if (first.hasMore) {
+  const next = await fetchCmssyPageSummaries(cmssy, { limit: 25, after: first.nextCursor });
+}
+
+// For a sitemap or static paths, get every summary or fail the read.
+const pages = await fetchAllCmssyPageSummaries(cmssy);
+```
+
+The default limit is 50. Values outside 1-100 are rejected. Use either
+`offset` (0-10,000) or `after`. Cursors belong to one workspace. Each window
+uses creation time and ID so that dragging a page in the editor cannot move
+it past the cursor. The all-pages helper restores editor order after the last
+batch. Publishing and unpublishing can still change the set between requests. Each batch is a metered delivery request.
+The all-pages helper follows cursors in batches of 100 and skips the count.
+A duplicate route or page ID fails the all-pages read. Retry from the beginning
+once edits have settled. The CLI keeps the legacy array query for projects
+that pin an older Core or backend. Import the new helpers explicitly after
+deploying `public.page.listPage`.
 
 ## Write these yourself
 

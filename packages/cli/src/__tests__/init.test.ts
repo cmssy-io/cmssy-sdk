@@ -188,6 +188,38 @@ describe("runInit", () => {
     );
   });
 
+  it("keeps the Next pages template usable with an existing Core pin", () => {
+    const { deps, cwd } = makeApp({
+      dependencies: { next: "^16.0.0", "@cmssy/core": "19.44.0" },
+    });
+    expect(runInit({}, deps)).toBe(0);
+    expect(readPkg(cwd).dependencies?.["@cmssy/core"]).toBe("19.44.0");
+    const pages = readFileSync(join(cwd, "services/pages.ts"), "utf8");
+    expect(pages).toContain("query PublishedPages(");
+    expect(pages).not.toContain("fetchAllCmssyPageSummaries");
+  });
+
+  it("distinguishes a missing page list from an empty site in the Next template", async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({ public: { page: {} } })
+      .mockResolvedValueOnce({ public: { page: { list: [] } } });
+    vi.doMock("@/cmssy.config", () => ({ cmssy: { workspaceSlug: "blog" } }));
+    vi.doMock("@cmssy/core", () => ({
+      createCmssyClient: () => ({ query }),
+      typedOperation: (document: string) => document,
+    }));
+    try {
+      const template = "../../assets/init/next/services/pages.ts";
+      const { publishedPaths } = await import(template);
+      await expect(publishedPaths()).rejects.toThrow(/missing.*page list/i);
+      await expect(publishedPaths()).resolves.toEqual([]);
+    } finally {
+      vi.doUnmock("@cmssy/core");
+      vi.doUnmock("@/cmssy.config");
+      vi.resetModules();
+    }
+  });
+
   it("adds the missing cmssy deps pinned to the CLI version, idempotently", () => {
     const { deps, cwd, lines } = makeApp({
       dependencies: { next: "^16.0.0", "@cmssy/react": "^1.0.0" },

@@ -422,25 +422,6 @@ export async function fetchPageById(
   };
 }
 
-export async function fetchPages(
-  config: CmssyClientConfig,
-  options: Pick<FetchPageOptions, "fetch" | "signal" | "retry"> = {},
-): Promise<CmssyPageSummary[]> {
-  const data = await postGraphql(
-    resolvePublicUrl(config),
-    PUBLIC_PAGES_QUERY,
-    { workspaceSlug: config.workspaceSlug },
-    {
-      fetch: options.fetch,
-      signal: options.signal,
-      headers: deliveryTokenHeaders(config),
-      retry: options.retry ?? "build",
-      label: "pages fetch",
-    },
-  );
-  return data?.public?.page?.list ?? [];
-}
-
 export async function fetchPageMeta(
   config: CmssyClientConfig,
   path: string | string[] | undefined,

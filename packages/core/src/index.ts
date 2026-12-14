@@ -18,6 +18,14 @@ export type {
   RetryOption,
   CmssyRetryMode,
 } from "./data/http";
+export {
+  fetchCmssyPageSummaries,
+  fetchAllCmssyPageSummaries,
+} from "./data/page-summaries";
+export type {
+  CmssyPageSummaryList,
+  FetchCmssyPageSummariesOptions,
+} from "./data/page-summaries";
 export { createCmssyClient } from "./data/client";
 export {
   fetchCmssyRecord,

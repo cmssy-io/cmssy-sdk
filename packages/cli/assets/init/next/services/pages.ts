@@ -38,7 +38,8 @@ export async function publishedPaths(): Promise<{ path: string[] }[]> {
     },
   );
 
-  const pages = data?.public?.page?.list ?? [];
+  const pages = data?.public?.page?.list;
+  if (!Array.isArray(pages)) throw new Error("Missing published page list");
   return pages
     .filter((page) => page.publishedAt)
     .map((page) => ({

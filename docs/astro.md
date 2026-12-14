@@ -206,22 +206,15 @@ timeout has to sit above that sum.
 
 ## SEO
 
-The adapter ships no sitemap or robots helper (10.0 removed them): both are a
-query plus a transformation, so they are your app's. Query `public.page.list`
-through the gateway and emit the XML from an endpoint:
+Read all published summaries in batches and emit the XML from an endpoint.
 
 ```ts
 // src/pages/sitemap.xml.ts
-import { graphqlRequest } from "@cmssy/core";
+import { fetchAllCmssyPageSummaries } from "@cmssy/core";
 import { cmssy } from "../cmssy.config";
 
 export const GET = async () => {
-  const data = await graphqlRequest(
-    cmssy,
-    PAGES_QUERY,
-    { workspaceSlug: cmssy.workspaceSlug },
-    { public: true, retry: {} },
-  );
+  const pages = await fetchAllCmssyPageSummaries(cmssy, { retry: {} });
   // …one <url> per language version, drafts and the 404 page filtered out
 };
 ```

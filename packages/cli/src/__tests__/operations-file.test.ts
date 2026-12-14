@@ -63,6 +63,8 @@ describe("generateOperationsFile", () => {
     expect(operationNames()).toHaveLength(CMSSY_DELIVERY_OPERATIONS.length);
     expect(operationNames()).toContain("PublicSiteConfig");
     expect(operationNames()).toContain("SubmitForm");
+    expect(operationNames()).toContain("PublicPages");
+    expect(operationNames()).not.toContain("PublicPageSummaries");
     expect(operationNames()).not.toContain("PublicPagesByType");
   });
 
