@@ -3000,7 +3000,7 @@ type MediaMutations {
   """
   bulkTag(ids: [ID!]!, input: BulkTagMediaInput!): [MediaAsset!]!
   createFolder(input: CreateMediaFolderInput!): MediaFolder!
-  delete(force: Boolean = false, ids: [String!]!): DeleteMediaResponse!
+  delete(force: Boolean = false, forceAssetIds: [String!], ids: [String!]!): DeleteMediaResponse!
   deleteFolder(deleteContents: Boolean = false, force: Boolean = false, id: ID!): DeletionResult!
   purge(ids: [String!]!): DeleteMediaResponse!
   restore(ids: [String!]!): RestoreMediaResult!
@@ -3087,6 +3087,7 @@ type MediaUsageResponse {
   pageUsages: [MediaPageUsage!]!
   recordUsages: [MediaRecordUsage!]!
   totalPages: Int!
+  usedAssetIds: [String!]!
 }
 
 type MemberAuthConfig {
