@@ -388,7 +388,9 @@ async function installNewDocument(temporary: string, target: string, source: str
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
   }
-  if (readOperations(target) !== "") throw new Error("operations changed during generation");
+  const current = readOperations(target);
+  if (current === source) return;
+  if (current !== "") throw new Error("operations changed during generation");
   renameSync(temporary, target);
 }
 
