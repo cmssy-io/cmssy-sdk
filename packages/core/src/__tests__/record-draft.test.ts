@@ -438,6 +438,9 @@ describe("resolveCmssyRecordDraft", () => {
   it("rejects numeric literal unions and malformed JavaScript options", () => {
     const target = { data: { price: 0 as 0 | 1, ice: 4, discount: 5 } };
     const draft = { values: { price: "2", ice: "99", discount: "0" } };
+    const indexed: { data: { [key: string]: unknown; price: 0 | 1 } } = target;
+    // @ts-expect-error an index signature cannot widen a declared field
+    overlayCmssyRecordDraft(indexed, draft, ["price"]);
     // @ts-expect-error a signed amount could be outside the literal union
     overlayCmssyRecordDraft(target, draft, ["price"]);
     // @ts-expect-error JavaScript callers may supply a string by mistake

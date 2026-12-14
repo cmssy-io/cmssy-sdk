@@ -241,7 +241,10 @@ From 19.42 the framed page shows what the editor typed before it is saved. It
 covers top-level `text`, `textarea`, `richText` and `markdown` fields.
 From 19.44, pass `{ locale, numericFields: ["price"] }` to
 `withCmssyRecordDraft` or `applyCmssyRecordDraft` to show a signed base price.
-The stored field must already be a number. The signer sends canonical,
+The stored field must already be a number. For a separately typed options
+variable use `ApplyCmssyRecordDraftOptions<"price">`. Declare the keys you want to preview as `number`
+or nullable numbers. Literal unions such as `0 | 1` cannot accept an arbitrary
+price. The signer sends canonical,
 nonnegative amounts, including zero. Keep cart and checkout on live prices.
 Nested fields appear after a save.
 The editor says which of the two the page is showing. Nothing is stored, and a

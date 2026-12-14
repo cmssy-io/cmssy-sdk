@@ -60,17 +60,34 @@ type RejectingMembers<Data, Key extends keyof Data> = Data extends unknown
     ? never
     : Data
   : never;
-type NumericField<Data> = unknown extends Data
-  ? string
-  : {
-      [K in keyof Data & string]-?: [RejectingMembers<Data, K>] extends [never]
-        ? K
-        : never;
-    }[keyof Data & string];
+// Keep declared properties separate from a broad string index so that
+// { [key: string]: unknown; price: 0 | 1 } cannot opt price in.
+type DeclaredKeys<Data> = Data extends unknown
+  ? keyof {
+      [K in keyof Data as string extends K ? never : K]: Data[K];
+    } &
+      string
+  : never;
 
-export interface ResolveCmssyRecordDraftInput<Data = unknown> {
+type Candidates<Data> = [DeclaredKeys<Data>] extends [never]
+  ? keyof Data & string
+  : DeclaredKeys<Data> & keyof Data & string;
+
+type CompatibleFields<Data> = {
+  [K in Candidates<Data>]-?: [RejectingMembers<Data, K>] extends [never]
+    ? K
+    : never;
+}[Candidates<Data>];
+
+export type CmssyNumericDraftField<Data> = [NonNullable<Data>] extends [never]
+  ? never
+  : unknown extends Data
+    ? string
+    : CompatibleFields<NonNullable<Data>>;
+
+export interface ResolveCmssyRecordDraftInput<Key extends string = never> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
-  numericFields?: readonly NumericField<Data>[];
+  numericFields?: readonly Key[];
   header: string | null | undefined;
   proxy?: string | null;
   draftSecret: string;
@@ -269,7 +286,7 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
 export function overlayCmssyRecordDraft<T extends { data: unknown }>(
   record: T,
   draft: Pick<CmssyRecordDraft, "values">,
-  numericFields: readonly NumericField<T["data"]>[] = [],
+  numericFields: readonly CmssyNumericDraftField<T["data"]>[] = [],
 ): { record: T; fields: string[] } | null {
   const stored = record.data;
   if (!isObject(stored)) return null;
@@ -304,7 +321,7 @@ export async function resolveCmssyRecordDraft<
   T extends { id: string; data: unknown },
 >(
   record: T,
-  input: ResolveCmssyRecordDraftInput<T["data"]>,
+  input: ResolveCmssyRecordDraftInput<CmssyNumericDraftField<T["data"]>>,
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   const refused = (
     reason?: CmssyRecordDraftReason,

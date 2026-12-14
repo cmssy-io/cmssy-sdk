@@ -303,6 +303,7 @@ export type {
   CmssyRecordDraftReason,
   CmssyRecordDraftResult,
   CmssyRecordDraftTokenOptions,
+  CmssyNumericDraftField,
   ResolveCmssyRecordDraftInput,
   ResolvedCmssyRecordDraft,
   VerifiedCmssyRecordDraft,
