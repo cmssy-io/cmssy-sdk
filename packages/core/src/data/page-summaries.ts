@@ -112,7 +112,7 @@ export async function fetchCmssyPageSummaries(
 /** For sitemaps and static paths. A failed batch must fail the whole build. */
 export async function fetchAllCmssyPageSummaries(
   config: CmssyClientConfig,
-  options: ReadOptions = {},
+  { fetch, signal, retry }: ReadOptions = {},
 ): Promise<CmssyPageSummary[]> {
   const results: OrderedSummary[] = [];
   const seen = new Set<string>();
@@ -120,16 +120,28 @@ export async function fetchAllCmssyPageSummaries(
   for (;;) {
     const { items, hasMore, nextCursor } = await readWindow(
       config,
-      { ...options, limit: 100, after },
+      { fetch, signal, retry, limit: 100, after },
       false,
     );
     results.push(...items);
-    // Stable sort preserves creation time and ID within an editor position.
-    if (!hasMore) return results.sort((a, b) => a.order - b.order).map(summary);
+    if (!hasMore) break;
     if (!nextCursor || seen.has(nextCursor)) {
       throw new Error("Page summaries cursor did not advance");
     }
     seen.add(nextCursor);
     after = nextCursor;
   }
+  // A rename can move a slug from one page to another between requests.
+  // Never publish the torn result as a sitemap or as static paths.
+  const paths = new Set<string>();
+  const ids = new Set<string>();
+  for (const { id, slug } of results) {
+    const path = slug.split("/").filter(Boolean).join("/");
+    if (paths.has(path)) throw new Error("Duplicate page path. Retry the page list.");
+    if (ids.has(id)) throw new Error("Duplicate page ID. Retry the page list.");
+    paths.add(path);
+    ids.add(id);
+  }
+  // Stable sort preserves creation time and ID within an editor position.
+  return results.sort((a, b) => a.order - b.order).map(summary);
 }

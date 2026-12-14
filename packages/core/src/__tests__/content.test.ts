@@ -797,6 +797,33 @@ describe("fetchPages", () => {
     });
   });
 
+  it("always starts from the beginning with a reused window options object", async () => {
+    const fetch = vi.fn(mockFetch({
+      data: { public: { page: { listPage: { items: [], hasMore: false, nextCursor: null } } } },
+    }));
+    const options = { fetch, limit: 1, offset: 1, after: "old" };
+    await fetchPages(config, options);
+    expect(JSON.parse(fetch.mock.calls[0]![1].body).variables).toEqual({
+      workspaceSlug: "ws",
+      limit: 100,
+      includeTotal: false,
+    });
+  });
+
+  it("fails the build if a path is reused between windows", async () => {
+    const fetch = vi.fn<FetchLike>(async (_, init) => {
+      const first = !JSON.parse(init.body).variables.after;
+      const listPage = {
+        items: [{ id: first ? "1" : "2", slug: "/sale", order: 0 }],
+        hasMore: first,
+        nextCursor: first ? "second" : null,
+      };
+      return { ok: true, status: 200, json: async () => ({ data: { public: { page: { listPage } } } }) };
+    });
+    await expect(fetchPages(config, { fetch })).rejects.toThrow(/duplicate.*path/i);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("collects all 101 paths with the same token and signal, without requesting counts", async () => {
     const rows = Array.from({ length: 101 }, (_, i) => ({
       order: i === 100 ? 0 : 1,
@@ -916,11 +943,13 @@ describe("fetchPages", () => {
               nextCursor: null,
               items: [
                 {
+                  id: "home",
                   slug: "/",
                   updatedAt: "2026-01-01T00:00:00Z",
                   publishedAt: null,
                 },
                 {
+                  id: "about",
                   slug: "/about",
                   updatedAt: null,
                   publishedAt: "2026-02-02T00:00:00Z",

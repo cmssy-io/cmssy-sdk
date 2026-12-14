@@ -83,7 +83,10 @@ uses creation time and ID so that dragging a page in the editor cannot move
 it past the cursor. The all-pages helper restores editor order after the last
 batch. Publishing and unpublishing can still change the set between requests. Each batch is a metered delivery request.
 The all-pages helper follows cursors in batches of 100 and skips the count.
-Existing `public.page.list` queries keep their array response.
+A duplicate route or page ID fails the all-pages read. Retry from the beginning
+once edits have settled. The CLI keeps the legacy array query for projects
+that pin an older Core or backend. Import the new helpers explicitly after
+deploying `public.page.listPage`.
 
 ## Write these yourself
 

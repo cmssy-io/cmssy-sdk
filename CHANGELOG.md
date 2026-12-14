@@ -11,8 +11,9 @@ nowhere.
 **No migration required.** Existing `PublicPages` documents still return an
 array. For new code, `@cmssy/core` exports `fetchCmssyPageSummaries` for one
 window and `fetchAllCmssyPageSummaries` for sitemaps and static paths.
-The Next scaffold uses the latter. It makes one delivery request per 100
-pages and propagates errors so a failed batch cannot silently drop paths.
+The latter reads in batches of 100. A failed batch or duplicate route
+fails the read. The CLI keeps the existing Next template and generated
+operations compatible with pinned clients and older delivery schemas.
 On a self-hosted backend, deploy `public.page.listPage` before using these reads.
 
 ## 19.44.0

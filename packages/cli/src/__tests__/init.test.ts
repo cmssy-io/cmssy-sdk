@@ -188,6 +188,17 @@ describe("runInit", () => {
     );
   });
 
+  it("keeps the Next pages template usable with an existing Core pin", () => {
+    const { deps, cwd } = makeApp({
+      dependencies: { next: "^16.0.0", "@cmssy/core": "19.44.0" },
+    });
+    expect(runInit({}, deps)).toBe(0);
+    expect(readPkg(cwd).dependencies?.["@cmssy/core"]).toBe("19.44.0");
+    const pages = readFileSync(join(cwd, "services/pages.ts"), "utf8");
+    expect(pages).toContain("query PublishedPages(");
+    expect(pages).not.toContain("fetchAllCmssyPageSummaries");
+  });
+
   it("adds the missing cmssy deps pinned to the CLI version, idempotently", () => {
     const { deps, cwd, lines } = makeApp({
       dependencies: { next: "^16.0.0", "@cmssy/react": "^1.0.0" },

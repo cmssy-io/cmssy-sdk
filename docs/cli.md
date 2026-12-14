@@ -322,7 +322,7 @@ other file.
 PublicSiteConfig       PublicPage         PublicPageById     PublicPages
 PublicPageMeta         PublicPageLayouts  PublicPageLayoutKey
 PublicPageLayoutsByKey PublicModelRecords PublicRecordsByIds
-PublicForm             SubmitForm         BuyerPrices        PublicPageSummaries
+PublicForm             SubmitForm         BuyerPrices
 ```
 
 **Point your codegen at it, or nothing reads it.** The generated file lives
