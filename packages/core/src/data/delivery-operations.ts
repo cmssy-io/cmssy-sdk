@@ -1,5 +1,4 @@
 import {
-  PUBLIC_PAGES_QUERY,
   PUBLIC_PAGE_BY_ID_QUERY,
   PUBLIC_PAGE_LAYOUTS_QUERY,
   PUBLIC_PAGE_LAYOUTS_BY_KEY_QUERY,
@@ -7,6 +6,7 @@ import {
   PUBLIC_PAGE_META_QUERY,
   PUBLIC_PAGE_QUERY,
 } from "../content/content-client";
+import { PUBLIC_PAGE_SUMMARIES_QUERY } from "./page-summaries";
 import { RECORDS_BY_IDS_QUERY } from "./block-content";
 import { BUYER_PRICES_QUERY } from "./buyer-prices";
 import {
@@ -35,8 +35,8 @@ export const CMSSY_DELIVERY_OPERATIONS: readonly CmssyDeliveryOperation[] = [
     document: PUBLIC_PAGE_BY_ID_QUERY,
   },
   {
-    purpose: "The published page list - sitemaps, and static params.",
-    document: PUBLIC_PAGES_QUERY,
+    purpose: "Published pages for sitemaps and static paths. Follow nextCursor while hasMore.",
+    document: PUBLIC_PAGE_SUMMARIES_QUERY,
   },
   {
     purpose: "SEO fields for one page, without fetching its blocks.",

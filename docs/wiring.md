@@ -467,8 +467,8 @@ and [`app/sitemap.ts`](https://github.com/cmssy-io/examples/blob/main/simple-blo
 - **One `<url>` per language**, each listing all of them plus `x-default`. Listing
   only the default language and hanging the translations off it as alternates
   leaves the translated URLs out of the sitemap entirely.
-- **The 404 page is a published page.** Exclude it by `siteConfig.notFoundPageId`,
-  and drop drafts (`page.list` returns them too).
+- **The 404 page is a published page.** When using
+  `fetchAllCmssyPageSummaries`, exclude it by `siteConfig.notFoundPageId`.
 
 Rendering products or categories from model records? They are not pages, so query
 the model and append their URLs with the same `baseUrl` and locales.

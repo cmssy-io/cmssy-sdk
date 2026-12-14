@@ -105,8 +105,12 @@ function addDependencies(
   const present = { ...pkg.dependencies, ...pkg.devDependencies };
   const absent = (name: string) => present[name] === undefined;
   const range = `^${cliVersion()}`;
+  // An exact React SDK pin cannot satisfy a newer adapter's peer range.
+  // All adapters ship in lockstep. Keep missing runtime packages on that pin.
+  const react = present["@cmssy/react"];
+  const runtime = react && /^19\.\d+\.\d+$/.test(react) ? react : range;
   const missing: Record<string, string> = Object.fromEntries(
-    framework.dependencies.filter(absent).map((name) => [name, range]),
+    framework.dependencies.filter(absent).map((name) => [name, runtime]),
   );
   const missingDev: Record<string, string> = Object.fromEntries([
     ...development.filter(absent).map((name) => [name, range]),

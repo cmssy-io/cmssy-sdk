@@ -1,5 +1,10 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve as resolvePath } from "node:path";
+import { Kind, parse } from "graphql";
+import { randomUUID } from "node:crypto";
+import {
+  chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  realpathSync, renameSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
 
 import { DEFAULT_CMSSY_API_URL, createRetryingFetch } from "@cmssy/core";
 
@@ -13,6 +18,7 @@ import {
 } from "./model-types";
 import {
   DEFAULT_OPERATIONS_OUT,
+  deliveryOperations,
   generateOperationsFile,
   operationNames,
 } from "./operations-file";
@@ -282,11 +288,33 @@ const SKIP_DIRS = new Set([
 const ANY_OPERATION_NAME =
   /^\s*(?:query|mutation|subscription)\s+([A-Za-z_]\w*)/gm;
 
+// Let the OS resolve links before "..". For new files, pin the existing
+// directory as well, even when the requested path is a dangling symlink.
+function operationTarget(path: string, depth = 0): string {
+  try {
+    return realpathSync.native(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const parent = dirname(path);
+  if (parent === path || depth > 64 || ["..", "."].includes(basename(path))) {
+    throw new Error("Cannot resolve operations path");
+  }
+  const directory = operationTarget(parent, depth + 1);
+  const candidate = resolvePath(directory, basename(path));
+  if (!lstatSync(candidate, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    return candidate;
+  }
+  const link = readlinkSync(candidate);
+  return operationTarget(isAbsolute(link) ? link : directory + sep + link, depth + 1);
+}
+
 function existingOperationNames(
   cwd: string,
   skipPath: string,
 ): Map<string, string> {
   const found = new Map<string, string>();
+  const output = statSync(skipPath, { throwIfNoEntry: false });
   let entries: string[];
   try {
     entries = readdirSync(cwd, { recursive: true }) as unknown as string[];
@@ -301,36 +329,85 @@ function existingOperationNames(
     if (full === skipPath) continue;
     let source: string;
     try {
+      const file = statSync(full);
+      if (output && output.dev === file.dev && output.ino === file.ino &&
+          (file.nlink === 1 || realpathSync.native(full) === skipPath)) continue;
       source = readFileSync(full, "utf8");
     } catch {
       continue;
     }
-    for (const match of source.matchAll(ANY_OPERATION_NAME)) {
-      const name = match[1];
-      if (name && !found.has(name)) found.set(name, entry);
+    try {
+      for (const definition of parse(source, { noLocation: true }).definitions) {
+        if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
+        const name = definition.name?.value;
+        if (name && !found.has(name)) found.set(name, entry);
+      }
+    } catch {
+      // Retain best-effort checks for nonstandard GraphQL templates.
+      for (const match of source.matchAll(ANY_OPERATION_NAME)) {
+        const name = match[1];
+        if (name && !found.has(name)) found.set(name, entry);
+      }
     }
   }
   return found;
 }
 
-function syncOperations(options: TypesOptions, deps: TypesDeps): number {
+function readOperations(target: string) {
+  try {
+    return readFileSync(target, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return null;
+  }
+}
+
+// A completed first write becomes visible in one step on volumes with
+// hard links. Else reserve an empty file exclusively and rename over it.
+// An empty file is valid input on retry, even after an interrupted run.
+async function installNewDocument(temporary: string, target: string, source: string) {
+  try {
+    try {
+      linkSync(temporary, target);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!code || !["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS", "EISDIR"].includes(code)) {
+        throw error;
+      }
+    }
+    writeFileSync(target, "", { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    // The competing writer owns the path, even while it looks empty.
+    // Accept only an identical completed document. Never replace theirs.
+    for (let attempt = 0; ; attempt++) {
+      const current = readOperations(target);
+      if (current === source) return;
+      if (current !== "" || attempt >= 10) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+  const current = readOperations(target);
+  if (current === source) return;
+  if (current !== "") throw new Error("operations changed during generation");
+  renameSync(temporary, target);
+}
+
+async function syncOperations(options: TypesOptions, deps: TypesDeps): Promise<number> {
   if (options.noOperations) return 0;
 
   const requested = options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT;
   const outPath = resolvePath(deps.cwd, requested);
   const inside = relative(deps.cwd, outPath);
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
-  const source = generateOperationsFile();
 
-  let previous: string | null;
-  try {
-    previous = readFileSync(outPath, "utf8");
-  } catch {
-    previous = null;
-  }
-
-  const existing = existingOperationNames(deps.cwd, outPath);
-  const clashes = operationNames()
+  const target = operationTarget(outPath);
+  const previous = readOperations(target);
+  const operations = deliveryOperations(previous);
+  const source = generateOperationsFile(operations);
+  const existing = existingOperationNames(deps.cwd, target);
+  const clashes = operationNames(operations)
     .map((name) => ({ name, file: existing.get(name) }))
     .filter((clash): clash is { name: string; file: string } => !!clash.file);
   if (clashes.length > 0) {
@@ -359,15 +436,33 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
   }
 
   try {
-    mkdirSync(dirname(outPath), { recursive: true });
-    writeFileSync(outPath, source);
+    mkdirSync(dirname(target), { recursive: true });
+    // Another generator must see the previous document or the complete new
+    // one. A truncated file would look like a project without PublicPages.
+    const mode = previous === null ? undefined : statSync(target).mode & 0o777;
+    const temporary = target + "." + randomUUID() + ".tmp";
+    try {
+      writeFileSync(temporary, source, { flag: "wx", mode });
+      if (mode !== undefined) chmodSync(temporary, mode);
+      if (previous === null) {
+        await installNewDocument(temporary, target, source);
+      } else {
+        const current = readOperations(target);
+        if (current !== source) {
+          if (current !== previous) throw new Error("operations changed during generation");
+          renameSync(temporary, target);
+        }
+      }
+    } finally {
+      rmSync(temporary, { force: true });
+    }
   } catch (error) {
     throw new CliError(
       `could not write ${shown}: ${(error as Error).message}`,
       "check the path is writable, or pass --operations-out",
     );
   }
-  const names = operationNames();
+  const names = operationNames(operations);
   deps.log(`cmssy: wrote ${shown} - ${names.length} operations`);
   deps.log(`  ${names.join(", ")}`);
   return 0;
@@ -399,7 +494,7 @@ export async function runTypes(
 ): Promise<number> {
   try {
     loadEnvFiles(deps.cwd, deps.env);
-    const operationsStatus = syncOperations(options, deps);
+    const operationsStatus = await syncOperations(options, deps);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,

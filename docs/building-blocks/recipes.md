@@ -404,7 +404,7 @@ const data = await graphqlRequest(
 
 Two details the delivery API forces on you: translatable fields come back
 language-keyed (`{ en: "…" }`) once a workspace has more than one language, and
-`page.list` includes drafts and the workspace's 404 page - filter both out of a
-sitemap. Working versions of the metadata builder, the sitemap and the robots
+`fetchAllCmssyPageSummaries` includes the published 404 page. Exclude its
+ID from the sitemap. Working versions of the metadata builder, the sitemap and the robots
 file are in the
 [simple-blog example](https://github.com/cmssy-io/examples/tree/main/simple-blog/services).

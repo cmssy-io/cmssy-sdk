@@ -188,21 +188,45 @@ describe("runInit", () => {
     );
   });
 
-  it("keeps the Next pages template usable with an existing Core pin", () => {
+  it("aligns a missing adapter with an existing React SDK pin", () => {
     const { deps, cwd } = makeApp({
-      dependencies: { next: "^16.0.0", "@cmssy/core": "19.44.0" },
+      dependencies: { next: "^16.0.0", "@cmssy/react": "19.45.1" },
     });
     expect(runInit({}, deps)).toBe(0);
-    expect(readPkg(cwd).dependencies?.["@cmssy/core"]).toBe("19.44.0");
-    const pages = readFileSync(join(cwd, "services/pages.ts"), "utf8");
-    expect(pages).toContain("query PublishedPages(");
-    expect(pages).not.toContain("fetchAllCmssyPageSummaries");
+    expect(readPkg(cwd).dependencies?.["@cmssy/next"]).toBe("19.45.1");
+    expect(readPkg(cwd).dependencies?.["@cmssy/core"]).toBe("19.45.1");
   });
 
-  it("distinguishes a missing page list from an empty site in the Next template", async () => {
+  it("uses the same cursor template with old, overridden and current Core", () => {
+    for (const core of [undefined, "~19.1.1", "19.44.0", "19.45.1", "^19.46.0"]) {
+      const { deps, cwd } = makeApp({
+        dependencies: { next: "^16.0.0", ...(core && { "@cmssy/core": core }) },
+      });
+      expect(runInit({}, deps)).toBe(0);
+      if (core) expect(readPkg(cwd).dependencies?.["@cmssy/core"]).toBe(core);
+      const pages = readFileSync(join(cwd, "services/pages.ts"), "utf8");
+      expect(pages).toContain("listPage(workspaceSlug:");
+      expect(pages).not.toContain("list(workspaceSlug:");
+      expect(pages).not.toContain("fetchAllCmssyPageSummaries");
+      expect(pages).not.toContain("typedOperation");
+    }
+  });
+
+  it("follows the cursor and fails on a lost batch but accepts an empty site", async () => {
+    const items = Array.from({ length: 100 }, (_, i) => ({
+      id: String(i), slug: "/docs/" + i, publishedAt: i === 3 ? null : "2026-12-01",
+    }));
+    const response = (rows: typeof items, nextCursor: string | null) => ({
+      public: { page: { listPage: { items: rows, hasMore: !!nextCursor, nextCursor } } },
+    });
     const query = vi.fn()
-      .mockResolvedValueOnce({ public: { page: {} } })
-      .mockResolvedValueOnce({ public: { page: { list: [] } } });
+      .mockResolvedValueOnce(response(items, "more"))
+      .mockResolvedValueOnce(response([{ id: "last", slug: "/last", publishedAt: "2026-12-01" }], null))
+      .mockResolvedValueOnce(response(items, "more"))
+      .mockResolvedValueOnce(response([], null))
+      .mockResolvedValueOnce(response([], null))
+      .mockResolvedValueOnce(response(items, "more"))
+      .mockResolvedValueOnce(response(items, "more"));
     vi.doMock("@/cmssy.config", () => ({ cmssy: { workspaceSlug: "blog" } }));
     vi.doMock("@cmssy/core", () => ({
       createCmssyClient: () => ({ query }),
@@ -211,8 +235,16 @@ describe("runInit", () => {
     try {
       const template = "../../assets/init/next/services/pages.ts";
       const { publishedPaths } = await import(template);
-      await expect(publishedPaths()).rejects.toThrow(/missing.*page list/i);
+      const paths = await publishedPaths();
+      expect(paths).toHaveLength(100);
+      expect(paths.at(-1)).toEqual({ path: ["last"] });
+      expect(query).toHaveBeenNthCalledWith(
+        2, expect.stringContaining("limit: 100"),
+        { workspaceSlug: "blog", after: "more" }, { public: true, retry: "build" },
+      );
+      await expect(publishedPaths()).rejects.toThrow(/missing/i);
       await expect(publishedPaths()).resolves.toEqual([]);
+      await expect(publishedPaths()).rejects.toThrow(/cursor/i);
     } finally {
       vi.doUnmock("@cmssy/core");
       vi.doUnmock("@/cmssy.config");
