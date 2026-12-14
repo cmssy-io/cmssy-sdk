@@ -251,6 +251,16 @@ describe("runTypes", () => {
     expect(readFileSync(output, "utf8")).toBe(previous);
   });
 
+  it("refreshes model links unrelated to the operations file", async () => {
+    const { cwd, deps } = makeDeps();
+    mkdirSync(join(cwd, "cmssy"), { recursive: true });
+    const shared = join(cwd, "shared.ts");
+    writeFileSync(shared, "// old");
+    linkSync(shared, join(cwd, "cmssy/models.ts"));
+    expect(await runTypes({}, deps)).toBe(0);
+    expect(readFileSync(shared, "utf8")).toContain("Product");
+  });
+
   it("refuses shared outputs before either file is created", async () => {
     const { cwd, deps } = makeDeps();
     expect(await runTypes({ operationsOut: "cmssy/models.ts" }, deps)).toBe(1);

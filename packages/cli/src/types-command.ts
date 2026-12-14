@@ -1,7 +1,7 @@
 import { Kind, parse } from "graphql";
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync, closeSync, constants, fstatSync, openSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  chmodSync, closeSync, constants, fstatSync, ftruncateSync, openSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
@@ -418,23 +418,45 @@ async function installNewDocument(temporary: string, target: string, source: str
   renameSync(temporary, target);
 }
 
-async function syncOperations(options: TypesOptions, deps: TypesDeps, modelsPath: string): Promise<number> {
-  if (options.noOperations) return 0;
+function rejectSharedOutput(target: string, requested: string) {
+  try {
+    const models = operationTarget(requested);
+    const a = statSync(target, { throwIfNoEntry: false });
+    const b = statSync(models, { throwIfNoEntry: false });
+    // Existing files have authoritative identities. Before either exists,
+    // reserve case variants as well on platforms with case folding.
+    const shared = a && b ? a.dev === b.dev && a.ino === b.ino
+      : target === models || (!a && !b && process.platform !== "linux" &&
+          target.normalize().toUpperCase() === models.normalize().toUpperCase());
+    if (shared) throw new CliError("models and operations share a file", "choose separate outputs");
+  } catch (error) {
+    // An unusable parent cannot alias operations. Zero models need no file.
+    if ((error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
+  }
+}
 
-  const requested = options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT;
-  const outPath = resolvePath(deps.cwd, requested);
+function writeModels(path: string, source: string, operations: string) {
+  // Check the opened file before truncating it. Another process can create
+  // a hard link between the initial check and the models response.
+  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK);
+  try {
+    const file = fstatSync(fd);
+    const document = statSync(operations, { throwIfNoEntry: false });
+    if (!file.isFile() || (document && file.dev === document.dev && file.ino === document.ino)) {
+      throw new CliError("models output is not an independent file", "choose a separate --out");
+    }
+    ftruncateSync(fd);
+    writeFileSync(fd, source);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+async function syncOperations(options: TypesOptions, deps: TypesDeps, outPath: string): Promise<number> {
   const inside = relative(deps.cwd, outPath);
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
-
   const target = operationTarget(outPath);
-  // Missing outputs have no inode. Fail closed on ambiguous case-only
-  // differences, even before creation on case-insensitive volumes.
-  const document = statSync(target, { throwIfNoEntry: false });
-  const modelsFile = statSync(modelsPath, { throwIfNoEntry: false });
-  if (target.normalize().toLowerCase() === modelsPath.normalize().toLowerCase() ||
-      (document && modelsFile && document.dev === modelsFile.dev && document.ino === modelsFile.ino)) {
-    throw new CliError("models and operations share a file", "choose separate outputs");
-  }
+  rejectSharedOutput(target, resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT));
   const previous = readOperations(target);
   const operations = deliveryOperations(previous);
   const source = generateOperationsFile(operations);
@@ -536,18 +558,8 @@ export async function runTypes(
 ): Promise<number> {
   try {
     loadEnvFiles(deps.cwd, deps.env);
-    const requested = resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT);
-    // A models path with a non-directory parent cannot be an output alias.
-    // It may be unused altogether when there are no model definitions.
-    let initialModelPath = requested;
-    if (!options.noOperations) {
-      try {
-        initialModelPath = operationTarget(requested);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
-      }
-    }
-    const operationsStatus = await syncOperations(options, deps, initialModelPath);
+    const operations = resolvePath(deps.cwd, options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT);
+    const operationsStatus = options.noOperations ? 0 : await syncOperations(options, deps, operations);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,
@@ -578,12 +590,9 @@ export async function runTypes(
       return operationsStatus;
     }
 
-    const outPath = options.noOperations ? requested : operationTarget(requested);
-    if (outPath !== initialModelPath) {
-      throw new CliError("models output changed during generation", "retry with a stable output path");
-    }
-    const inside = relative(deps.cwd, requested);
-    const shown = inside && !inside.startsWith("..") ? inside : requested;
+    const outPath = resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT);
+    const inside = relative(deps.cwd, outPath);
+    const shown = inside && !inside.startsWith("..") ? inside : outPath;
     const source = generateModelTypes(models, {
       workspace,
       language: site.public.siteConfig?.defaultLanguage,
@@ -601,7 +610,7 @@ export async function runTypes(
 
     let previous: string | null;
     try {
-      previous = readFileSync(outPath, "utf8");
+      previous = readRegularDocument(outPath);
     } catch {
       previous = null;
     }
@@ -625,11 +634,8 @@ export async function runTypes(
     }
 
     mkdirSync(dirname(outPath), { recursive: true });
-    const destination = lstatSync(outPath, { throwIfNoEntry: false });
-    if (!options.noOperations && destination && (!destination.isFile() || destination.nlink > 1)) {
-      throw new CliError("models output is not an independent file", "choose a separate --out");
-    }
-    writeFileSync(outPath, source);
+    if (options.noOperations) writeFileSync(outPath, source);
+    else writeModels(outPath, source, operations);
 
     const fieldCount = models.reduce(
       (total, model) => total + model.fields.length,
