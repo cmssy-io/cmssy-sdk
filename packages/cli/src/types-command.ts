@@ -418,7 +418,7 @@ async function installNewDocument(temporary: string, target: string, source: str
   renameSync(temporary, target);
 }
 
-async function syncOperations(options: TypesOptions, deps: TypesDeps): Promise<number> {
+async function syncOperations(options: TypesOptions, deps: TypesDeps, modelsPath: string): Promise<number> {
   if (options.noOperations) return 0;
 
   const requested = options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT;
@@ -427,6 +427,14 @@ async function syncOperations(options: TypesOptions, deps: TypesDeps): Promise<n
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
 
   const target = operationTarget(outPath);
+  // Compare canonical destinations even for missing files, then check for
+  // hard links. Both outputs must be independent before either is written.
+  const document = statSync(target, { throwIfNoEntry: false });
+  const modelsFile = statSync(modelsPath, { throwIfNoEntry: false });
+  if (target === modelsPath || (document && modelsFile &&
+      document.dev === modelsFile.dev && document.ino === modelsFile.ino)) {
+    throw new CliError("models and operations share a file", "choose separate outputs");
+  }
   const previous = readOperations(target);
   const operations = deliveryOperations(previous);
   const source = generateOperationsFile(operations);
@@ -528,7 +536,9 @@ export async function runTypes(
 ): Promise<number> {
   try {
     loadEnvFiles(deps.cwd, deps.env);
-    const operationsStatus = await syncOperations(options, deps);
+    const requested = resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT);
+    const outPath = options.noOperations ? requested : operationTarget(requested);
+    const operationsStatus = await syncOperations(options, deps, outPath);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,
@@ -559,10 +569,8 @@ export async function runTypes(
       return operationsStatus;
     }
 
-    const requested = options.out?.trim() || DEFAULT_OUT;
-    const outPath = resolvePath(deps.cwd, requested);
-    const inside = relative(deps.cwd, outPath);
-    const shown = inside && !inside.startsWith("..") ? inside : outPath;
+    const inside = relative(deps.cwd, requested);
+    const shown = inside && !inside.startsWith("..") ? inside : requested;
     const source = generateModelTypes(models, {
       workspace,
       language: site.public.siteConfig?.defaultLanguage,
@@ -603,15 +611,6 @@ export async function runTypes(
       return 1;
     }
 
-    if (!options.noOperations) {
-      const operations = resolvePath(deps.cwd, options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT);
-      const document = statSync(operations, { throwIfNoEntry: false });
-      const modelsFile = statSync(outPath, { throwIfNoEntry: false });
-      if (operations === outPath || (document && modelsFile &&
-          document.dev === modelsFile.dev && document.ino === modelsFile.ino)) {
-        throw new CliError("models and operations share a file", "choose separate outputs");
-      }
-    }
     mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, source);
 
