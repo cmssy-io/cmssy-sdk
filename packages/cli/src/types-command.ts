@@ -297,6 +297,9 @@ function operationTarget(path: string, depth = 0, parentDirectory = false): stri
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const parent = dirname(path);
+  if (parentDirectory && basename(path) === "." && parent !== path) {
+    return operationTarget(parent, depth, true);
+  }
   if (parent === path || depth > 64 || ["..", "."].includes(basename(path))) {
     throw new Error("Cannot resolve operations path");
   }
