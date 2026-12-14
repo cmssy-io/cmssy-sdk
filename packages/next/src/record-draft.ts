@@ -4,12 +4,17 @@ import {
   CMSSY_RECORD_DRAFT_PROXY_HEADER,
   resolveCmssyRecordDraft,
   type CmssyConfig,
-  type CmssyNumericDraftField,
+  type CmssyNumericDraftFields,
   type CmssyRecordDraftReason,
   type CmssyRecordDraftResult,
   type ResolvedCmssyRecordDraft,
 } from "@cmssy/core";
 import { perRequest } from "./per-request";
+
+type DraftOptions<Data, K extends string | readonly string[]> = {
+  locale?: string;
+  numericFields?: CmssyNumericDraftFields<Data, K>;
+};
 
 export interface ApplyCmssyRecordDraftOptions<Key extends string = never> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
@@ -75,11 +80,11 @@ function refused<T>(
 
 async function resolve<
   T extends { id: string; data: unknown },
-  K extends string,
+  K extends string | readonly string[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"], K>>,
+  options: DraftOptions<T["data"], K>,
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   try {
     if (!(await draftMode()).isEnabled) {
@@ -99,7 +104,9 @@ async function resolve<
       header: requestHeaders.get(CMSSY_RECORD_DRAFT_HEADER),
       proxy: requestHeaders.get(CMSSY_RECORD_DRAFT_PROXY_HEADER),
       draftSecret: config.draftSecret,
-      numericFields: options.numericFields ?? [],
+      ...(options.numericFields
+        ? { numericFields: options.numericFields }
+        : {}),
       ...(options.locale === undefined ? {} : { locale: options.locale }),
     });
   } catch {
@@ -128,30 +135,11 @@ function note(applied: CmssyRecordDraftResult): void {
 
 export async function withCmssyRecordDraft<
   T extends { id: string; data: unknown },
+  const K extends string | readonly string[] = readonly string[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options?: ApplyCmssyRecordDraftOptions<
-    CmssyNumericDraftField<T["data"], string>
-  >,
-): Promise<ResolvedCmssyRecordDraft<T>>;
-export async function withCmssyRecordDraft<
-  T extends { id: string; data: unknown },
-  const K extends string = string,
->(
-  config: Pick<CmssyConfig, "draftSecret">,
-  record: T,
-  options?: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"], K>>,
-): Promise<ResolvedCmssyRecordDraft<T>>;
-export async function withCmssyRecordDraft<
-  T extends { id: string; data: unknown },
-  const K extends string = string,
->(
-  config: Pick<CmssyConfig, "draftSecret">,
-  record: T,
-  options: ApplyCmssyRecordDraftOptions<
-    CmssyNumericDraftField<T["data"], K>
-  > = {},
+  options: DraftOptions<T["data"], K> = {},
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   const resolved = await resolve<T, K>(config, record, options);
   note(resolved.applied);
@@ -160,30 +148,11 @@ export async function withCmssyRecordDraft<
 
 export async function applyCmssyRecordDraft<
   T extends { id: string; data: unknown },
+  const K extends string | readonly string[] = readonly string[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options?: ApplyCmssyRecordDraftOptions<
-    CmssyNumericDraftField<T["data"], string>
-  >,
-): Promise<T>;
-export async function applyCmssyRecordDraft<
-  T extends { id: string; data: unknown },
-  const K extends string = string,
->(
-  config: Pick<CmssyConfig, "draftSecret">,
-  record: T,
-  options?: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"], K>>,
-): Promise<T>;
-export async function applyCmssyRecordDraft<
-  T extends { id: string; data: unknown },
-  const K extends string = string,
->(
-  config: Pick<CmssyConfig, "draftSecret">,
-  record: T,
-  options: ApplyCmssyRecordDraftOptions<
-    CmssyNumericDraftField<T["data"], K>
-  > = {},
+  options: DraftOptions<T["data"], K> = {},
 ): Promise<T> {
   return (await withCmssyRecordDraft<T, K>(config, record, options)).record;
 }

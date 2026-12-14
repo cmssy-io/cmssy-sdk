@@ -517,6 +517,29 @@ describe("resolveCmssyRecordDraft", () => {
     overlayCmssyRecordDraft(mixed, draft, [key]);
   });
 
+  it("retains record types through wrappers and infers mixed dictionary keys", () => {
+    const wrap =
+      <A extends unknown[], R>(fn: (...args: A) => R) =>
+      (...args: A) =>
+        fn(...args);
+    const overlay = wrap(overlayCmssyRecordDraft);
+    const draft = { values: { price: "5", fee: "1" } };
+    enum Key {
+      Price = "price",
+    }
+    const row: { data: { [key: string]: number; flag: 0 | 1 } } = {
+      data: { price: 1, fee: 2, flag: 0 },
+    };
+    expect(
+      overlayCmssyRecordDraft(row, draft, [Key.Price, "fee"])?.fields,
+    ).toEqual(["price", "fee"]);
+    const title: string | undefined = overlay({ data: { title: "ok" } }, draft)
+      ?.record.data.title;
+    expect(title).toBe("ok");
+    // @ts-expect-error a wrapper cannot widen the flag
+    overlay(row, draft, ["flag"]);
+  });
+
   it("allows zero only for existing numbers in the opt-in list", () => {
     const target: { data: Record<string, unknown> } = {
       data: { price: 669, nullable: null, text: "669", stock: 25 },
