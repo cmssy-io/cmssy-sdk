@@ -1074,7 +1074,9 @@ type BlockUsageRow {
   historyCount: Int
   layoutDraftCount: Int!
   layoutPublishedCount: Int!
+  pageCount: Int!
   pages: [BlockUsagePage!]!
+  pagesTruncated: Boolean!
   publishedCount: Int!
   registered: Boolean!
   type: String!
