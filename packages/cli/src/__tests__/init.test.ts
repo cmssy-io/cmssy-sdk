@@ -199,20 +199,40 @@ describe("runInit", () => {
     expect(pages).not.toContain("fetchAllCmssyPageSummaries");
   });
 
-  it("distinguishes a missing page list from an empty site in the Next template", async () => {
-    const query = vi.fn()
-      .mockResolvedValueOnce({ public: { page: {} } })
-      .mockResolvedValueOnce({ public: { page: { list: [] } } });
+  it("uses paged summaries for new projects and current Core pins", () => {
+    for (const core of [undefined, "19.45.1", "^19.46.0"]) {
+      const { deps, cwd } = makeApp({
+        dependencies: { next: "^16.0.0", ...(core && { "@cmssy/core": core }) },
+      });
+      expect(runInit({}, deps)).toBe(0);
+      const pages = readFileSync(join(cwd, "services/pages.ts"), "utf8");
+      expect(pages).toContain("fetchAllCmssyPageSummaries");
+      expect(pages).not.toContain("list(workspaceSlug:");
+    }
+  });
+
+  it("fails on a lost batch but accepts an empty site and paths from later batches", async () => {
+    const read = vi.fn()
+      .mockRejectedValueOnce(new Error("lost continuation"))
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(Array.from({ length: 101 }, (_, i) => ({
+        slug: "/docs/" + i, publishedAt: i === 3 ? null : "2026-12-01",
+      })));
     vi.doMock("@/cmssy.config", () => ({ cmssy: { workspaceSlug: "blog" } }));
     vi.doMock("@cmssy/core", () => ({
-      createCmssyClient: () => ({ query }),
-      typedOperation: (document: string) => document,
+      fetchAllCmssyPageSummaries: read,
     }));
     try {
       const template = "../../assets/init/next/services/pages.ts";
       const { publishedPaths } = await import(template);
-      await expect(publishedPaths()).rejects.toThrow(/missing.*page list/i);
+      await expect(publishedPaths()).rejects.toThrow(/lost continuation/);
       await expect(publishedPaths()).resolves.toEqual([]);
+      const paths = await publishedPaths();
+      expect(paths).toHaveLength(100);
+      expect(paths.at(-1)).toEqual({ path: ["docs", "100"] });
+      expect(read).toHaveBeenCalledWith(
+        { workspaceSlug: "blog" }, { retry: "build" },
+      );
     } finally {
       vi.doUnmock("@cmssy/core");
       vi.doUnmock("@/cmssy.config");

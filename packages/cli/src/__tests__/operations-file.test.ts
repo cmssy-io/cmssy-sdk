@@ -63,8 +63,10 @@ describe("generateOperationsFile", () => {
     expect(operationNames()).toHaveLength(CMSSY_DELIVERY_OPERATIONS.length);
     expect(operationNames()).toContain("PublicSiteConfig");
     expect(operationNames()).toContain("SubmitForm");
-    expect(operationNames()).toContain("PublicPages");
-    expect(operationNames()).not.toContain("PublicPageSummaries");
+    expect(operationNames()).toContain("PublicPageSummaries");
+    expect(operationNames()).not.toContain("PublicPages");
+    expect(generateOperationsFile()).toContain("listPage(workspaceSlug:");
+    expect(generateOperationsFile()).not.toContain("list(workspaceSlug:");
     expect(operationNames()).not.toContain("PublicPagesByType");
   });
 
@@ -89,6 +91,18 @@ describe("cmssy types, operations half", () => {
     expect(fetchCalls).toHaveLength(0);
     expect(code).toBe(1);
     expect(lines.join("\n")).toContain("13 operations");
+  });
+
+  it("keeps the previous array document until its consumer migrates", async () => {
+    const cwd = app();
+    write(cwd, OPS, "query PublicPages($workspaceSlug: String!) { public { page { list(workspaceSlug: $workspaceSlug) { slug } } } }");
+    await runTypes({}, deps(cwd).deps);
+    const retained = readFileSync(join(cwd, OPS), "utf8");
+    expect(parsedNames(retained)).toContain("PublicPages");
+    expect(parsedNames(retained)).not.toContain("PublicPageSummaries");
+    expect(retained).toContain("list(workspaceSlug:");
+    await runTypes({}, deps(cwd).deps);
+    expect(readFileSync(join(cwd, OPS), "utf8")).toEqual(retained);
   });
 
   it("rewrites an edited file instead of protecting it", async () => {

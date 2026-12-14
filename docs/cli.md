@@ -319,11 +319,22 @@ cmssy app performs, as `.graphql` documents your own codegen types like any
 other file.
 
 ```text
-PublicSiteConfig       PublicPage         PublicPageById     PublicPages
+PublicSiteConfig       PublicPage         PublicPageById     PublicPageSummaries
 PublicPageMeta         PublicPageLayouts  PublicPageLayoutKey
 PublicPageLayoutsByKey PublicModelRecords PublicRecordsByIds
 PublicForm             SubmitForm         BuyerPrices
 ```
+
+New projects use `PublicPageSummaries` with `public.page.listPage`. For
+static paths and sitemaps, call `fetchAllCmssyPageSummaries` from
+`@cmssy/core` 19.45.1 or later. Each batch counts as a delivery request.
+Deploy the paginated delivery schema before upgrading a self-hosted site.
+
+An existing operations file that declares `PublicPages` keeps the array
+operation. After replacing uses of `PublicPagesDocument`, remove that
+operation from the file, run `cmssy types` and regenerate your GraphQL
+types. The Next template keeps the old read when it cannot verify that
+the project's Core version supports the helper.
 
 **Point your codegen at it, or nothing reads it.** The generated file lives
 outside the `graphql/` tree most apps glob:

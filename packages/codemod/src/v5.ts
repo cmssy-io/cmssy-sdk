@@ -70,9 +70,9 @@ const REACT_INTERNAL =
 export const RETIRED_SYMBOLS: Record<string, string> = {
   buildCmssyMetadata: "your generateMetadata, querying public.page.get",
   BuildCmssyMetadataOptions: "your generateMetadata, querying public.page.get",
-  createCmssySitemap: "your app/sitemap.ts, querying public.page.list",
-  CreateCmssySitemapOptions: "your app/sitemap.ts, querying public.page.list",
-  CmssySitemapContext: "your app/sitemap.ts, querying public.page.list",
+  createCmssySitemap: "your app/sitemap.ts, using fetchAllCmssyPageSummaries",
+  CreateCmssySitemapOptions: "your app/sitemap.ts, using fetchAllCmssyPageSummaries",
+  CmssySitemapContext: "your app/sitemap.ts, using fetchAllCmssyPageSummaries",
   createCmssyRobots: "your app/robots.ts",
   CreateCmssyRobotsOptions: "your app/robots.ts",
   createCmssyNotFound: "your app/not-found.tsx",

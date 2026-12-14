@@ -57,7 +57,19 @@ interface InitFile {
 
 const CACHE_COMPONENTS_ASSETS = "next-cache-components";
 
-function frameworkFiles(framework: FrameworkDef, root: string): InitFile[] {
+// Do not import a helper missing from an existing Core pin. Fresh installs
+// get the CLI's own version. Treat aliases and unknown ranges conservatively.
+function supportsPageSummaries(pkg: PackageManifest): boolean {
+  const core = pkg.dependencies?.["@cmssy/core"] ?? pkg.devDependencies?.["@cmssy/core"];
+  if (core === undefined) return true;
+  const version = /^[~^]?(\d+)\.(\d+)\.(\d+)$/.exec(core);
+  if (!version) return false;
+  const major = Number(version[1]);
+  const minor = Number(version[2]);
+  return major > 19 || (major === 19 && (minor > 45 || (minor === 45 && Number(version[3]) >= 1)));
+}
+
+function frameworkFiles(framework: FrameworkDef, root: string, pkg: PackageManifest): InitFile[] {
   const isNext = framework.name === "next";
   const srcPrefix = isNext ? nextSrcPrefix(root) : "";
   const cacheComponents = isNext && nextUsesCacheComponents(root);
@@ -73,7 +85,9 @@ function frameworkFiles(framework: FrameworkDef, root: string): InitFile[] {
         "the variables the config reads - copy it to .env.local and fill them in",
     },
     ...framework.files.map(({ path, purpose, cacheComponentsPurpose }) => ({
-      asset: assetOf(path),
+      asset: isNext && path === "services/pages.ts" && !supportsPageSummaries(pkg)
+        ? "next-legacy-pages.ts"
+        : assetOf(path),
       target: isNext ? `${srcPrefix}${path}` : path,
       purpose: (cacheComponents && cacheComponentsPurpose) || purpose,
     })),
@@ -255,7 +269,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
 
     const written: string[] = [];
     const skipped: string[] = [];
-    for (const file of frameworkFiles(framework, root)) {
+    for (const file of frameworkFiles(framework, root, pkg)) {
       const target = join(root, file.target);
       if (existsSync(target) && !options.force) {
         skipped.push(file.target);
@@ -337,7 +351,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
     let step = 1;
     if (added.length > 0) log(`  ${step++}. ${detectInstallCommand(root)}`);
     log(`  ${step++}. npx @cmssy/cli@latest link --token cs_...`);
-    const registry = frameworkFiles(framework, root).find((file) =>
+    const registry = frameworkFiles(framework, root, pkg).find((file) =>
       file.target.endsWith("cmssy/blocks.ts"),
     );
     log(`  ${step}. add your blocks to ${registry?.target} and publish a page`);

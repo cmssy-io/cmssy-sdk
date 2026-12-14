@@ -13,6 +13,7 @@ import {
 } from "./model-types";
 import {
   DEFAULT_OPERATIONS_OUT,
+  deliveryOperations,
   generateOperationsFile,
   operationNames,
 } from "./operations-file";
@@ -320,7 +321,6 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
   const outPath = resolvePath(deps.cwd, requested);
   const inside = relative(deps.cwd, outPath);
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
-  const source = generateOperationsFile();
 
   let previous: string | null;
   try {
@@ -329,8 +329,10 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
     previous = null;
   }
 
+  const operations = deliveryOperations(previous);
+  const source = generateOperationsFile(operations);
   const existing = existingOperationNames(deps.cwd, outPath);
-  const clashes = operationNames()
+  const clashes = operationNames(operations)
     .map((name) => ({ name, file: existing.get(name) }))
     .filter((clash): clash is { name: string; file: string } => !!clash.file);
   if (clashes.length > 0) {
@@ -367,7 +369,7 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
       "check the path is writable, or pass --operations-out",
     );
   }
-  const names = operationNames();
+  const names = operationNames(operations);
   deps.log(`cmssy: wrote ${shown} - ${names.length} operations`);
   deps.log(`  ${names.join(", ")}`);
   return 0;

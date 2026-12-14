@@ -84,9 +84,9 @@ it past the cursor. The all-pages helper restores editor order after the last
 batch. Publishing and unpublishing can still change the set between requests. Each batch is a metered delivery request.
 The all-pages helper follows cursors in batches of 100 and skips the count.
 A duplicate route or page ID fails the all-pages read. Retry from the beginning
-once edits have settled. The CLI keeps the legacy array query for projects
-that pin an older Core or backend. Import the new helpers explicitly after
-deploying `public.page.listPage`.
+once edits have settled. Core 19.45.1 also rejects an empty continuation.
+Deploy `public.page.listPage` before using the helpers. See the [CLI
+migration steps](../cli.md#the-delivery-operations) for older generated documents.
 
 ## Write these yourself
 

@@ -6,6 +6,13 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.46.0
+
+New Next apps use paginated page summaries. New operations files include
+`PublicPageSummaries`. Existing `PublicPages` documents stay compatible.
+For a self-hosted installation, deploy `public.page.listPage` before creating
+a new project. See the [migration steps](docs/cli.md#the-delivery-operations).
+
 ## 19.45.1
 
 **No migration required.** If the API reports more pages but the next

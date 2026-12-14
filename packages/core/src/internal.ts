@@ -63,5 +63,6 @@ export { cmssyEditCredentialMatches } from "./edit-request";
 export { cmssyCspHeaders, toCspOrigin } from "./csp";
 export { isDevelopment } from "./config";
 
+export { PUBLIC_PAGES_QUERY } from "./content/content-client";
 export { CMSSY_DELIVERY_OPERATIONS } from "./data/delivery-operations";
 export { layoutRegionIds } from "./layout";
