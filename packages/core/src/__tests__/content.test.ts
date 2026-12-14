@@ -916,6 +916,20 @@ describe("fetchPages", () => {
         items: slugs.map(row), nextCursor, hasMore: nextCursor !== null,
       } } } } });
 
+    it("confirms stable routes across independent uncached scans", async () => {
+      const fetch = vi.fn<FetchLike>()
+        .mockImplementationOnce(batch(["/first"], "one"))
+        .mockImplementationOnce(batch(["/second"]))
+        .mockImplementationOnce(batch(["/first"], "two"))
+        .mockImplementationOnce(batch(["/second"]));
+      const pages = await fetchPages(config, { fetch, verifyRoutes: true });
+      expect(pages.map((page) => page.slug)).toEqual(["/first", "/second"]);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      for (const [, init] of fetch.mock.calls) {
+        expect(init).toMatchObject({ cache: "no-store" });
+      }
+    });
+
     it("restarts once after a vanished continuation", async () => {
       const fetch = vi.fn<FetchLike>()
         .mockImplementationOnce(batch(["/first"], "next"))
@@ -936,10 +950,10 @@ describe("fetchPages", () => {
       expect(fetch).toHaveBeenCalledTimes(4);
     });
 
-    it("halves a rejected window only on an explicit delivery budget error", async () => {
+    it.each([200, 400])("halves an explicitly rejected delivery window (HTTP %i)", async (status) => {
       const fetch = vi.fn<FetchLike>()
         .mockResolvedValueOnce({
-          ok: false, status: 400, json: async () => ({
+          ok: status === 200, status, json: async () => ({
             errors: [{ message: "Query is too expensive: 903 exceeds the delivery budget of 500 per request." }],
           }),
         })

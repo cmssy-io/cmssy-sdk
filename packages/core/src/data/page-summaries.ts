@@ -4,7 +4,7 @@ import type {
   FetchPageOptions,
 } from "../content/content-client";
 import { typedOperation } from "./document";
-import { CmssyRequestError } from "./http";
+import { CmssyGraphqlError, CmssyRequestError } from "./http";
 import { graphqlRequest } from "./graphql-request";
 
 type ReadOptions = Pick<FetchPageOptions, "fetch" | "signal" | "retry">;
@@ -129,7 +129,17 @@ export async function fetchAllCmssyPageSummaries(
     verifyRoutes?: boolean;
   } = {},
 ): Promise<CmssyPageSummary[]> {
-  const options = { fetch, signal, retry };
+  const transport = fetch ?? globalThis.fetch;
+  const options: ReadOptions = {
+    signal,
+    retry,
+    fetch: verifyRoutes && transport
+      ? (url, init) => {
+          const request = { ...init, cache: "no-store" as const };
+          return transport(url, request);
+        }
+      : fetch,
+  };
   let limit = 100;
   let restarted = false;
   for (;;) {
@@ -147,7 +157,9 @@ export async function fetchAllCmssyPageSummaries(
         restarted = true;
         continue;
       }
-      if (limit > 1 && error instanceof CmssyRequestError && error.status === 400 &&
+      if (limit > 1 &&
+          (error instanceof CmssyGraphqlError ||
+            (error instanceof CmssyRequestError && error.status === 400)) &&
           /Query is too expensive: \d+ exceeds the delivery budget of \d+ per request\./.test(error.message)) {
         limit = Math.floor(limit / 2);
         continue;

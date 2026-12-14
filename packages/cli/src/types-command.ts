@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
-import { dirname, relative, resolve as resolvePath } from "node:path";
+import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
 
 import { DEFAULT_CMSSY_API_URL, createRetryingFetch } from "@cmssy/core";
 
@@ -287,19 +287,24 @@ const SKIP_DIRS = new Set([
 const ANY_OPERATION_NAME =
   /^\s*(?:query|mutation|subscription)\s+([A-Za-z_]\w*)/gm;
 
-// Resolve once, before reading. Replacing a symlink would leave the
-// shared document stale. realpath alone cannot resolve a missing target.
-function operationTarget(path: string): string {
-  const links = new Set<string>();
-  let file = path;
-  for (;;) {
-    if (links.has(file) || links.size > 40) throw new Error("Circular operations symlink");
-    links.add(file);
-    const stat = lstatSync(file, { throwIfNoEntry: false });
-    if (!stat) return file;
-    if (!stat.isSymbolicLink()) return realpathSync(file);
-    file = resolvePath(realpathSync(dirname(file)), readlinkSync(file));
+// Let the OS resolve links before "..". For new files, pin the existing
+// directory as well, even when the requested path is a dangling symlink.
+function operationTarget(path: string, depth = 0): string {
+  try {
+    return realpathSync.native(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+  const parent = dirname(path);
+  if (parent === path || depth > 64 || ["..", "."].includes(basename(path))) {
+    throw new Error("Cannot resolve operations path");
+  }
+  const directory = operationTarget(parent, depth + 1);
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    return resolvePath(directory, basename(path));
+  }
+  const link = readlinkSync(path);
+  return operationTarget(isAbsolute(link) ? link : directory + sep + link, depth + 1);
 }
 
 function existingOperationNames(
@@ -307,6 +312,7 @@ function existingOperationNames(
   skipPath: string,
 ): Map<string, string> {
   const found = new Map<string, string>();
+  const output = statSync(skipPath, { throwIfNoEntry: false });
   let entries: string[];
   try {
     entries = readdirSync(cwd, { recursive: true }) as unknown as string[];
@@ -321,7 +327,8 @@ function existingOperationNames(
     if (full === skipPath) continue;
     let source: string;
     try {
-      if (operationTarget(full) === skipPath) continue;
+      const file = statSync(full);
+      if (output && output.dev === file.dev && output.ino === file.ino) continue;
       source = readFileSync(full, "utf8");
     } catch {
       continue;
@@ -391,7 +398,9 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
     try {
       writeFileSync(temporary, source, { flag: "wx", mode });
       if (mode !== undefined) chmodSync(temporary, mode);
-      renameSync(temporary, target);
+      // Never replace a document created after our initial read.
+      if (previous === null) linkSync(temporary, target);
+      else renameSync(temporary, target);
     } finally {
       rmSync(temporary, { force: true });
     }
