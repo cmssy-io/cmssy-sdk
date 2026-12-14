@@ -97,8 +97,8 @@ type SafeFields<Data> =
   | CompatibleKey<Data, keyof Data & string>
   | CompatibleKey<Data, KnownFields<Data>>;
 
-export type CmssyNumericDraftField<Data, K extends string> =
-  K & (unknown extends Data
+export type CmssyNumericDraftField<Data, K extends string> = K &
+  (unknown extends Data
     ? string
     : SafeFields<NonNullable<Data>> | CompatibleKey<NonNullable<Data>, K>);
 
@@ -300,6 +300,19 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
   );
 }
 
+export function overlayCmssyRecordDraft<T extends { data: unknown }>(
+  record: T,
+  draft: Pick<CmssyRecordDraft, "values">,
+  numericFields?: readonly CmssyNumericDraftField<T["data"], string>[],
+): { record: T; fields: string[] } | null;
+export function overlayCmssyRecordDraft<
+  T extends { data: unknown },
+  const K extends string = string,
+>(
+  record: T,
+  draft: Pick<CmssyRecordDraft, "values">,
+  numericFields?: readonly CmssyNumericDraftField<T["data"], K>[],
+): { record: T; fields: string[] } | null;
 export function overlayCmssyRecordDraft<
   T extends { data: unknown },
   const K extends string = string,
@@ -337,6 +350,21 @@ export function overlayCmssyRecordDraft<
   return { record: { ...record, data }, fields };
 }
 
+export async function resolveCmssyRecordDraft<
+  T extends { id: string; data: unknown },
+>(
+  record: T,
+  input: ResolveCmssyRecordDraftInput<
+    CmssyNumericDraftField<T["data"], string>
+  >,
+): Promise<ResolvedCmssyRecordDraft<T>>;
+export async function resolveCmssyRecordDraft<
+  T extends { id: string; data: unknown },
+  const K extends string = string,
+>(
+  record: T,
+  input: ResolveCmssyRecordDraftInput<CmssyNumericDraftField<T["data"], K>>,
+): Promise<ResolvedCmssyRecordDraft<T>>;
 export async function resolveCmssyRecordDraft<
   T extends { id: string; data: unknown },
   const K extends string = string,

@@ -128,6 +128,23 @@ function note(applied: CmssyRecordDraftResult): void {
 
 export async function withCmssyRecordDraft<
   T extends { id: string; data: unknown },
+>(
+  config: Pick<CmssyConfig, "draftSecret">,
+  record: T,
+  options?: ApplyCmssyRecordDraftOptions<
+    CmssyNumericDraftField<T["data"], string>
+  >,
+): Promise<ResolvedCmssyRecordDraft<T>>;
+export async function withCmssyRecordDraft<
+  T extends { id: string; data: unknown },
+  const K extends string = string,
+>(
+  config: Pick<CmssyConfig, "draftSecret">,
+  record: T,
+  options?: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"], K>>,
+): Promise<ResolvedCmssyRecordDraft<T>>;
+export async function withCmssyRecordDraft<
+  T extends { id: string; data: unknown },
   const K extends string = string,
 >(
   config: Pick<CmssyConfig, "draftSecret">,
@@ -141,6 +158,23 @@ export async function withCmssyRecordDraft<
   return resolved;
 }
 
+export async function applyCmssyRecordDraft<
+  T extends { id: string; data: unknown },
+>(
+  config: Pick<CmssyConfig, "draftSecret">,
+  record: T,
+  options?: ApplyCmssyRecordDraftOptions<
+    CmssyNumericDraftField<T["data"], string>
+  >,
+): Promise<T>;
+export async function applyCmssyRecordDraft<
+  T extends { id: string; data: unknown },
+  const K extends string = string,
+>(
+  config: Pick<CmssyConfig, "draftSecret">,
+  record: T,
+  options?: ApplyCmssyRecordDraftOptions<CmssyNumericDraftField<T["data"], K>>,
+): Promise<T>;
 export async function applyCmssyRecordDraft<
   T extends { id: string; data: unknown },
   const K extends string = string,

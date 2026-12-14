@@ -496,6 +496,13 @@ describe("resolveCmssyRecordDraft", () => {
     const draft = { values: { price: "5" } };
     // @ts-expect-error an explicit price-only allowlist must not accept fee
     overlayCmssyRecordDraft<typeof row, "price">(row, draft, ["fee"]);
+    enum Key {
+      Price = "price",
+    }
+    expect(
+      overlayCmssyRecordDraft(row, draft, [Key.Price, "fee"])?.record.data
+        .price,
+    ).toBe(5);
     const show = <K extends "price" | "fee">(key: K) =>
       overlayCmssyRecordDraft(row, draft, [key]);
     expect(show("price")?.record.data.price).toBe(5);
