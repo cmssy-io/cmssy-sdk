@@ -422,7 +422,7 @@ describe("resolveCmssyRecordDraft", () => {
       header: await header(),
       draftSecret: SECRET,
       now: NOW,
-      numericFields: ["price"],
+      numericFields: ["price"] as const,
     };
     const result = await resolveCmssyRecordDraft(record, input);
     expect(result.record.data).toEqual({ title: "New", price: 2 });
@@ -435,8 +435,20 @@ describe("resolveCmssyRecordDraft", () => {
     expect(other.record).toBe(record);
   });
 
+  it("rejects numeric literal unions and malformed JavaScript options", () => {
+    const target = { data: { price: 0 as 0 | 1, ice: 4, discount: 5 } };
+    const draft = { values: { price: "2", ice: "99", discount: "0" } };
+    // @ts-expect-error a signed amount could be outside the literal union
+    overlayCmssyRecordDraft(target, draft, ["price"]);
+    // @ts-expect-error JavaScript callers may supply a string by mistake
+    expect(overlayCmssyRecordDraft(target, draft, "price")?.fields).toEqual([]);
+    expect(
+      overlayCmssyRecordDraft(target, draft, ["discount"])?.record.data,
+    ).toEqual({ price: 0, ice: 4, discount: 0 });
+  });
+
   it("allows zero only for existing numbers in the opt-in list", () => {
-    const target = {
+    const target: { data: Record<string, unknown> } = {
       data: { price: 669, nullable: null, text: "669", stock: 25 },
     };
     const values = {

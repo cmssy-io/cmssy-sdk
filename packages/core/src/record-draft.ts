@@ -53,9 +53,24 @@ export type CmssyRecordDraftCheck =
       reason: "no-secret" | "malformed" | "token-expired" | "token-invalid";
     };
 
-export interface ResolveCmssyRecordDraftInput {
+// Do not return a new amount typed as a numeric literal or branded value.
+// A field must accept any number in every member of a record union.
+type RejectingMembers<Data, Key extends keyof Data> = Data extends unknown
+  ? number extends Data[Key]
+    ? never
+    : Data
+  : never;
+type NumericField<Data> = unknown extends Data
+  ? string
+  : {
+      [K in keyof Data & string]-?: [RejectingMembers<Data, K>] extends [never]
+        ? K
+        : never;
+    }[keyof Data & string];
+
+export interface ResolveCmssyRecordDraftInput<Data = unknown> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
-  numericFields?: readonly string[];
+  numericFields?: readonly NumericField<Data>[];
   header: string | null | undefined;
   proxy?: string | null;
   draftSecret: string;
@@ -254,14 +269,17 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
 export function overlayCmssyRecordDraft<T extends { data: unknown }>(
   record: T,
   draft: Pick<CmssyRecordDraft, "values">,
-  numericFields: readonly string[] = [],
+  numericFields: readonly NumericField<T["data"]>[] = [],
 ): { record: T; fields: string[] } | null {
   const stored = record.data;
   if (!isObject(stored)) return null;
+  const numeric = new Set<string>(
+    Array.isArray(numericFields) ? numericFields : [],
+  );
   const data = { ...stored };
   const fields: string[] = [];
   for (const [key, value] of Object.entries(draft.values)) {
-    if (numericFields.includes(key)) {
+    if (numeric.has(key)) {
       if (
         key === "__proto__" ||
         !Object.prototype.hasOwnProperty.call(stored, key) ||
@@ -286,7 +304,7 @@ export async function resolveCmssyRecordDraft<
   T extends { id: string; data: unknown },
 >(
   record: T,
-  input: ResolveCmssyRecordDraftInput,
+  input: ResolveCmssyRecordDraftInput<T["data"]>,
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   const refused = (
     reason?: CmssyRecordDraftReason,

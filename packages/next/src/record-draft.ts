@@ -4,15 +4,16 @@ import {
   CMSSY_RECORD_DRAFT_PROXY_HEADER,
   resolveCmssyRecordDraft,
   type CmssyConfig,
+  type ResolveCmssyRecordDraftInput,
   type CmssyRecordDraftReason,
   type CmssyRecordDraftResult,
   type ResolvedCmssyRecordDraft,
 } from "@cmssy/core";
 import { perRequest } from "./per-request";
 
-export interface ApplyCmssyRecordDraftOptions {
+export interface ApplyCmssyRecordDraftOptions<Data = unknown> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
-  numericFields?: readonly string[];
+  numericFields?: ResolveCmssyRecordDraftInput<Data>["numericFields"];
   locale?: string;
 }
 
@@ -77,7 +78,7 @@ function refused<T>(
 async function resolve<T extends { id: string; data: unknown }>(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: ApplyCmssyRecordDraftOptions,
+  options: ApplyCmssyRecordDraftOptions<T["data"]>,
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   try {
     if (!(await draftMode()).isEnabled) {
@@ -129,7 +130,7 @@ export async function withCmssyRecordDraft<
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: ApplyCmssyRecordDraftOptions = {},
+  options: ApplyCmssyRecordDraftOptions<T["data"]> = {},
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   const resolved = await resolve(config, record, options);
   note(resolved.applied);
@@ -141,7 +142,7 @@ export async function applyCmssyRecordDraft<
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: ApplyCmssyRecordDraftOptions = {},
+  options: ApplyCmssyRecordDraftOptions<T["data"]> = {},
 ): Promise<T> {
   return (await withCmssyRecordDraft(config, record, options)).record;
 }
