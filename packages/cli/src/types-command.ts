@@ -330,6 +330,7 @@ function existingOperationNames(
     let source: string;
     try {
       const file = statSync(full);
+      if (!file.isFile()) continue;
       if (output && output.dev === file.dev && output.ino === file.ino &&
           (file.nlink === 1 || realpathSync.native(full) === skipPath)) continue;
       source = readFileSync(full, "utf8");
@@ -354,6 +355,11 @@ function existingOperationNames(
 }
 
 function readOperations(target: string) {
+  const stat = lstatSync(target, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (!stat.isFile()) {
+    throw new CliError("operations output must be a regular file", "pass --operations-out with a file path");
+  }
   try {
     return readFileSync(target, "utf8");
   } catch (error) {

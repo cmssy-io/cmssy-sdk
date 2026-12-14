@@ -115,6 +115,15 @@ describe("cmssy types, operations half", () => {
     expect(parsedNames(readFileSync(join(cwd, OPS), "utf8"))).toContain("PublicPages");
   });
 
+  it("rejects a non-file operations target before reading it", async () => {
+    const cwd = app();
+    mkdirSync(join(cwd, OPS), { recursive: true });
+    const lines: string[] = [];
+    expect(await runTypes({}, deps(cwd, lines).deps)).toBe(1);
+    expect(lines.join(" ")).toContain("regular file");
+    expect(statSync(join(cwd, OPS)).isDirectory()).toBe(true);
+  });
+
   it("refreshes the shared operations target without replacing its symlink", async () => {
     const cwd = app();
     const shared = join(cwd, "shared.txt");

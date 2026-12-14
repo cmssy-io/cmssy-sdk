@@ -6,6 +6,12 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.46.1
+
+**No migration required.** The CLI now refuses non-file operation targets.
+When your router distinguishes `/team` from `/team/`, pass `literalSlugs: true`
+to `fetchAllCmssyPageSummaries`. Identical slugs and IDs still fail the read.
+
 ## 19.46.0
 
 Use `fetchAllCmssyPageSummaries(config, { verifyRoutes: true })` for a

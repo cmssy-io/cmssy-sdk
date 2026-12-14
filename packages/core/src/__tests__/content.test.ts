@@ -916,6 +916,15 @@ describe("fetchPages", () => {
         items: slugs.map(row), nextCursor, hasMore: nextCursor !== null,
       } } } } });
 
+    it("allows literal slugs only for consumers that distinguish trailing slashes", async () => {
+      const slugs = ["/team", "/team/", "/contact"];
+      const pages = await fetchPages(config, {
+        fetch: batch(slugs), verifyRoutes: true, literalSlugs: true,
+      });
+      expect(pages.map((page) => page.slug)).toEqual(slugs);
+      await expect(fetchPages(config, { fetch: batch(slugs) })).rejects.toThrow(/duplicate.*path/i);
+    });
+
     it("confirms stable routes across independent uncached scans", async () => {
       const fetch = vi.fn<FetchLike>()
         .mockImplementationOnce(batch(["/first"], "one"))
