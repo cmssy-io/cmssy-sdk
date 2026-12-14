@@ -1,7 +1,7 @@
 import { Kind, parse } from "graphql";
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
@@ -362,7 +362,33 @@ function readOperations(target: string) {
   }
 }
 
-function syncOperations(options: TypesOptions, deps: TypesDeps): number {
+// Do not replace a document another process created after the first read.
+// Filesystems without hard links still support exclusive creation.
+async function installNewDocument(temporary: string, target: string, source: string) {
+  try {
+    try {
+      linkSync(temporary, target);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!code || !["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS", "EISDIR"].includes(code)) {
+        throw error;
+      }
+      writeFileSync(target, source, { flag: "wx" });
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    // A concurrent first run on a linkless volume may still be writing.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const current = readOperations(target);
+      if (current === source) return;
+      if (current === null || !source.startsWith(current)) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw error;
+  }
+}
+
+async function syncOperations(options: TypesOptions, deps: TypesDeps): Promise<number> {
   if (options.noOperations) return 0;
 
   const requested = options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT;
@@ -412,12 +438,14 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
     try {
       writeFileSync(temporary, source, { flag: "wx", mode });
       if (mode !== undefined) chmodSync(temporary, mode);
-      // Concurrent runs of the same generator produce identical bytes.
-      // Publish a complete file in one rename, including on first creation.
-      const current = readOperations(target);
-      if (current !== source) {
-        if (current !== previous) throw new Error("operations changed during generation");
-        renameSync(temporary, target);
+      if (previous === null) {
+        await installNewDocument(temporary, target, source);
+      } else {
+        const current = readOperations(target);
+        if (current !== source) {
+          if (current !== previous) throw new Error("operations changed during generation");
+          renameSync(temporary, target);
+        }
       }
     } finally {
       rmSync(temporary, { force: true });
@@ -460,7 +488,7 @@ export async function runTypes(
 ): Promise<number> {
   try {
     loadEnvFiles(deps.cwd, deps.env);
-    const operationsStatus = syncOperations(options, deps);
+    const operationsStatus = await syncOperations(options, deps);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,
