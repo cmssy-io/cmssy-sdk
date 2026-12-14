@@ -430,7 +430,17 @@ async function syncOperations(options: TypesOptions, deps: TypesDeps): Promise<n
   const previous = readOperations(target);
   const operations = deliveryOperations(previous);
   const source = generateOperationsFile(operations);
-  const existing = existingOperationNames(deps.cwd, target);
+  let existing: Map<string, string>;
+  try {
+    existing = existingOperationNames(deps.cwd, target);
+  } catch (error) {
+    // Incomplete collision checks block operations only. The models output
+    // remains independent, just as when two operation names collide.
+    if (!(error instanceof CliError)) throw error;
+    deps.log(`cmssy: ${error.message}`);
+    if (error.fix) deps.log(`  ${error.fix}`);
+    return 1;
+  }
   const clashes = operationNames(operations)
     .map((name) => ({ name, file: existing.get(name) }))
     .filter((clash): clash is { name: string; file: string } => !!clash.file);
