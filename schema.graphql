@@ -1731,6 +1731,7 @@ input CreateModelDefinitionInput {
   deliveryAccess: ModelDeliveryAccess
   description: String
   displayField: String
+  drafts: Boolean
   fields: [PropertyFieldInput!]
   icon: String
   name: String!
@@ -2226,6 +2227,13 @@ type DeliveryLimits {
 type DeliveryMaintenance {
   endsAt: DateTime!
   startsAt: DateTime!
+}
+
+type DeliveryPageList {
+  hasMore: Boolean!
+  items: [PublicPage!]!
+  nextCursor: String
+  total: Int!
 }
 
 type DiscountMutations {
@@ -3378,6 +3386,8 @@ type ModelDefinition {
   deliveryAccess: ModelDeliveryAccess!
   description: String
   displayField: String
+  draftFieldKeys: [String!]!
+  drafts: Boolean!
   fields: [PropertyField!]!
   icon: String!
   id: String!
@@ -3485,6 +3495,9 @@ type ModelRecord {
   """
   currencyPrices: [CurrencyPrice!]!
   data: JSON!
+  draft: JSON
+  draftRev: Int!
+  hasDraft: Boolean!
   id: String!
   modelId: String!
 
@@ -5501,6 +5514,7 @@ Partial record update as a JSON merge patch. Fields left out keep their stored v
 """
 input PatchModelRecordInput {
   data: JSON!
+  expectedPublished: Boolean
   id: ID!
 }
 
@@ -5832,7 +5846,7 @@ type ProductBulkDeleteSkip {
 }
 
 """
-Why a selected product survived a bulk delete. `openOrder` is not bypassable - the single-record path refuses it too, even with `force` - and `page` means a block on a page still points at it.
+Why a selected product survived a bulk delete. `openOrder` is not bypassable - the single-record path refuses it too, even with `force` - and `page` covers content references in page blocks or pending record drafts.
 """
 enum ProductBulkDeleteSkipReason {
   openOrder
@@ -6723,7 +6737,28 @@ type PublicPageQueries {
   The layouts, as they are now, of the page a key from layoutKey names. They equal layouts(pageSlug) for the page that minted the key until that page's tree or layout changes, so mint the key on every render, the same way you would read layouts. Empty when no published page inherits it any more or the source page is gone.
   """
   layoutsByKey(layoutKey: String!, workspaceSlug: String!): [PublicResolvedLayout!]!
+
+  """All published pages. Prefer listPage for bounded reads."""
   list(workspaceSlug: String!): [PublicPage!]!
+
+  """
+  Published pages by creation time then ID, stable across editor reordering.
+  """
+  listPage(
+    """
+    Cursor from the previous page's nextCursor. The page starts after the row it names, in the same sort; it cannot be combined with a non-zero offset.
+    """
+    after: String
+
+    """Page size, from 1 to 100."""
+    limit: Int = 50
+
+    """
+    Rows to skip. An offset above 10,000 is refused; page further with after and nextCursor.
+    """
+    offset: Int = 0
+    workspaceSlug: String!
+  ): DeliveryPageList!
 }
 
 type PublicPagesListResult {
@@ -7141,6 +7176,7 @@ type RecordMutations {
   bulkUpdate(input: BulkUpdateModelRecordsInput!): BulkUpdateModelRecordsResult!
   create(input: CreateModelRecordInput!): ModelRecord!
   delete(force: Boolean, id: ID!): DeletionResult!
+  discardDraft(expectedDraftRev: Int!, id: ID!): ModelRecord!
   import(input: ImportModelRecordsInput!): ImportModelRecordsResult!
 
   """
@@ -7148,6 +7184,15 @@ type RecordMutations {
   """
   mintDraftToken(input: MintRecordDraftTokenInput!): RecordDraftToken!
   patch(input: PatchModelRecordInput!): ModelRecord
+  publishDraft(expectedDraftRev: Int!, id: ID!): ModelRecord!
+  saveDraft(
+    data: JSON!
+
+    """Live values observed for newly drafted keys, null for absent fields."""
+    expectedBase: JSON
+    expectedDraftRev: Int!
+    id: ID!
+  ): ModelRecord!
 
   """
   How the buyers of a Company record read prices: net or gross. null falls back to the default - net for a company buyer. Applies to carts started after the change.
@@ -7301,9 +7346,10 @@ type RecordUsageSummary {
 }
 
 """
-Whether a record is served by the delivery API. `unpublished` records are hidden from every public read until published again.
+Published includes modified records with pending drafts. `unpublished` records are hidden from every public read until published again.
 """
 enum RecordVisibility {
+  modified
   published
   unpublished
 }
@@ -8362,6 +8408,7 @@ input UpdateModelDefinitionInput {
   deliveryAccess: ModelDeliveryAccess
   description: String
   displayField: String
+  drafts: Boolean
 
   """
   Optimistic-concurrency precondition: the updatedAt the client last read. The update fails with VERSION_CONFLICT if the model changed since.
