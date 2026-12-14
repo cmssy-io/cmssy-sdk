@@ -78,6 +78,14 @@ describe("generateOperationsFile", () => {
 });
 
 describe("cmssy types, operations half", () => {
+  it("creates missing directory targets with a trailing dot", async () => {
+    const cwd = app();
+    symlinkSync("shared/./", join(cwd, "generated"));
+    await runTypes({ operationsOut: "generated/operations.graphql" }, deps(cwd).deps);
+    expect(readFileSync(join(cwd, "shared/operations.graphql"), "utf8")).toContain("query PublicSiteConfig(");
+    expect(lstatSync(join(cwd, "generated")).isSymbolicLink()).toBe(true);
+  });
+
   it("writes them without a workspace, and without touching the network", async () => {
     const cwd = app();
     const lines: string[] = [];
@@ -113,6 +121,15 @@ describe("cmssy types, operations half", () => {
     write(cwd, OPS, 'query One { search(text: "#") } query PublicPages { __typename }');
     await runTypes({}, deps(cwd).deps);
     expect(parsedNames(readFileSync(join(cwd, OPS), "utf8"))).toContain("PublicPages");
+  });
+
+  it("rejects a non-file operations target before reading it", async () => {
+    const cwd = app();
+    mkdirSync(join(cwd, OPS), { recursive: true });
+    const lines: string[] = [];
+    expect(await runTypes({}, deps(cwd, lines).deps)).toBe(1);
+    expect(lines.join(" ")).toContain("regular file");
+    expect(statSync(join(cwd, OPS)).isDirectory()).toBe(true);
   });
 
   it("refreshes the shared operations target without replacing its symlink", async () => {

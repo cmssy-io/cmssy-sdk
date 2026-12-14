@@ -124,9 +124,11 @@ function sameRoutes(first: CmssyPageSummary[], current: CmssyPageSummary[]) {
 /** Read the complete list. Verification requires independent, uncached requests. */
 export async function fetchAllCmssyPageSummaries(
   config: CmssyClientConfig,
-  { fetch, signal, retry, verifyRoutes = false }: ReadOptions & {
+  { fetch, signal, retry, verifyRoutes = false, literalSlugs = false }: ReadOptions & {
     /** Compare route membership on multi-window lists and restart once on an empty continuation. */
     verifyRoutes?: boolean;
+    /** Compare raw slugs for routers that preserve trailing slashes. */
+    literalSlugs?: boolean;
   } = {},
 ): Promise<CmssyPageSummary[]> {
   const transport = fetch ?? globalThis.fetch;
@@ -144,9 +146,9 @@ export async function fetchAllCmssyPageSummaries(
   let restarted = false;
   for (;;) {
     try {
-      const first = await scan(config, options, limit);
+      const first = await scan(config, options, limit, literalSlugs);
       if (!verifyRoutes || !first.multiple) return first.pages;
-      const current = await scan(config, options, limit);
+      const current = await scan(config, options, limit, literalSlugs);
       if (!sameRoutes(first.pages, current.pages)) {
         throw new Error("Published pages changed during pagination. Retry the read.");
       }
@@ -169,7 +171,7 @@ export async function fetchAllCmssyPageSummaries(
   }
 }
 
-async function scan(config: CmssyClientConfig, options: ReadOptions, limit: number) {
+async function scan(config: CmssyClientConfig, options: ReadOptions, limit: number, literalSlugs: boolean) {
   const results: OrderedSummary[] = [];
   const seen = new Set<string>();
   let after: string | undefined;
@@ -195,7 +197,7 @@ async function scan(config: CmssyClientConfig, options: ReadOptions, limit: numb
   const paths = new Set<string>();
   const ids = new Set<string>();
   for (const { id, slug } of results) {
-    const path = slug.split("/").filter(Boolean).join("/");
+    const path = literalSlugs ? slug : slug.split("/").filter(Boolean).join("/");
     if (paths.has(path)) throw new Error("Duplicate page path. Retry the page list.");
     if (ids.has(id)) throw new Error("Duplicate page ID. Retry the page list.");
     paths.add(path);

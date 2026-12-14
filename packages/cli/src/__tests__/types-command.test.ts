@@ -1,5 +1,7 @@
 import {
   existsSync,
+  linkSync,
+  symlinkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -235,6 +237,71 @@ describe("runTypes", () => {
     expect(code).not.toBe(0);
     expect(calls).toHaveLength(1);
     expect(lines.join("\n")).toContain("the delivery API answered 429");
+  });
+
+  it("does not write models through an operations alias after a collision", async () => {
+    const { deps, cwd } = makeDeps();
+    mkdirSync(join(cwd, "cmssy"), { recursive: true });
+    const output = join(cwd, "cmssy/operations.graphql");
+    const previous = "query PublicPages { __typename }";
+    writeFileSync(output, previous);
+    writeFileSync(join(cwd, "other.graphql"), previous);
+    linkSync(output, join(cwd, "cmssy/models.ts"));
+    expect(await runTypes({}, deps)).toBe(1);
+    expect(readFileSync(output, "utf8")).toBe(previous);
+  });
+
+  it("refreshes model links unrelated to the operations file", async () => {
+    const { cwd, deps } = makeDeps();
+    mkdirSync(join(cwd, "cmssy"), { recursive: true });
+    const shared = join(cwd, "shared.ts");
+    writeFileSync(shared, "// old".repeat(4096));
+    linkSync(shared, join(cwd, "cmssy/models.ts"));
+    expect(await runTypes({}, deps)).toBe(0);
+    const generated = readFileSync(shared, "utf8");
+    expect(generated).toContain("Product");
+    expect(generated).not.toContain("// old");
+  });
+
+  it("creates missing parents for the destination of a model symlink", async () => {
+    const { cwd, deps } = makeDeps();
+    symlinkSync("shared/generated/models.ts", join(cwd, "models.ts"));
+    expect(await runTypes({ out: "models.ts" }, deps)).toBe(0);
+    expect(readFileSync(join(cwd, "shared/generated/models.ts"), "utf8")).toContain("Product");
+  });
+
+  it("refuses a model link redirected during the fetch", async () => {
+    const { cwd, deps } = makeDeps({
+      definitions: () => {
+        symlinkSync("keep.ts", join(cwd, "models.ts"));
+        return { data: { public: { model: { definitions: MODELS } } } };
+      },
+    });
+    writeFileSync(join(cwd, "keep.ts"), "// keep");
+    expect(await runTypes({ out: "models.ts" }, deps)).toBe(1);
+    expect(readFileSync(join(cwd, "keep.ts"), "utf8")).toBe("// keep");
+  });
+
+  it("refuses shared outputs before either file is created", async () => {
+    const { cwd, deps } = makeDeps();
+    expect(await runTypes({ operationsOut: "cmssy/models.ts" }, deps)).toBe(1);
+    expect(existsSync(join(cwd, "cmssy/models.ts"))).toBe(false);
+  });
+
+  it("resolves dangling document links before generating models", async () => {
+    const { cwd, deps } = makeDeps();
+    mkdirSync(join(cwd, "cmssy"), { recursive: true });
+    symlinkSync("models.ts", join(cwd, "cmssy/operations.graphql"));
+    writeFileSync(join(cwd, "other.graphql"), "query PublicSiteConfig { __typename }");
+    expect(await runTypes({}, deps)).toBe(1);
+    expect(existsSync(join(cwd, "cmssy/models.ts"))).toBe(false);
+  });
+
+  it("still generates independent models after a document collision", async () => {
+    const { cwd, deps } = makeDeps();
+    writeFileSync(join(cwd, "other.graphql"), "query PublicSiteConfig { __typename }");
+    expect(await runTypes({}, deps)).toBe(1);
+    expect(readFileSync(join(cwd, "cmssy/models.ts"), "utf8")).toContain("Product");
   });
 
   it("writes the generated types and reports what it found", async () => {

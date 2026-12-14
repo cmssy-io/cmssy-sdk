@@ -1,7 +1,7 @@
 import { Kind, parse } from "graphql";
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  chmodSync, closeSync, constants, fstatSync, ftruncateSync, openSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
@@ -290,23 +290,27 @@ const ANY_OPERATION_NAME =
 
 // Let the OS resolve links before "..". For new files, pin the existing
 // directory as well, even when the requested path is a dangling symlink.
-function operationTarget(path: string, depth = 0): string {
+function operationTarget(path: string, depth = 0, parentDirectory = false): string {
   try {
     return realpathSync.native(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const parent = dirname(path);
+  if (parentDirectory && basename(path) === "." && parent !== path) {
+    return operationTarget(parent, depth, true);
+  }
   if (parent === path || depth > 64 || ["..", "."].includes(basename(path))) {
     throw new Error("Cannot resolve operations path");
   }
-  const directory = operationTarget(parent, depth + 1);
+  const directory = operationTarget(parent, depth + 1, true);
   const candidate = resolvePath(directory, basename(path));
   if (!lstatSync(candidate, { throwIfNoEntry: false })?.isSymbolicLink()) {
     return candidate;
   }
   const link = readlinkSync(candidate);
-  return operationTarget(isAbsolute(link) ? link : directory + sep + link, depth + 1);
+  if (!parentDirectory && link.endsWith(sep)) throw new CliError("output must be a file", "check the link destination");
+  return operationTarget(isAbsolute(link) ? link : directory + sep + link, depth + 1, parentDirectory);
 }
 
 function existingOperationNames(
@@ -330,10 +334,15 @@ function existingOperationNames(
     let source: string;
     try {
       const file = statSync(full);
+      if (!file.isFile()) continue;
       if (output && output.dev === file.dev && output.ino === file.ino &&
           (file.nlink === 1 || realpathSync.native(full) === skipPath)) continue;
-      source = readFileSync(full, "utf8");
-    } catch {
+      source = readRegularDocument(full);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EAGAIN" || code === "EWOULDBLOCK") {
+        throw new CliError("GraphQL document is busy: " + entry, "retry after the writer finishes");
+      }
       continue;
     }
     try {
@@ -353,9 +362,28 @@ function existingOperationNames(
   return found;
 }
 
-function readOperations(target: string) {
+// Inspect the open descriptor, so a change between lookup and open cannot
+// turn a GraphQL read into a blocking wait on a named pipe.
+function readRegularDocument(path: string, label = "GraphQL document") {
+  const descriptor = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    return readFileSync(target, "utf8");
+    if (!fstatSync(descriptor).isFile()) {
+      throw new CliError("expected a regular file", "check the " + label + " path");
+    }
+    return readFileSync(descriptor, "utf8");
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function readOperations(target: string) {
+  const stat = lstatSync(target, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (!stat.isFile()) {
+    throw new CliError("operations output must be a regular file", "pass --operations-out with a file path");
+  }
+  try {
+    return readRegularDocument(target);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return null;
@@ -394,19 +422,70 @@ async function installNewDocument(temporary: string, target: string, source: str
   renameSync(temporary, target);
 }
 
-async function syncOperations(options: TypesOptions, deps: TypesDeps): Promise<number> {
-  if (options.noOperations) return 0;
+function rejectSharedOutput(target: string, requested: string) {
+  try {
+    const models = operationTarget(requested);
+    const a = statSync(target, { throwIfNoEntry: false });
+    const b = statSync(models, { throwIfNoEntry: false });
+    // The volume decides whether different spellings alias. Recheck
+    // after creation when the filesystem can supply both identities.
+    const shared = target === models || (a && b && a.dev === b.dev && a.ino === b.ino);
+    if (shared) throw new CliError("models and operations share a file", "choose separate outputs");
+  } catch (error) {
+    // An unusable parent cannot alias operations. Zero models need no file.
+    if ((error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
+  }
+}
 
-  const requested = options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT;
-  const outPath = resolvePath(deps.cwd, requested);
+function modelTarget(path: string) {
+  try {
+    return operationTarget(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
+    return path;
+  }
+}
+
+function writeModels(path: string, requested: string, source: string, operations?: string) {
+  // Check the opened file before truncating it. Another process can create
+  // a hard link between the initial check and the models response.
+  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  try {
+    const file = fstatSync(fd);
+    const current = statSync(requested, { throwIfNoEntry: false });
+    if (!current || file.dev !== current.dev || file.ino !== current.ino) {
+      throw new CliError("models output changed during generation", "retry with a stable output path");
+    }
+    const document = operations && statSync(operations, { throwIfNoEntry: false });
+    if (!file.isFile() || (document && file.dev === document.dev && file.ino === document.ino)) {
+      throw new CliError("models output is not an independent file", "choose a separate --out");
+    }
+    ftruncateSync(fd);
+    writeFileSync(fd, source);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+async function syncOperations(options: TypesOptions, deps: TypesDeps, outPath: string): Promise<number> {
   const inside = relative(deps.cwd, outPath);
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
-
   const target = operationTarget(outPath);
+  rejectSharedOutput(target, resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT));
   const previous = readOperations(target);
   const operations = deliveryOperations(previous);
   const source = generateOperationsFile(operations);
-  const existing = existingOperationNames(deps.cwd, target);
+  let existing: Map<string, string>;
+  try {
+    existing = existingOperationNames(deps.cwd, target);
+  } catch (error) {
+    // Incomplete collision checks block operations only. The models output
+    // remains independent, just as when two operation names collide.
+    if (!(error instanceof CliError)) throw error;
+    deps.log(`cmssy: ${error.message}`);
+    if (error.fix) deps.log(`  ${error.fix}`);
+    return 1;
+  }
   const clashes = operationNames(operations)
     .map((name) => ({ name, file: existing.get(name) }))
     .filter((clash): clash is { name: string; file: string } => !!clash.file);
@@ -494,7 +573,11 @@ export async function runTypes(
 ): Promise<number> {
   try {
     loadEnvFiles(deps.cwd, deps.env);
-    const operationsStatus = await syncOperations(options, deps);
+    const operations = resolvePath(deps.cwd, options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT);
+    const operationsStatus = options.noOperations ? 0 : await syncOperations(options, deps, operations);
+    const requested = resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT);
+    const outPath = modelTarget(requested);
+    if (!options.noOperations) rejectSharedOutput(operationTarget(operations), requested);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,
@@ -525,10 +608,11 @@ export async function runTypes(
       return operationsStatus;
     }
 
-    const requested = options.out?.trim() || DEFAULT_OUT;
-    const outPath = resolvePath(deps.cwd, requested);
-    const inside = relative(deps.cwd, outPath);
-    const shown = inside && !inside.startsWith("..") ? inside : outPath;
+    if (modelTarget(requested) !== outPath) {
+      throw new CliError("models output changed during generation", "retry with a stable output path");
+    }
+    const inside = relative(deps.cwd, requested);
+    const shown = inside && !inside.startsWith("..") ? inside : requested;
     const source = generateModelTypes(models, {
       workspace,
       language: site.public.siteConfig?.defaultLanguage,
@@ -544,11 +628,21 @@ export async function runTypes(
       );
     }
 
-    let previous: string | null;
-    try {
-      previous = readFileSync(outPath, "utf8");
-    } catch {
-      previous = null;
+    let previous: string | null = null;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        previous = readRegularDocument(outPath, "model");
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || (!options.check && code === "EACCES")) break;
+        if (code !== "EAGAIN" && code !== "EWOULDBLOCK") throw error;
+        if (attempt >= 40) throw new CliError("models output is busy", "retry after the writer finishes");
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+    if (modelTarget(requested) !== outPath) {
+      throw new CliError("models output changed during generation", "retry with a stable output path");
     }
     if (previous === source) {
       deps.log(`cmssy: ${shown} is up to date`);
@@ -570,7 +664,7 @@ export async function runTypes(
     }
 
     mkdirSync(dirname(outPath), { recursive: true });
-    writeFileSync(outPath, source);
+    writeModels(outPath, requested, source, options.noOperations ? undefined : operations);
 
     const fieldCount = models.reduce(
       (total, model) => total + model.fields.length,
