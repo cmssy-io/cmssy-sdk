@@ -427,12 +427,12 @@ async function syncOperations(options: TypesOptions, deps: TypesDeps, modelsPath
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
 
   const target = operationTarget(outPath);
-  // Compare canonical destinations even for missing files, then check for
-  // hard links. Both outputs must be independent before either is written.
+  // Missing outputs have no inode. Fail closed on ambiguous case-only
+  // differences, even before creation on case-insensitive volumes.
   const document = statSync(target, { throwIfNoEntry: false });
   const modelsFile = statSync(modelsPath, { throwIfNoEntry: false });
-  if (target === modelsPath || (document && modelsFile &&
-      document.dev === modelsFile.dev && document.ino === modelsFile.ino)) {
+  if (target.normalize().toLowerCase() === modelsPath.normalize().toLowerCase() ||
+      (document && modelsFile && document.dev === modelsFile.dev && document.ino === modelsFile.ino)) {
     throw new CliError("models and operations share a file", "choose separate outputs");
   }
   const previous = readOperations(target);
@@ -537,8 +537,17 @@ export async function runTypes(
   try {
     loadEnvFiles(deps.cwd, deps.env);
     const requested = resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT);
-    const outPath = options.noOperations ? requested : operationTarget(requested);
-    const operationsStatus = await syncOperations(options, deps, outPath);
+    // A models path with a non-directory parent cannot be an output alias.
+    // It may be unused altogether when there are no model definitions.
+    let initialModelPath = requested;
+    if (!options.noOperations) {
+      try {
+        initialModelPath = operationTarget(requested);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
+      }
+    }
+    const operationsStatus = await syncOperations(options, deps, initialModelPath);
     const org = resolve(options.org, deps.env.CMSSY_ORG_SLUG, "CMSSY_ORG_SLUG");
     const workspace = resolve(
       options.workspace,
@@ -569,6 +578,10 @@ export async function runTypes(
       return operationsStatus;
     }
 
+    const outPath = options.noOperations ? requested : operationTarget(requested);
+    if (outPath !== initialModelPath) {
+      throw new CliError("models output changed during generation", "retry with a stable output path");
+    }
     const inside = relative(deps.cwd, requested);
     const shown = inside && !inside.startsWith("..") ? inside : requested;
     const source = generateModelTypes(models, {
@@ -612,6 +625,10 @@ export async function runTypes(
     }
 
     mkdirSync(dirname(outPath), { recursive: true });
+    const destination = lstatSync(outPath, { throwIfNoEntry: false });
+    if (!options.noOperations && destination && (!destination.isFile() || destination.nlink > 1)) {
+      throw new CliError("models output is not an independent file", "choose a separate --out");
+    }
     writeFileSync(outPath, source);
 
     const fieldCount = models.reduce(
