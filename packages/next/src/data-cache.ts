@@ -19,7 +19,11 @@ export function cmssyCachedFetch(cache: CmssyDataCacheOptions): FetchLike {
   return (url, init) => {
     // Next discards conflicting revalidate and no-store instructions.
     const request: RequestInit = init;
-    if (request.cache === "no-store") return fetch(url, request);
+    if (request.cache === "no-store") {
+      const uncached: RequestInit & { next?: unknown } = { ...request };
+      delete uncached.next;
+      return fetch(url, uncached);
+    }
     return fetch(url, { ...init, next } as RequestInit);
   };
 }

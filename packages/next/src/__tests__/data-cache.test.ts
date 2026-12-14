@@ -74,7 +74,8 @@ describe("cmssyCachedFetch (CMS-952)", () => {
   it("keeps verified route reads uncached", async () => {
     const { globalFetch } = stubFetch();
     const init = { ...INIT, cache: "no-store" as const };
-    await cmssyCachedFetch({ revalidate: 3600 })("/graphql", init);
+    const tagged = { ...init, next: { revalidate: 3600 } };
+    await cmssyCachedFetch({ revalidate: 3600 })("/graphql", tagged);
     expect(globalFetch).toHaveBeenCalledWith("/graphql", init);
   });
 

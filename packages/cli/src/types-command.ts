@@ -1,6 +1,7 @@
+import { Kind, parse } from "graphql";
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
@@ -335,28 +336,29 @@ function existingOperationNames(
     } catch {
       continue;
     }
-    for (const match of source.matchAll(ANY_OPERATION_NAME)) {
-      const name = match[1];
-      if (name && !found.has(name)) found.set(name, entry);
+    try {
+      for (const definition of parse(source, { noLocation: true }).definitions) {
+        if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
+        const name = definition.name?.value;
+        if (name && !found.has(name)) found.set(name, entry);
+      }
+    } catch {
+      // Retain best-effort checks for nonstandard GraphQL templates.
+      for (const match of source.matchAll(ANY_OPERATION_NAME)) {
+        const name = match[1];
+        if (name && !found.has(name)) found.set(name, entry);
+      }
     }
   }
   return found;
 }
 
-// Exclusive creation prevents a concurrent first run from overwriting an
-// existing contract. Some volumes support exclusive copy but no hard links.
-function createOperations(temporary: string, target: string, source: string) {
+function readOperations(target: string) {
   try {
-    try {
-      linkSync(temporary, target);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (!code || !["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"].includes(code)) throw error;
-      copyFileSync(temporary, target, constants.COPYFILE_EXCL);
-    }
+    return readFileSync(target, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST" ||
-        readFileSync(target, "utf8") !== source) throw error;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return null;
   }
 }
 
@@ -369,14 +371,7 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
 
   const target = operationTarget(outPath);
-  let previous: string | null;
-  try {
-    previous = readFileSync(target, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    previous = null;
-  }
-
+  const previous = readOperations(target);
   const operations = deliveryOperations(previous);
   const source = generateOperationsFile(operations);
   const existing = existingOperationNames(deps.cwd, target);
@@ -417,9 +412,13 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
     try {
       writeFileSync(temporary, source, { flag: "wx", mode });
       if (mode !== undefined) chmodSync(temporary, mode);
-      // Never replace a document created after our initial read.
-      if (previous === null) createOperations(temporary, target, source);
-      else renameSync(temporary, target);
+      // Concurrent runs of the same generator produce identical bytes.
+      // Publish a complete file in one rename, including on first creation.
+      const current = readOperations(target);
+      if (current !== source) {
+        if (current !== previous) throw new Error("operations changed during generation");
+        renameSync(temporary, target);
+      }
     } finally {
       rmSync(temporary, { force: true });
     }

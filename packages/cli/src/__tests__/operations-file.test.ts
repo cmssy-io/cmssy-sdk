@@ -141,12 +141,12 @@ describe("cmssy types, operations half", () => {
 
   it("reports a second GraphQL document hard-linked to the output", async () => {
     const cwd = app();
-    write(cwd, OPS, "query PublicPages { __typename }");
+    write(cwd, OPS, "query Other { __typename } query PublicPages { __typename }");
     linkSync(join(cwd, OPS), join(cwd, "legacy.graphql"));
     const lines: string[] = [];
     await runTypes({}, deps(cwd, lines).deps);
     expect(lines.join(" ")).toContain("PublicPages - already in legacy.graphql");
-    expect(readFileSync(join(cwd, OPS), "utf8")).toBe("query PublicPages { __typename }");
+    expect(readFileSync(join(cwd, OPS), "utf8")).toBe("query Other { __typename } query PublicPages { __typename }");
   });
 
   it("regenerates a file with only comments and whitespace", async () => {
