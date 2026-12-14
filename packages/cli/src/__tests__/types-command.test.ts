@@ -1,5 +1,6 @@
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -235,6 +236,18 @@ describe("runTypes", () => {
     expect(code).not.toBe(0);
     expect(calls).toHaveLength(1);
     expect(lines.join("\n")).toContain("the delivery API answered 429");
+  });
+
+  it("does not write models through an operations alias after a collision", async () => {
+    const { deps, cwd } = makeDeps();
+    mkdirSync(join(cwd, "cmssy"), { recursive: true });
+    const output = join(cwd, "cmssy/operations.graphql");
+    const previous = "query PublicPages { __typename }";
+    writeFileSync(output, previous);
+    writeFileSync(join(cwd, "other.graphql"), previous);
+    linkSync(output, join(cwd, "cmssy/models.ts"));
+    expect(await runTypes({}, deps)).toBe(1);
+    expect(readFileSync(output, "utf8")).toBe(previous);
   });
 
   it("writes the generated types and reports what it found", async () => {

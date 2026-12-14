@@ -603,6 +603,15 @@ export async function runTypes(
       return 1;
     }
 
+    if (!options.noOperations) {
+      const operations = resolvePath(deps.cwd, options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT);
+      const document = statSync(operations, { throwIfNoEntry: false });
+      const modelsFile = statSync(outPath, { throwIfNoEntry: false });
+      if (operations === outPath || (document && modelsFile &&
+          document.dev === modelsFile.dev && document.ino === modelsFile.ino)) {
+        throw new CliError("models and operations share a file", "choose separate outputs");
+      }
+    }
     mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, source);
 
