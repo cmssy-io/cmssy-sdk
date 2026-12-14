@@ -103,7 +103,19 @@ describe("applyCmssyRecordDraft", () => {
     expect(shown).not.toBe(record);
   });
 
-  it("never replaces a number, a boolean, a list or an object", async () => {
+  it("previews a signed decimal price without changing the catalog or inventory", async () => {
+    await sendSigned({ ...DRAFT, values: { price: "299.99", inventory: "26" } });
+    const product = { id: DRAFT.recordId, data: { price: 669, inventory: 25 } };
+    const shown = await applyCmssyRecordDraft(CONFIG, product, {
+      locale: "pl",
+      numericFields: ["price"],
+    });
+    expect(shown.data).toEqual({ price: 299.99, inventory: 25 });
+    expect(product.data.price).toBe(669);
+    expect(readAppliedCmssyRecordDraft().fields).toEqual(["price"]);
+  });
+
+  it("by default never replaces a number, a boolean, a list or an object", async () => {
     await sendSigned({
       recordId: "rec_1",
       locale: "pl",

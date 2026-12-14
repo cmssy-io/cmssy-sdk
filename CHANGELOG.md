@@ -6,6 +6,15 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.44.0
+
+**No migration required.** To preview a signed base price, pass
+`{ locale, numericFields: ["price"] }` to `withCmssyRecordDraft` or
+`applyCmssyRecordDraft` in Next.js. The core resolver accepts the same
+option. Only existing numeric fields you name accept a signed nonnegative
+amount. The preview reports applied keys through the existing record draft
+protocol. Keep cart and checkout prices on the live record.
+
 ## 19.43.0
 
 **One edit for a Next site whose record slugs can contain a dot; otherwise

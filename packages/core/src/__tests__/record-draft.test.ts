@@ -286,13 +286,18 @@ describe("checkCmssyRecordDraft", () => {
       await reason(payload, token, "another-secret-16-chars", { now: NOW }),
     ).toBe("token-invalid");
     expect(
-      await reason(encodeCmssyRecordDraft({ ...DRAFT, locale: "en" }), token, SECRET, {
-        now: NOW,
-      }),
+      await reason(
+        encodeCmssyRecordDraft({ ...DRAFT, locale: "en" }),
+        token,
+        SECRET,
+        {
+          now: NOW,
+        },
+      ),
     ).toBe("token-invalid");
-    expect(
-      await reason(payload, token, SECRET, { now: NOW + 121_000 }),
-    ).toBe("token-expired");
+    expect(await reason(payload, token, SECRET, { now: NOW + 121_000 })).toBe(
+      "token-expired",
+    );
   });
 
   it("calls a token expired only when the site's own secret signed it", async () => {
@@ -412,6 +417,56 @@ describe("resolveCmssyRecordDraft", () => {
     return `${token} ${payload}`;
   }
 
+  it("applies only explicitly enabled signed numeric fields", async () => {
+    const input = {
+      header: await header(),
+      draftSecret: SECRET,
+      now: NOW,
+      numericFields: ["price"],
+    };
+    const result = await resolveCmssyRecordDraft(record, input);
+    expect(result.record.data).toEqual({ title: "New", price: 2 });
+    expect(result.applied.fields).toEqual(["title", "price"]);
+    expect(record.data.price).toBe(1);
+    const other = await resolveCmssyRecordDraft(record, {
+      ...input,
+      locale: "en",
+    });
+    expect(other.record).toBe(record);
+  });
+
+  it("allows zero only for existing numbers in the opt-in list", () => {
+    const target = {
+      data: { price: 669, nullable: null, text: "669", stock: 25 },
+    };
+    const values = {
+      price: "0",
+      nullable: "1",
+      text: "2",
+      absent: "3",
+      stock: "26",
+    };
+    const result = overlayCmssyRecordDraft(target, { values }, [
+      "price",
+      "nullable",
+      "text",
+      "absent",
+    ]);
+    expect(result?.fields).toEqual(["price"]);
+    expect(result?.record.data).toEqual({ ...target.data, price: 0 });
+  });
+
+  it.each(["", "-1", "Infinity", "0x12", "1e400", "299,99", " 1"])(
+    "keeps the original number for malformed amount %s",
+    (price) => {
+      const result = overlayCmssyRecordDraft(record, { values: { price } }, [
+        "price",
+      ]);
+      expect(result?.fields).toEqual([]);
+      expect(result?.record.data.price).toBe(1);
+    },
+  );
+
   it("lays a verified draft over the record and reports what it used", async () => {
     const resolved = await resolveCmssyRecordDraft(record, {
       header: await header(),
@@ -469,9 +524,9 @@ describe("resolveCmssyRecordDraft", () => {
     );
     expect(await reason({ header: "not-a-header" })).toBe("malformed");
     expect(await reason({ draftSecret: "" })).toBe("no-secret");
-    expect(await reason({ header: await header("another-secret-16-chars") })).toBe(
-      "token-invalid",
-    );
+    expect(
+      await reason({ header: await header("another-secret-16-chars") }),
+    ).toBe("token-invalid");
     expect(await reason({ now: NOW + 121_000 })).toBe("token-expired");
     expect(await reason({}, { id: "rec_2", data: {} })).toBe("other-record");
     expect(await reason({ locale: "en" })).toBe("other-locale");

@@ -11,6 +11,8 @@ import {
 import { perRequest } from "./per-request";
 
 export interface ApplyCmssyRecordDraftOptions {
+  /** Existing numeric fields that can display signed nonnegative amounts in preview. */
+  numericFields?: readonly string[];
   locale?: string;
 }
 
@@ -95,6 +97,7 @@ async function resolve<T extends { id: string; data: unknown }>(
       header: requestHeaders.get(CMSSY_RECORD_DRAFT_HEADER),
       proxy: requestHeaders.get(CMSSY_RECORD_DRAFT_PROXY_HEADER),
       draftSecret: config.draftSecret,
+      numericFields: options.numericFields ?? [],
       ...(options.locale === undefined ? {} : { locale: options.locale }),
     });
   } catch {

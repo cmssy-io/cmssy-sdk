@@ -54,6 +54,8 @@ export type CmssyRecordDraftCheck =
     };
 
 export interface ResolveCmssyRecordDraftInput {
+  /** Existing numeric fields that can display signed nonnegative amounts in preview. */
+  numericFields?: readonly string[];
   header: string | null | undefined;
   proxy?: string | null;
   draftSecret: string;
@@ -252,14 +254,29 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
 export function overlayCmssyRecordDraft<T extends { data: unknown }>(
   record: T,
   draft: Pick<CmssyRecordDraft, "values">,
+  numericFields: readonly string[] = [],
 ): { record: T; fields: string[] } | null {
   const stored = record.data;
   if (!isObject(stored)) return null;
   const data = { ...stored };
   const fields: string[] = [];
   for (const [key, value] of Object.entries(draft.values)) {
-    if (!replaceable(stored, key)) continue;
-    data[key] = value;
+    if (numericFields.includes(key)) {
+      if (
+        key === "__proto__" ||
+        !Object.prototype.hasOwnProperty.call(stored, key) ||
+        typeof stored[key] !== "number"
+      )
+        continue;
+      // The signer emits String(amount). Reject alternate encodings and blanks.
+      const amount = Number(value);
+      if (!Number.isFinite(amount) || amount < 0 || String(amount) !== value)
+        continue;
+      data[key] = amount;
+    } else {
+      if (!replaceable(stored, key)) continue;
+      data[key] = value;
+    }
     fields.push(key);
   }
   return { record: { ...record, data }, fields };
@@ -296,7 +313,7 @@ export async function resolveCmssyRecordDraft<
   if (input.locale !== undefined && draft.locale !== input.locale) {
     return refused("other-locale");
   }
-  const laid = overlayCmssyRecordDraft(record, draft);
+  const laid = overlayCmssyRecordDraft(record, draft, input.numericFields);
   if (!laid) return refused("no-data");
   return { record: laid.record, applied: { digest, fields: laid.fields } };
 }
