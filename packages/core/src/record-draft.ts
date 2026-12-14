@@ -99,19 +99,17 @@ type SafeFields<Data> =
 
 type CmssyNumericDraftField<Data, K extends string> = K &
   (unknown extends Data
-    ? string
+    ? string extends K
+      ? never
+      : string
     : SafeFields<NonNullable<Data>> | CompatibleKey<NonNullable<Data>, K>);
 
 // Infer the list as a tuple so enum members and string literals retain
-// their individual types. An explicit key union is also supported.
+// their individual types. Validate each field after inferring the tuple.
 export type CmssyNumericDraftFields<
   Data,
-  K extends string | readonly string[],
-> = (K | readonly (K & string)[]) &
-  readonly CmssyNumericDraftField<
-    Data,
-    (K & string) | (K extends readonly string[] ? K[number] : never)
-  >[];
+  K extends readonly string[],
+> = K & NoInfer<readonly CmssyNumericDraftField<Data, K[number]>[]>;
 
 export interface ResolveCmssyRecordDraftInput<Key extends string = never> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
@@ -313,7 +311,7 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
 
 export function overlayCmssyRecordDraft<
   T extends { data: unknown },
-  const K extends string | readonly string[] = readonly string[],
+  const K extends readonly string[] = readonly string[],
 >(
   record: T,
   draft: Pick<CmssyRecordDraft, "values">,
@@ -350,7 +348,7 @@ export function overlayCmssyRecordDraft<
 
 export async function resolveCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends string | readonly string[] = readonly string[],
+  const K extends readonly string[] = readonly string[],
 >(
   record: T,
   input: Omit<ResolveCmssyRecordDraftInput, "numericFields"> & {

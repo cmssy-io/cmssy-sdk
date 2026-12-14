@@ -494,8 +494,16 @@ describe("resolveCmssyRecordDraft", () => {
   it("supports typed helpers without admitting overlapping index patterns", () => {
     const row = { data: { price: 1, fee: 2 } };
     const draft = { values: { price: "5" } };
+    const choose = (price: boolean) =>
+      overlayCmssyRecordDraft(row, draft, price ? ["price"] : ["fee"]);
+    expect(choose(true)?.fields).toEqual(["price"]);
+    const textRow = { data: { title: "old" } };
+    const bound = overlayCmssyRecordDraft.bind(null, textRow, {
+      values: { title: "new" },
+    });
+    expect(bound()?.record.data).toEqual({ title: "new" });
     // @ts-expect-error an explicit price-only allowlist must not accept fee
-    overlayCmssyRecordDraft<typeof row, "price">(row, draft, ["fee"]);
+    overlayCmssyRecordDraft<typeof row, ["price"]>(row, draft, ["fee"]);
     enum Key {
       Price = "price",
     }

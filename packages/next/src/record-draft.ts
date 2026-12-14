@@ -11,7 +11,7 @@ import {
 } from "@cmssy/core";
 import { perRequest } from "./per-request";
 
-type DraftOptions<Data, K extends string | readonly string[]> = {
+type DraftOptions<Data, K extends readonly string[]> = {
   locale?: string;
   numericFields?: CmssyNumericDraftFields<Data, K>;
 };
@@ -80,7 +80,7 @@ function refused<T>(
 
 async function resolve<
   T extends { id: string; data: unknown },
-  K extends string | readonly string[],
+  K extends readonly string[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
@@ -100,14 +100,13 @@ async function resolve<
     return refused(record, "headers-unavailable");
   }
   try {
+    const { numericFields, locale } = options;
     return await resolveCmssyRecordDraft<T, K>(record, {
       header: requestHeaders.get(CMSSY_RECORD_DRAFT_HEADER),
       proxy: requestHeaders.get(CMSSY_RECORD_DRAFT_PROXY_HEADER),
       draftSecret: config.draftSecret,
-      ...(options.numericFields
-        ? { numericFields: options.numericFields }
-        : {}),
-      ...(options.locale === undefined ? {} : { locale: options.locale }),
+      ...(numericFields ? { numericFields } : {}),
+      ...(locale === undefined ? {} : { locale }),
     });
   } catch {
     return refused(record, "malformed");
@@ -135,7 +134,7 @@ function note(applied: CmssyRecordDraftResult): void {
 
 export async function withCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends string | readonly string[] = readonly string[],
+  const K extends readonly string[] = readonly string[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
@@ -148,7 +147,7 @@ export async function withCmssyRecordDraft<
 
 export async function applyCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends string | readonly string[] = readonly string[],
+  const K extends readonly string[] = readonly string[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
