@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve as resolvePath } from "node:path";
 
 import { DEFAULT_CMSSY_API_URL, createRetryingFetch } from "@cmssy/core";
@@ -366,10 +366,12 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
     mkdirSync(dirname(outPath), { recursive: true });
     // Another generator must see the previous document or the complete new
     // one. A truncated file would look like a project without PublicPages.
-    const temporary = outPath + "." + randomUUID() + ".tmp";
+    const target = previous === null ? outPath : realpathSync(outPath);
+    const mode = previous === null ? undefined : statSync(target).mode;
+    const temporary = target + "." + randomUUID() + ".tmp";
     try {
-      writeFileSync(temporary, source, { flag: "wx" });
-      renameSync(temporary, outPath);
+      writeFileSync(temporary, source, { flag: "wx", mode });
+      renameSync(temporary, target);
     } finally {
       rmSync(temporary, { force: true });
     }
@@ -487,15 +489,7 @@ export async function runTypes(
     }
 
     mkdirSync(dirname(outPath), { recursive: true });
-    // Another generator must see the previous document or the complete new
-    // one. A truncated file would look like a project without PublicPages.
-    const temporary = outPath + "." + randomUUID() + ".tmp";
-    try {
-      writeFileSync(temporary, source, { flag: "wx" });
-      renameSync(temporary, outPath);
-    } finally {
-      rmSync(temporary, { force: true });
-    }
+    writeFileSync(outPath, source);
 
     const fieldCount = models.reduce(
       (total, model) => total + model.fields.length,

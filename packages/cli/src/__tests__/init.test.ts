@@ -197,6 +197,15 @@ describe("runInit", () => {
     expect(readPkg(cwd).dependencies?.["@cmssy/core"]).toBe("19.45.1");
   });
 
+  it("rejects a React pin too old for the current scaffold before writing files", () => {
+    const { deps, cwd, lines } = makeApp({
+      dependencies: { next: "^16.0.0", "@cmssy/react": "19.0.0" },
+    });
+    expect(runInit({}, deps)).toBe(1);
+    expect(lines.join(" ")).toContain("@cmssy/react");
+    expect(existsSync(join(cwd, "services/pages.ts"))).toBe(false);
+  });
+
   it("uses the same cursor template with old, overridden and current Core", () => {
     for (const core of [undefined, "19.44.0", "19.45.1", "^19.46.0"]) {
       const { deps, cwd } = makeApp({

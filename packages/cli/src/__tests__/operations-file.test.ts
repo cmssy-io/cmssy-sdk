@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { symlinkSync, lstatSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -103,6 +103,27 @@ describe("cmssy types, operations half", () => {
     expect(retained).toContain("list(workspaceSlug:");
     await runTypes({}, deps(cwd).deps);
     expect(readFileSync(join(cwd, OPS), "utf8")).toEqual(retained);
+  });
+
+  it("reads actual operation names through comments and strings", async () => {
+    const cwd = app();
+    write(cwd, OPS, 'query One { search(text: "query PublicPages") }');
+    await runTypes({}, deps(cwd).deps);
+    expect(parsedNames(readFileSync(join(cwd, OPS), "utf8"))).toContain("PublicPageSummaries");
+    write(cwd, OPS, 'query One { search(text: "#") } query PublicPages { __typename }');
+    await runTypes({}, deps(cwd).deps);
+    expect(parsedNames(readFileSync(join(cwd, OPS), "utf8"))).toContain("PublicPages");
+  });
+
+  it("refreshes the shared operations target without replacing its symlink", async () => {
+    const cwd = app();
+    const shared = join(cwd, "shared.txt");
+    writeFileSync(shared, "query PublicPages { __typename }");
+    mkdirSync(join(cwd, "cmssy"));
+    symlinkSync(shared, join(cwd, OPS));
+    await runTypes({}, deps(cwd).deps);
+    expect(lstatSync(join(cwd, OPS)).isSymbolicLink()).toBe(true);
+    expect(readFileSync(shared, "utf8")).toContain("list(workspaceSlug:");
   });
 
   it("rewrites an edited file instead of protecting it", async () => {

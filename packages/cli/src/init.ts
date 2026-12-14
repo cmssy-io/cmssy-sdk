@@ -242,6 +242,19 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
     }
     const pkg = readPackageJson(root);
     const framework = detectFramework(pkg);
+    if (framework.name === "next") {
+      const present = { ...pkg.dependencies, ...pkg.devDependencies };
+      const target = join(root, nextSrcPrefix(root), "services/pages.ts");
+      if (options.force || !existsSync(target)) {
+        const pin = present["@cmssy/core"] ?? present["@cmssy/react"];
+        if (pin && /^19\.[01]\.\d+$/.test(pin)) {
+          throw new CliError(
+            "The Next template needs typedOperation from @cmssy/core 19.2.0 or later",
+            "upgrade @cmssy/core and @cmssy/react together before running init",
+          );
+        }
+      }
+    }
     log(
       formatResult({
         status: "ok",
