@@ -491,6 +491,23 @@ describe("resolveCmssyRecordDraft", () => {
     overlayCmssyRecordDraft(indexed, draft, ["0"]);
   });
 
+  it("supports typed helpers without admitting overlapping index patterns", () => {
+    const row = { data: { price: 1, fee: 2 } };
+    const draft = { values: { price: "5" } };
+    const show = <K extends "price" | "fee">(key: K) =>
+      overlayCmssyRecordDraft(row, draft, [key]);
+    expect(show("price")?.record.data.price).toBe(5);
+    expect(
+      overlayCmssyRecordDraft<typeof row>(row, draft, ["price"])?.fields,
+    ).toEqual(["price"]);
+    const mixed: {
+      data: { [key: string]: number; [key: `amount_${string}`]: 0 | 1 };
+    } = { data: { amount_usd: 1 } };
+    const key = "amount_usd" as `${string}_usd`;
+    // @ts-expect-error a suffix pattern may intersect the restricted prefix
+    overlayCmssyRecordDraft(mixed, draft, [key]);
+  });
+
   it("allows zero only for existing numbers in the opt-in list", () => {
     const target: { data: Record<string, unknown> } = {
       data: { price: 669, nullable: null, text: "669", stock: 25 },

@@ -76,18 +76,33 @@ type RestrictedKeys<Data> = Data extends unknown
 
 type RestrictedNames<Data> = `${RestrictedKeys<Data> & (string | number)}`;
 
-// Infer the literal the caller chose before checking its value type. Computing
-// all allowed names up front loses exceptions under template index signatures.
+// Allow declared numeric fields without needing to infer a second type
+// argument. For dictionaries with exceptions, also check each literal key.
 type CompatibleKey<Data, K extends string> = K extends keyof Data
-  ? [RejectingMembers<Data, K> | Extract<RestrictedNames<Data>, K>] extends [
-      never,
-    ]
+  ? [RejectingMembers<Data, K> | (RestrictedNames<Data> & K)] extends [never]
     ? K
     : never
   : never;
 
-export type CmssyNumericDraftField<Data, K extends string> = K &
-  (unknown extends Data ? string : CompatibleKey<NonNullable<Data>, K>);
+type KnownFields<Data> = Data extends unknown
+  ? keyof {
+      [
+        K in keyof Data as object extends Record<K, unknown> ? never : K
+      ]: Data[K];
+    } &
+      string
+  : never;
+
+type SafeFields<Data> =
+  | CompatibleKey<Data, keyof Data & string>
+  | CompatibleKey<Data, KnownFields<Data>>;
+
+export type CmssyNumericDraftField<
+  Data,
+  K extends string,
+> = unknown extends Data
+  ? string
+  : SafeFields<NonNullable<Data>> | (K & CompatibleKey<NonNullable<Data>, K>);
 
 export interface ResolveCmssyRecordDraftInput<Key extends string = never> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
