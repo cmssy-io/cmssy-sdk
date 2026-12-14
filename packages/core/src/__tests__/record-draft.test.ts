@@ -450,6 +450,22 @@ describe("resolveCmssyRecordDraft", () => {
     ).toEqual({ price: 0, ice: 4, discount: 0 });
   });
 
+  it("allows numeric dictionaries and protects template index exceptions", () => {
+    const prices: { data: { [key: string]: number; tax: number } } = {
+      data: { price: 1, tax: 3 },
+    };
+    expect(
+      overlayCmssyRecordDraft(prices, { values: { price: "2" } }, ["price"])
+        ?.record.data.price,
+    ).toBe(2);
+    const row: {
+      data: { [key: `amount_${string}`]: number; amount_usd: 0 | 1 } | null;
+    } = { data: { amount_usd: 1 } };
+    const draft = { values: { amount_usd: "5" } };
+    // @ts-expect-error a template index does not widen a declared literal
+    overlayCmssyRecordDraft(row, draft, ["amount_usd"]);
+  });
+
   it("allows zero only for existing numbers in the opt-in list", () => {
     const target: { data: Record<string, unknown> } = {
       data: { price: 669, nullable: null, text: "669", stock: 25 },

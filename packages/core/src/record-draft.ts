@@ -60,24 +60,39 @@ type RejectingMembers<Data, Key extends keyof Data> = Data extends unknown
     ? never
     : Data
   : never;
-// Keep declared properties separate from a broad string index so that
-// { [key: string]: unknown; price: 0 | 1 } cannot opt price in.
-type DeclaredKeys<Data> = Data extends unknown
+// Key remapping keeps explicit exceptions visible even under a string or
+// template index. An index is safe only when it covers no narrower numbers.
+type RestrictedKeys<Data> = Data extends unknown
   ? keyof {
-      [K in keyof Data as string extends K ? never : K]: Data[K];
-    } &
-      string
+      [
+        K in keyof Data as number extends Data[K]
+          ? never
+          : [Data[K] & number] extends [never]
+            ? never
+            : K
+      ]: Data[K];
+    }
   : never;
 
-type Candidates<Data> = [DeclaredKeys<Data>] extends [never]
-  ? keyof Data & string
-  : DeclaredKeys<Data> & keyof Data & string;
+type DeclaredKeys<Data> = Data extends unknown
+  ? keyof {
+      [
+        K in keyof Data as object extends Record<K, unknown> ? never : K
+      ]: Data[K];
+    }
+  : never;
 
-type CompatibleFields<Data> = {
-  [K in Candidates<Data>]-?: [RejectingMembers<Data, K>] extends [never]
+type CompatibleKey<Data, K extends keyof Data> = K extends string
+  ? [RejectingMembers<Data, K> | Extract<RestrictedKeys<Data>, K>] extends [
+      never,
+    ]
     ? K
-    : never;
-}[Candidates<Data>];
+    : never
+  : never;
+
+type CompatibleFields<Data> =
+  | CompatibleKey<Data, keyof Data>
+  | CompatibleKey<Data, DeclaredKeys<Data> & keyof Data>;
 
 export type CmssyNumericDraftField<Data> = [NonNullable<Data>] extends [never]
   ? never
