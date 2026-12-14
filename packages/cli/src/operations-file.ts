@@ -8,7 +8,7 @@ const OPERATION_NAME = /^\s*(?:query|mutation|subscription)\s+([A-Za-z_]\w*)/m;
 // An existing app may still import PublicPagesDocument from its codegen.
 // Keep the generated array contract until the owner regenerates from a clean file.
 export function deliveryOperations(previous: string | null): typeof CMSSY_DELIVERY_OPERATIONS {
-  const legacy = previous?.trim() && parse(previous).definitions.some(
+  const legacy = previous && /[^\s,\uFEFF]/.test(previous.replace(/#[^\r\n]*/g, "")) && parse(previous).definitions.some(
     (definition) => definition.kind === Kind.OPERATION_DEFINITION &&
       definition.operation === "query" && definition.name?.value === "PublicPages",
   );

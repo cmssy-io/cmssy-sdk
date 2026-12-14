@@ -1,4 +1,4 @@
-import { createCmssyClient, typedOperation } from "@cmssy/core";
+import { createCmssyClient } from "@cmssy/core";
 import { cmssy } from "@/cmssy.config";
 
 type PageBatch = {
@@ -7,10 +7,7 @@ type PageBatch = {
   nextCursor: string | null;
 };
 
-const PUBLISHED_PAGES = typedOperation<
-  { public: { page: { listPage: PageBatch } } },
-  { workspaceSlug: string; after: string | null }
->(`query PublishedPages($workspaceSlug: String!, $after: String) {
+const PUBLISHED_PAGES = `query PublishedPages($workspaceSlug: String!, $after: String) {
   public {
     page {
       listPage(workspaceSlug: $workspaceSlug, limit: 100, after: $after) {
@@ -20,7 +17,7 @@ const PUBLISHED_PAGES = typedOperation<
       }
     }
   }
-}`);
+}`;
 
 const client = createCmssyClient(cmssy);
 
@@ -31,7 +28,7 @@ export async function publishedPaths(): Promise<{ path: string[] }[]> {
   const cursors = new Set<string>();
   let after: string | null = null;
   for (;;) {
-    const data = await client.query(
+    const data = await client.query<{ public: { page: { listPage: PageBatch } } }>(
       PUBLISHED_PAGES,
       { workspaceSlug: cmssy.workspaceSlug, after },
       { public: true, retry: "build" },

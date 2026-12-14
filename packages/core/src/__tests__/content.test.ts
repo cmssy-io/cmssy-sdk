@@ -907,6 +907,49 @@ describe("fetchPages", () => {
     await expect(fetchPages(config, { fetch })).rejects.toThrow(/cursor/i);
   });
 
+  describe("verified sitemap reads", () => {
+    const row = (slug: string) => ({
+      slug, id: slug, order: 0, updatedAt: null, publishedAt: null,
+    });
+    const batch = (slugs: string[], nextCursor: string | null = null) =>
+      mockFetch({ data: { public: { page: { listPage: {
+        items: slugs.map(row), nextCursor, hasMore: nextCursor !== null,
+      } } } } });
+
+    it("restarts once after a vanished continuation", async () => {
+      const fetch = vi.fn<FetchLike>()
+        .mockImplementationOnce(batch(["/first"], "next"))
+        .mockImplementationOnce(batch([]))
+        .mockImplementationOnce(batch(["/now"]));
+      const pages = await fetchPages(config, { fetch, verifyRoutes: true });
+      expect(pages.map((page) => page.slug)).toEqual(["/now"]);
+      expect(JSON.parse(fetch.mock.calls[2]![1].body).variables.after).toBeUndefined();
+    });
+
+    it("rejects two different sets of routes across complete scans", async () => {
+      const fetch = vi.fn<FetchLike>()
+        .mockImplementationOnce(batch(["/old"], "one"))
+        .mockImplementationOnce(batch(["/new/child"]))
+        .mockImplementationOnce(batch(["/new"], "two"))
+        .mockImplementationOnce(batch(["/new/child"]));
+      await expect(fetchPages(config, { fetch, verifyRoutes: true })).rejects.toThrow(/changed/i);
+      expect(fetch).toHaveBeenCalledTimes(4);
+    });
+
+    it("halves a rejected window only on an explicit delivery budget error", async () => {
+      const fetch = vi.fn<FetchLike>()
+        .mockResolvedValueOnce({
+          ok: false, status: 400, json: async () => ({
+            errors: [{ message: "Query is too expensive: 903 exceeds the delivery budget of 500 per request." }],
+          }),
+        })
+        .mockImplementationOnce(batch(["/only"]));
+      const pages = await fetchPages(config, { fetch, verifyRoutes: true });
+      expect(pages[0]?.slug).toBe("/only");
+      expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body).variables.limit)).toEqual([100, 50]);
+    });
+  });
+
   it("rejects a vanished continuation after a full batch", async () => {
     const rows = Array.from({ length: 100 }, (_, i) => ({
       id: String(i), slug: "/" + i, order: i,

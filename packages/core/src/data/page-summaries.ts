@@ -4,6 +4,7 @@ import type {
   FetchPageOptions,
 } from "../content/content-client";
 import { typedOperation } from "./document";
+import { CmssyRequestError } from "./http";
 import { graphqlRequest } from "./graphql-request";
 
 type ReadOptions = Pick<FetchPageOptions, "fetch" | "signal" | "retry">;
@@ -109,24 +110,65 @@ export async function fetchCmssyPageSummaries(
   return { ...window, items: window.items.map(summary), total: window.total };
 }
 
-/** For sitemaps and static paths. A failed batch must fail the whole build. */
+class EmptyContinuation extends Error {}
+
+function sameRoutes(first: CmssyPageSummary[], current: CmssyPageSummary[]) {
+  if (first.length !== current.length) return false;
+  const byId = new Map(first.map((page) => [page.id, page]));
+  return current.every(({ id, slug, publishedAt }) => {
+    const previous = byId.get(id);
+    return !!previous && previous.slug === slug && !!previous.publishedAt === !!publishedAt;
+  });
+}
+
+/** Read the complete list. Verification requires independent, uncached requests. */
 export async function fetchAllCmssyPageSummaries(
   config: CmssyClientConfig,
-  { fetch, signal, retry }: ReadOptions = {},
+  { fetch, signal, retry, verifyRoutes = false }: ReadOptions & {
+    /** Compare route membership on multi-window lists and restart once on an empty continuation. */
+    verifyRoutes?: boolean;
+  } = {},
 ): Promise<CmssyPageSummary[]> {
+  const options = { fetch, signal, retry };
+  let limit = 100;
+  let restarted = false;
+  for (;;) {
+    try {
+      const first = await scan(config, options, limit);
+      if (!verifyRoutes || !first.multiple) return first.pages;
+      const current = await scan(config, options, limit);
+      if (!sameRoutes(first.pages, current.pages)) {
+        throw new Error("Published pages changed during pagination. Retry the read.");
+      }
+      return current.pages;
+    } catch (error) {
+      if (!verifyRoutes || signal?.aborted) throw error;
+      if (!restarted && error instanceof EmptyContinuation) {
+        restarted = true;
+        continue;
+      }
+      if (limit > 1 && error instanceof CmssyRequestError && error.status === 400 &&
+          /Query is too expensive: \d+ exceeds the delivery budget of \d+ per request\./.test(error.message)) {
+        limit = Math.floor(limit / 2);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+async function scan(config: CmssyClientConfig, options: ReadOptions, limit: number) {
   const results: OrderedSummary[] = [];
   const seen = new Set<string>();
   let after: string | undefined;
   for (;;) {
     const { items, hasMore, nextCursor } = await readWindow(
       config,
-      { fetch, signal, retry, limit: 100, after },
+      { ...options, limit, after },
       false,
     );
-    // Only the first window can legitimately be empty. A previous hasMore
-    // promised another row, so returning this prefix would mask a publication change.
     if (after && items.length === 0) {
-      throw new Error("Empty continuation. Retry the page list.");
+      throw new EmptyContinuation("Empty continuation. Retry the page list.");
     }
     results.push(...items);
     if (!hasMore) break;
@@ -148,5 +190,6 @@ export async function fetchAllCmssyPageSummaries(
     ids.add(id);
   }
   // Stable sort preserves creation time and ID within an editor position.
-  return results.sort((a, b) => a.order - b.order).map(summary);
+  const pages = results.sort((a, b) => a.order - b.order).map(summary);
+  return { pages, multiple: seen.size > 0 };
 }

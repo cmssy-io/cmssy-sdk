@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  realpathSync, renameSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
 import { dirname, relative, resolve as resolvePath } from "node:path";
 
 import { DEFAULT_CMSSY_API_URL, createRetryingFetch } from "@cmssy/core";
@@ -284,6 +287,21 @@ const SKIP_DIRS = new Set([
 const ANY_OPERATION_NAME =
   /^\s*(?:query|mutation|subscription)\s+([A-Za-z_]\w*)/gm;
 
+// Resolve once, before reading. Replacing a symlink would leave the
+// shared document stale. realpath alone cannot resolve a missing target.
+function operationTarget(path: string): string {
+  const links = new Set<string>();
+  let file = path;
+  for (;;) {
+    if (links.has(file) || links.size > 40) throw new Error("Circular operations symlink");
+    links.add(file);
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return file;
+    if (!stat.isSymbolicLink()) return realpathSync(file);
+    file = resolvePath(realpathSync(dirname(file)), readlinkSync(file));
+  }
+}
+
 function existingOperationNames(
   cwd: string,
   skipPath: string,
@@ -303,6 +321,7 @@ function existingOperationNames(
     if (full === skipPath) continue;
     let source: string;
     try {
+      if (operationTarget(full) === skipPath) continue;
       source = readFileSync(full, "utf8");
     } catch {
       continue;
@@ -323,9 +342,10 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
   const inside = relative(deps.cwd, outPath);
   const shown = inside && !inside.startsWith("..") ? inside : outPath;
 
+  const target = operationTarget(outPath);
   let previous: string | null;
   try {
-    previous = readFileSync(outPath, "utf8");
+    previous = readFileSync(target, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     previous = null;
@@ -333,7 +353,7 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
 
   const operations = deliveryOperations(previous);
   const source = generateOperationsFile(operations);
-  const existing = existingOperationNames(deps.cwd, outPath);
+  const existing = existingOperationNames(deps.cwd, target);
   const clashes = operationNames(operations)
     .map((name) => ({ name, file: existing.get(name) }))
     .filter((clash): clash is { name: string; file: string } => !!clash.file);
@@ -363,14 +383,14 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
   }
 
   try {
-    mkdirSync(dirname(outPath), { recursive: true });
+    mkdirSync(dirname(target), { recursive: true });
     // Another generator must see the previous document or the complete new
     // one. A truncated file would look like a project without PublicPages.
-    const target = previous === null ? outPath : realpathSync(outPath);
-    const mode = previous === null ? undefined : statSync(target).mode;
+    const mode = previous === null ? undefined : statSync(target).mode & 0o777;
     const temporary = target + "." + randomUUID() + ".tmp";
     try {
       writeFileSync(temporary, source, { flag: "wx", mode });
+      if (mode !== undefined) chmodSync(temporary, mode);
       renameSync(temporary, target);
     } finally {
       rmSync(temporary, { force: true });

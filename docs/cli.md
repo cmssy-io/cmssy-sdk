@@ -333,7 +333,7 @@ Deploy the paginated delivery schema before upgrading a self-hosted site.
 An existing operations file that declares `PublicPages` keeps the array
 operation. After replacing uses of `PublicPagesDocument`, remove that
 operation from the file, run `cmssy types` and regenerate your GraphQL
-types. The Next template follows cursors with the typed client so a project
+types. The Next template follows cursors with the GraphQL client so a project
 can keep an older Core pin. It requires a backend that exposes `listPage`.
 
 **Point your codegen at it, or nothing reads it.** The generated file lives

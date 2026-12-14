@@ -8,6 +8,9 @@ nowhere.
 
 ## 19.46.0
 
+Use `fetchAllCmssyPageSummaries(config, { verifyRoutes: true })` for a
+consistency check across multiple batches. This costs a second scan.
+
 New Next apps use paginated page summaries. New operations files include
 `PublicPageSummaries`. Existing `PublicPages` documents stay compatible.
 For a self-hosted installation, deploy `public.page.listPage` before creating
