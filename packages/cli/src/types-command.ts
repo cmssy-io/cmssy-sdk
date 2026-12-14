@@ -334,7 +334,11 @@ function existingOperationNames(
       if (output && output.dev === file.dev && output.ino === file.ino &&
           (file.nlink === 1 || realpathSync.native(full) === skipPath)) continue;
       source = readRegularDocument(full);
-    } catch {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EAGAIN" || code === "EWOULDBLOCK") {
+        throw new CliError("GraphQL document is busy: " + entry, "retry after the writer finishes");
+      }
       continue;
     }
     try {
