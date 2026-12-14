@@ -286,13 +286,18 @@ describe("checkCmssyRecordDraft", () => {
       await reason(payload, token, "another-secret-16-chars", { now: NOW }),
     ).toBe("token-invalid");
     expect(
-      await reason(encodeCmssyRecordDraft({ ...DRAFT, locale: "en" }), token, SECRET, {
-        now: NOW,
-      }),
+      await reason(
+        encodeCmssyRecordDraft({ ...DRAFT, locale: "en" }),
+        token,
+        SECRET,
+        {
+          now: NOW,
+        },
+      ),
     ).toBe("token-invalid");
-    expect(
-      await reason(payload, token, SECRET, { now: NOW + 121_000 }),
-    ).toBe("token-expired");
+    expect(await reason(payload, token, SECRET, { now: NOW + 121_000 })).toBe(
+      "token-expired",
+    );
   });
 
   it("calls a token expired only when the site's own secret signed it", async () => {
@@ -412,6 +417,174 @@ describe("resolveCmssyRecordDraft", () => {
     return `${token} ${payload}`;
   }
 
+  it("applies only explicitly enabled signed numeric fields", async () => {
+    const input = {
+      header: await header(),
+      draftSecret: SECRET,
+      now: NOW,
+      numericFields: ["price"] as const,
+    };
+    const result = await resolveCmssyRecordDraft(record, input);
+    expect(result.record.data).toEqual({ title: "New", price: 2 });
+    expect(result.applied.fields).toEqual(["title", "price"]);
+    expect(record.data.price).toBe(1);
+    const other = await resolveCmssyRecordDraft(record, {
+      ...input,
+      locale: "en",
+    });
+    expect(other.record).toBe(record);
+  });
+
+  it("rejects numeric literal unions and malformed JavaScript options", () => {
+    const target = { data: { price: 0 as 0 | 1, ice: 4, discount: 5 } };
+    const draft = { values: { price: "2", ice: "99", discount: "0" } };
+    const indexed: { data: { [key: string]: unknown; price: 0 | 1 } } = target;
+    // @ts-expect-error an index signature cannot widen a declared field
+    overlayCmssyRecordDraft(indexed, draft, ["price"]);
+    // @ts-expect-error a signed amount could be outside the literal union
+    overlayCmssyRecordDraft(target, draft, ["price"]);
+    // @ts-expect-error JavaScript callers may supply a string by mistake
+    expect(overlayCmssyRecordDraft(target, draft, "price")?.fields).toEqual([]);
+    expect(
+      overlayCmssyRecordDraft(target, draft, ["discount"])?.record.data,
+    ).toEqual({ price: 0, ice: 4, discount: 0 });
+  });
+
+  it("allows numeric dictionaries and protects template index exceptions", () => {
+    const prices: { data: { [key: string]: number; tax: number } } = {
+      data: { price: 1, tax: 3 },
+    };
+    expect(
+      overlayCmssyRecordDraft(prices, { values: { price: "2" } }, ["price"])
+        ?.record.data.price,
+    ).toBe(2);
+    const row: {
+      data: { [key: `amount_${string}`]: number; amount_usd: 0 | 1 } | null;
+    } = { data: { amount_usd: 1 } };
+    const draft = { values: { amount_usd: "5" } };
+    // @ts-expect-error a template index does not widen a declared literal
+    overlayCmssyRecordDraft(row, draft, ["amount_usd"]);
+  });
+
+  it("checks the selected key within mixed dictionaries", () => {
+    const row: {
+      data: { [key: `amount_${string}`]: number; amount_usd: 0 | 1 };
+    } = { data: { amount_usd: 1, amount_eur: 4 } };
+    const draft = { values: { amount_eur: "5" } };
+    expect(overlayCmssyRecordDraft(row, draft, ["amount_eur"])?.fields).toEqual(
+      ["amount_eur"],
+    );
+    const mixed: {
+      data: {
+        [key: string]: number;
+        [key: `amount_${string}`]: number;
+        enabled: 0 | 1;
+        [key: number]: 0 | 1;
+      };
+    } = { data: { enabled: 1, amount_eur: 4, 0: 1 } };
+    expect(
+      overlayCmssyRecordDraft(mixed, draft, ["amount_eur"])?.fields,
+    ).toEqual(["amount_eur"]);
+    const indexed: { data: { [key: string]: number; [key: number]: 0 | 1 } } =
+      mixed;
+    // @ts-expect-error a numeric property is also accessible via its string key
+    overlayCmssyRecordDraft(indexed, draft, ["0"]);
+  });
+
+  it("supports typed helpers without admitting overlapping index patterns", () => {
+    const row = { data: { price: 1, fee: 2 } };
+    const draft = { values: { price: "5" } };
+    const choose = (price: boolean) =>
+      overlayCmssyRecordDraft(row, draft, price ? ["price"] : ["fee"]);
+    expect(choose(true)?.fields).toEqual(["price"]);
+    const fields = (includeFee: boolean) =>
+      includeFee ? (["price", "fee"] as const) : (["price"] as const);
+    expect(overlayCmssyRecordDraft(row, draft, fields(false))?.fields).toEqual(["price"]);
+    const selected: "price"[] = ["price"];
+    expect(overlayCmssyRecordDraft(row, draft, [...selected, "fee"])?.fields).toEqual(["price"]);
+    const textRow = { data: { title: "old" } };
+    const bound = overlayCmssyRecordDraft.bind(null, textRow, {
+      values: { title: "new" },
+    });
+    expect(bound()?.record.data).toEqual({ title: "new" });
+    // @ts-expect-error an explicit price-only allowlist must not accept fee
+    overlayCmssyRecordDraft<typeof row, "price">(row, draft, ["fee"]);
+    enum Key {
+      Price = "price",
+    }
+    expect(
+      overlayCmssyRecordDraft(row, draft, [Key.Price, "fee"])?.record.data
+        .price,
+    ).toBe(5);
+    const show = <K extends "price" | "fee">(key: K) =>
+      overlayCmssyRecordDraft(row, draft, [key]);
+    expect(show("price")?.record.data.price).toBe(5);
+    expect(
+      overlayCmssyRecordDraft<typeof row>(row, draft, ["price"])?.fields,
+    ).toEqual(["price"]);
+    const mixed: {
+      data: { [key: string]: number; [key: `amount_${string}`]: 0 | 1 };
+    } = { data: { amount_usd: 1 } };
+    const key = "amount_usd" as `${string}_usd`;
+    // @ts-expect-error a suffix pattern may intersect the restricted prefix
+    overlayCmssyRecordDraft(mixed, draft, [key]);
+  });
+
+  it("retains record types through wrappers and infers mixed dictionary keys", () => {
+    const wrap =
+      <A extends unknown[], R>(fn: (...args: A) => R) =>
+      (...args: A) =>
+        fn(...args);
+    const overlay = wrap(overlayCmssyRecordDraft);
+    const draft = { values: { price: "5", fee: "1" } };
+    enum Key {
+      Price = "price",
+    }
+    const row: { data: { [key: string]: number; flag: 0 | 1 } } = {
+      data: { price: 1, fee: 2, flag: 0 },
+    };
+    expect(
+      overlayCmssyRecordDraft(row, draft, [Key.Price, "fee"])?.fields,
+    ).toEqual(["price", "fee"]);
+    const title: string | undefined = overlay({ data: { title: "ok" } }, draft)
+      ?.record.data.title;
+    expect(title).toBe("ok");
+    // @ts-expect-error a wrapper cannot widen the flag
+    overlay(row, draft, ["flag"]);
+  });
+
+  it("allows zero only for existing numbers in the opt-in list", () => {
+    const target: { data: Record<string, unknown> } = {
+      data: { price: 669, nullable: null, text: "669", stock: 25 },
+    };
+    const values = {
+      price: "0",
+      nullable: "1",
+      text: "2",
+      absent: "3",
+      stock: "26",
+    };
+    const result = overlayCmssyRecordDraft(target, { values }, [
+      "price",
+      "nullable",
+      "text",
+      "absent",
+    ]);
+    expect(result?.fields).toEqual(["price"]);
+    expect(result?.record.data).toEqual({ ...target.data, price: 0 });
+  });
+
+  it.each(["", "-1", "Infinity", "0x12", "1e400", "299,99", " 1"])(
+    "keeps the original number for malformed amount %s",
+    (price) => {
+      const result = overlayCmssyRecordDraft(record, { values: { price } }, [
+        "price",
+      ]);
+      expect(result?.fields).toEqual([]);
+      expect(result?.record.data.price).toBe(1);
+    },
+  );
+
   it("lays a verified draft over the record and reports what it used", async () => {
     const resolved = await resolveCmssyRecordDraft(record, {
       header: await header(),
@@ -469,9 +642,9 @@ describe("resolveCmssyRecordDraft", () => {
     );
     expect(await reason({ header: "not-a-header" })).toBe("malformed");
     expect(await reason({ draftSecret: "" })).toBe("no-secret");
-    expect(await reason({ header: await header("another-secret-16-chars") })).toBe(
-      "token-invalid",
-    );
+    expect(
+      await reason({ header: await header("another-secret-16-chars") }),
+    ).toBe("token-invalid");
     expect(await reason({ now: NOW + 121_000 })).toBe("token-expired");
     expect(await reason({}, { id: "rec_2", data: {} })).toBe("other-record");
     expect(await reason({ locale: "en" })).toBe("other-locale");

@@ -27,6 +27,7 @@ vi.mock("../per-request", () => ({
 }));
 
 import {
+  type ApplyCmssyRecordDraftOptions,
   applyCmssyRecordDraft,
   readAppliedCmssyRecordDraft,
   withCmssyRecordDraft,
@@ -103,7 +104,37 @@ describe("applyCmssyRecordDraft", () => {
     expect(shown).not.toBe(record);
   });
 
-  it("never replaces a number, a boolean, a list or an object", async () => {
+  it("preserves locale-only options and supports nullable records", async () => {
+    const options: ApplyCmssyRecordDraftOptions = { locale: "pl" };
+    await sendSigned({ ...DRAFT, values: { price: "299.99" } });
+    const row: { id: string; data: { price: number } | null } = {
+      id: DRAFT.recordId,
+      data: { price: 669 },
+    };
+    expect(await applyCmssyRecordDraft(CONFIG, row, options)).toEqual(row);
+    const shown = await withCmssyRecordDraft(CONFIG, row, {
+      ...options,
+      numericFields: ["price"],
+    });
+    expect(shown.record.data?.price).toBe(299.99);
+  });
+
+  it("previews a signed decimal price without changing the catalog or inventory", async () => {
+    await sendSigned({
+      ...DRAFT,
+      values: { price: "299.99", inventory: "26" },
+    });
+    const product = { id: DRAFT.recordId, data: { price: 669, inventory: 25 } };
+    const shown = await applyCmssyRecordDraft(CONFIG, product, {
+      locale: "pl",
+      numericFields: ["price"],
+    });
+    expect(shown.data).toEqual({ price: 299.99, inventory: 25 });
+    expect(product.data.price).toBe(669);
+    expect(readAppliedCmssyRecordDraft().fields).toEqual(["price"]);
+  });
+
+  it("by default never replaces a number, a boolean, a list or an object", async () => {
     await sendSigned({
       recordId: "rec_1",
       locale: "pl",

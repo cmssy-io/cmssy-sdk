@@ -238,8 +238,18 @@ the page load.
 ### Unsaved changes in the frame
 
 From 19.42 the framed page shows what the editor typed before it is saved. It
-covers top-level `text`, `textarea`, `richText` and `markdown` fields; every
-other field, and anything nested in an object or a list, appears after a save.
+covers top-level `text`, `textarea`, `richText` and `markdown` fields.
+From 19.44, pass `{ locale, numericFields: ["price"] }` to
+`withCmssyRecordDraft` or `applyCmssyRecordDraft` to show a signed base price.
+The stored field must already be a number. For a separately typed options
+variable use `ApplyCmssyRecordDraftOptions<"price">`. Declare the keys you want to preview as `number`
+or nullable numbers. Literal unions such as `0 | 1` cannot accept an arbitrary
+price. If a dictionary mixes unrestricted prices and restricted numbers,
+pass concrete keys such as `"price_usd"`. TypeScript may reject a template
+pattern when it cannot prove that the sets of names are disjoint.
+The signer sends canonical,
+nonnegative amounts, including zero. Keep cart and checkout on live prices.
+Nested fields appear after a save.
 The editor says which of the two the page is showing. Nothing is stored, and a
 visitor who opens the page gets the stored record.
 
@@ -278,8 +288,8 @@ What a site needs:
 
   `row` is any object with the record's `id` and a `data` object. The helper
   returns it unchanged unless draft mode is on and the request carries a draft
-  signed for that record. It replaces a value only where the stored one is
-  text, empty or missing - never a number, a list or an object. It reads
+  signed for that record. By default it overlays text, empty or missing values.
+  Use `numericFields` to opt individual numeric keys into preview. It reads
   `draftMode()` first and `headers()` only in draft mode, so a public page
   stays static.
 - **`CmssyRecordDraftPreview` from `@cmssy/next/server` in place of

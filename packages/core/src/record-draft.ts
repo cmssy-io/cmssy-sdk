@@ -53,7 +53,71 @@ export type CmssyRecordDraftCheck =
       reason: "no-secret" | "malformed" | "token-expired" | "token-invalid";
     };
 
-export interface ResolveCmssyRecordDraftInput {
+// Do not return a new amount typed as a numeric literal or branded value.
+// A field must accept any number in every member of a record union.
+type RejectingMembers<Data, Key extends keyof Data> = Data extends unknown
+  ? number extends Data[Key]
+    ? never
+    : Data
+  : never;
+// Key remapping keeps explicit exceptions visible even under a string or
+// template index. An index is safe only when it covers no narrower numbers.
+type RestrictedKeys<Data> = Data extends unknown
+  ? keyof {
+      [
+        K in keyof Data as number extends Data[K]
+          ? never
+          : [Data[K] & number] extends [never]
+            ? never
+            : K
+      ]: Data[K];
+    }
+  : never;
+
+type RestrictedNames<Data> = `${RestrictedKeys<Data> & (string | number)}`;
+
+// Allow declared numeric fields without needing to infer a second type
+// argument. For dictionaries with exceptions, also check each literal key.
+type CompatibleKey<Data, K extends string> = K extends keyof Data
+  ? [RejectingMembers<Data, K> | (RestrictedNames<Data> & K)] extends [never]
+    ? K
+    : never
+  : never;
+
+type KnownFields<Data> = Data extends unknown
+  ? keyof {
+      [
+        K in keyof Data as object extends Record<K, unknown> ? never : K
+      ]: Data[K];
+    } &
+      string
+  : never;
+
+type SafeFields<Data> =
+  | CompatibleKey<Data, keyof Data & string>
+  | CompatibleKey<Data, KnownFields<Data>>;
+
+type CmssyNumericDraftField<Data, K extends string> = K &
+  (unknown extends Data
+    ? string extends K
+      ? never
+      : string
+    : SafeFields<NonNullable<Data>> | CompatibleKey<NonNullable<Data>, K>);
+
+// Allow unions of different-length lists for known fields. For dictionaries
+// with narrower exceptions, also check the literal keys inferred from the list.
+export type CmssyNumericDraftFields<
+  Data,
+  Key extends string,
+  K extends readonly string[],
+> = readonly Key[] & (
+  | readonly SafeFields<NonNullable<Data>>[]
+  | ((K | readonly K[number][]) & readonly CmssyNumericDraftField<Data, K[number]>[])
+);
+
+export interface ResolveCmssyRecordDraftInput<Key extends string = never> {
+  /** Existing numeric fields that can display signed nonnegative amounts in preview. */
+  numericFields?: readonly Key[];
   header: string | null | undefined;
   proxy?: string | null;
   draftSecret: string;
@@ -249,17 +313,39 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
   );
 }
 
-export function overlayCmssyRecordDraft<T extends { data: unknown }>(
+export function overlayCmssyRecordDraft<
+  T extends { data: unknown },
+  Key extends string = string,
+  const K extends readonly string[] = readonly Key[],
+>(
   record: T,
   draft: Pick<CmssyRecordDraft, "values">,
+  numericFields?: CmssyNumericDraftFields<T["data"], Key, K>,
 ): { record: T; fields: string[] } | null {
   const stored = record.data;
   if (!isObject(stored)) return null;
+  const numeric = new Set<string>(
+    Array.isArray(numericFields) ? numericFields : [],
+  );
   const data = { ...stored };
   const fields: string[] = [];
   for (const [key, value] of Object.entries(draft.values)) {
-    if (!replaceable(stored, key)) continue;
-    data[key] = value;
+    if (numeric.has(key)) {
+      if (
+        key === "__proto__" ||
+        !Object.prototype.hasOwnProperty.call(stored, key) ||
+        typeof stored[key] !== "number"
+      )
+        continue;
+      // The signer emits String(amount). Reject alternate encodings and blanks.
+      const amount = Number(value);
+      if (!Number.isFinite(amount) || amount < 0 || String(amount) !== value)
+        continue;
+      data[key] = amount;
+    } else {
+      if (!replaceable(stored, key)) continue;
+      data[key] = value;
+    }
     fields.push(key);
   }
   return { record: { ...record, data }, fields };
@@ -267,9 +353,13 @@ export function overlayCmssyRecordDraft<T extends { data: unknown }>(
 
 export async function resolveCmssyRecordDraft<
   T extends { id: string; data: unknown },
+  Key extends string = string,
+  const K extends readonly string[] = readonly Key[],
 >(
   record: T,
-  input: ResolveCmssyRecordDraftInput,
+  input: Omit<ResolveCmssyRecordDraftInput, "numericFields"> & {
+    numericFields?: CmssyNumericDraftFields<T["data"], Key, K>;
+  },
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   const refused = (
     reason?: CmssyRecordDraftReason,
@@ -296,7 +386,11 @@ export async function resolveCmssyRecordDraft<
   if (input.locale !== undefined && draft.locale !== input.locale) {
     return refused("other-locale");
   }
-  const laid = overlayCmssyRecordDraft(record, draft);
+  const laid = overlayCmssyRecordDraft<T, Key, K>(
+    record,
+    draft,
+    input.numericFields,
+  );
   if (!laid) return refused("no-data");
   return { record: laid.record, applied: { digest, fields: laid.fields } };
 }
