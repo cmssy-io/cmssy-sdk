@@ -57,19 +57,7 @@ interface InitFile {
 
 const CACHE_COMPONENTS_ASSETS = "next-cache-components";
 
-// Do not import a helper missing from an existing Core pin. Fresh installs
-// get the CLI's own version. Treat aliases and unknown ranges conservatively.
-function supportsPageSummaries(pkg: PackageManifest): boolean {
-  const core = pkg.dependencies?.["@cmssy/core"] ?? pkg.devDependencies?.["@cmssy/core"];
-  if (core === undefined) return true;
-  const version = /^[~^]?(\d+)\.(\d+)\.(\d+)$/.exec(core);
-  if (!version) return false;
-  const major = Number(version[1]);
-  const minor = Number(version[2]);
-  return major > 19 || (major === 19 && (minor > 45 || (minor === 45 && Number(version[3]) >= 1)));
-}
-
-function frameworkFiles(framework: FrameworkDef, root: string, pkg: PackageManifest): InitFile[] {
+function frameworkFiles(framework: FrameworkDef, root: string): InitFile[] {
   const isNext = framework.name === "next";
   const srcPrefix = isNext ? nextSrcPrefix(root) : "";
   const cacheComponents = isNext && nextUsesCacheComponents(root);
@@ -85,9 +73,7 @@ function frameworkFiles(framework: FrameworkDef, root: string, pkg: PackageManif
         "the variables the config reads - copy it to .env.local and fill them in",
     },
     ...framework.files.map(({ path, purpose, cacheComponentsPurpose }) => ({
-      asset: isNext && path === "services/pages.ts" && !supportsPageSummaries(pkg)
-        ? "next-legacy-pages.ts"
-        : assetOf(path),
+      asset: assetOf(path),
       target: isNext ? `${srcPrefix}${path}` : path,
       purpose: (cacheComponents && cacheComponentsPurpose) || purpose,
     })),
@@ -119,8 +105,12 @@ function addDependencies(
   const present = { ...pkg.dependencies, ...pkg.devDependencies };
   const absent = (name: string) => present[name] === undefined;
   const range = `^${cliVersion()}`;
+  // An exact React SDK pin cannot satisfy a newer adapter's peer range.
+  // All adapters ship in lockstep. Keep missing runtime packages on that pin.
+  const react = present["@cmssy/react"];
+  const runtime = react && /^19\.\d+\.\d+$/.test(react) ? react : range;
   const missing: Record<string, string> = Object.fromEntries(
-    framework.dependencies.filter(absent).map((name) => [name, range]),
+    framework.dependencies.filter(absent).map((name) => [name, runtime]),
   );
   const missingDev: Record<string, string> = Object.fromEntries([
     ...development.filter(absent).map((name) => [name, range]),
@@ -269,7 +259,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
 
     const written: string[] = [];
     const skipped: string[] = [];
-    for (const file of frameworkFiles(framework, root, pkg)) {
+    for (const file of frameworkFiles(framework, root)) {
       const target = join(root, file.target);
       if (existsSync(target) && !options.force) {
         skipped.push(file.target);
@@ -351,7 +341,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
     let step = 1;
     if (added.length > 0) log(`  ${step++}. ${detectInstallCommand(root)}`);
     log(`  ${step++}. npx @cmssy/cli@latest link --token cs_...`);
-    const registry = frameworkFiles(framework, root, pkg).find((file) =>
+    const registry = frameworkFiles(framework, root).find((file) =>
       file.target.endsWith("cmssy/blocks.ts"),
     );
     log(`  ${step}. add your blocks to ${registry?.target} and publish a page`);

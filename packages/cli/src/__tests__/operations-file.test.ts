@@ -95,7 +95,7 @@ describe("cmssy types, operations half", () => {
 
   it("keeps the previous array document until its consumer migrates", async () => {
     const cwd = app();
-    write(cwd, OPS, "query PublicPages($workspaceSlug: String!) { public { page { list(workspaceSlug: $workspaceSlug) { slug } } } }");
+    write(cwd, OPS, "query A { __typename } query # old\n PublicPages($workspaceSlug: String!) { public { page { list(workspaceSlug: $workspaceSlug) { slug } } } }");
     await runTypes({}, deps(cwd).deps);
     const retained = readFileSync(join(cwd, OPS), "utf8");
     expect(parsedNames(retained)).toContain("PublicPages");

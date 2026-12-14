@@ -5,9 +5,9 @@ export const DEFAULT_OPERATIONS_OUT = "cmssy/operations.graphql";
 const OPERATION_NAME = /^\s*(?:query|mutation|subscription)\s+([A-Za-z_]\w*)/m;
 
 // An existing app may still import PublicPagesDocument from its codegen.
-// Keep its exact operation until the owner regenerates from a clean file.
+// Keep the generated array contract until the owner regenerates from a clean file.
 export function deliveryOperations(previous: string | null): typeof CMSSY_DELIVERY_OPERATIONS {
-  if (!previous || !/^\s*query\s+PublicPages\b/m.test(previous)) {
+  if (!previous || !/\bquery[\s,]+PublicPages\b/.test(previous.replace(/#[^\r\n]*/g, ""))) {
     return CMSSY_DELIVERY_OPERATIONS;
   }
   return CMSSY_DELIVERY_OPERATIONS.map((operation) =>
