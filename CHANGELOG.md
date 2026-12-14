@@ -9,7 +9,8 @@ nowhere.
 ## 19.46.1
 
 **No migration required.** The CLI now refuses non-file operation targets.
-When your router distinguishes `/team` from `/team/`, pass `literalSlugs: true`
+When your router preserves all slashes, including repeated and trailing
+slashes, pass `literalSlugs: true`
 to `fetchAllCmssyPageSummaries`. Identical slugs and IDs still fail the read.
 
 ## 19.46.0

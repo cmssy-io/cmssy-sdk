@@ -1,7 +1,7 @@
 import { Kind, parse } from "graphql";
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  chmodSync, closeSync, constants, fstatSync, openSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
@@ -333,7 +333,7 @@ function existingOperationNames(
       if (!file.isFile()) continue;
       if (output && output.dev === file.dev && output.ino === file.ino &&
           (file.nlink === 1 || realpathSync.native(full) === skipPath)) continue;
-      source = readFileSync(full, "utf8");
+      source = readRegularDocument(full);
     } catch {
       continue;
     }
@@ -354,6 +354,20 @@ function existingOperationNames(
   return found;
 }
 
+// Inspect the open descriptor, so a change between lookup and open cannot
+// turn a GraphQL read into a blocking wait on a named pipe.
+function readRegularDocument(path: string) {
+  const descriptor = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(descriptor).isFile()) {
+      throw new CliError("expected a regular file", "check the GraphQL document path");
+    }
+    return readFileSync(descriptor, "utf8");
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 function readOperations(target: string) {
   const stat = lstatSync(target, { throwIfNoEntry: false });
   if (!stat) return null;
@@ -361,7 +375,7 @@ function readOperations(target: string) {
     throw new CliError("operations output must be a regular file", "pass --operations-out with a file path");
   }
   try {
-    return readFileSync(target, "utf8");
+    return readRegularDocument(target);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return null;

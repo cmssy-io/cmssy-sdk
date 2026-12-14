@@ -919,7 +919,13 @@ describe("fetchPages", () => {
     it("allows literal slugs only for consumers that distinguish trailing slashes", async () => {
       const slugs = ["/team", "/team/", "/contact"];
       const pages = await fetchPages(config, {
-        fetch: batch(slugs), verifyRoutes: true, literalSlugs: true,
+        fetch: vi.fn<FetchLike>()
+          .mockImplementationOnce(batch(slugs.slice(0, 1), "one"))
+          .mockImplementationOnce(batch(slugs.slice(1)))
+          .mockImplementationOnce(batch(slugs.slice(0, 1), "two"))
+          .mockImplementationOnce(batch(slugs.slice(1))),
+        verifyRoutes: true,
+        literalSlugs: true,
       });
       expect(pages.map((page) => page.slug)).toEqual(slugs);
       await expect(fetchPages(config, { fetch: batch(slugs) })).rejects.toThrow(/duplicate.*path/i);
