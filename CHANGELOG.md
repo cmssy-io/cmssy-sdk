@@ -6,6 +6,13 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.45.1
+
+**No migration required.** If the API reports more pages but the next
+batch is empty, `fetchAllCmssyPageSummaries` fails the read. Retry from
+the beginning to avoid publishing a partial sitemap. An empty first batch
+still returns an empty list.
+
 ## 19.45.0
 
 **No migration required.** Existing `PublicPages` documents still return an

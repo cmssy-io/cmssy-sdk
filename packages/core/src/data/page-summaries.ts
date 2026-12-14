@@ -123,6 +123,11 @@ export async function fetchAllCmssyPageSummaries(
       { fetch, signal, retry, limit: 100, after },
       false,
     );
+    // Only the first window can legitimately be empty. A previous hasMore
+    // promised another row, so returning this prefix would mask a publication change.
+    if (after && items.length === 0) {
+      throw new Error("Empty continuation. Retry the page list.");
+    }
     results.push(...items);
     if (!hasMore) break;
     if (!nextCursor || seen.has(nextCursor)) {
