@@ -907,6 +907,23 @@ describe("fetchPages", () => {
     await expect(fetchPages(config, { fetch })).rejects.toThrow(/cursor/i);
   });
 
+  it("rejects a vanished continuation after a full batch", async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      id: String(i), slug: "/" + i, order: i,
+    }));
+    const fetch = vi.fn<FetchLike>(async (_, init) => {
+      const first = !JSON.parse(init.body).variables.after;
+      const listPage = {
+        items: first ? rows : [],
+        hasMore: first,
+        nextCursor: first ? "second" : null,
+      };
+      return { ok: true, status: 200, json: async () => ({ data: { public: { page: { listPage } } } }) };
+    });
+    await expect(fetchPages(config, { fetch })).rejects.toThrow(/empty continuation/i);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("fails the entire read on a second-window error", async () => {
     const fetch = vi
       .fn<FetchLike>()
