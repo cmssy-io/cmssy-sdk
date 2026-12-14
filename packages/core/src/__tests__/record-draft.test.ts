@@ -497,13 +497,18 @@ describe("resolveCmssyRecordDraft", () => {
     const choose = (price: boolean) =>
       overlayCmssyRecordDraft(row, draft, price ? ["price"] : ["fee"]);
     expect(choose(true)?.fields).toEqual(["price"]);
+    const fields = (includeFee: boolean) =>
+      includeFee ? (["price", "fee"] as const) : (["price"] as const);
+    expect(overlayCmssyRecordDraft(row, draft, fields(false))?.fields).toEqual(["price"]);
+    const selected: "price"[] = ["price"];
+    expect(overlayCmssyRecordDraft(row, draft, [...selected, "fee"])?.fields).toEqual(["price"]);
     const textRow = { data: { title: "old" } };
     const bound = overlayCmssyRecordDraft.bind(null, textRow, {
       values: { title: "new" },
     });
     expect(bound()?.record.data).toEqual({ title: "new" });
     // @ts-expect-error an explicit price-only allowlist must not accept fee
-    overlayCmssyRecordDraft<typeof row, ["price"]>(row, draft, ["fee"]);
+    overlayCmssyRecordDraft<typeof row, "price">(row, draft, ["fee"]);
     enum Key {
       Price = "price",
     }

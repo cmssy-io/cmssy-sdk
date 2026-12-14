@@ -11,9 +11,9 @@ import {
 } from "@cmssy/core";
 import { perRequest } from "./per-request";
 
-type DraftOptions<Data, K extends readonly string[]> = {
+type DraftOptions<Data, Key extends string, K extends readonly string[]> = {
   locale?: string;
-  numericFields?: CmssyNumericDraftFields<Data, K>;
+  numericFields?: CmssyNumericDraftFields<Data, Key, K>;
 };
 
 export interface ApplyCmssyRecordDraftOptions<Key extends string = never> {
@@ -80,11 +80,12 @@ function refused<T>(
 
 async function resolve<
   T extends { id: string; data: unknown },
+  Key extends string,
   K extends readonly string[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: DraftOptions<T["data"], K>,
+  options: DraftOptions<T["data"], Key, K>,
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   try {
     if (!(await draftMode()).isEnabled) {
@@ -101,7 +102,7 @@ async function resolve<
   }
   try {
     const { numericFields, locale } = options;
-    return await resolveCmssyRecordDraft<T, K>(record, {
+    return await resolveCmssyRecordDraft<T, Key, K>(record, {
       header: requestHeaders.get(CMSSY_RECORD_DRAFT_HEADER),
       proxy: requestHeaders.get(CMSSY_RECORD_DRAFT_PROXY_HEADER),
       draftSecret: config.draftSecret,
@@ -134,26 +135,28 @@ function note(applied: CmssyRecordDraftResult): void {
 
 export async function withCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends readonly string[] = readonly string[],
+  Key extends string = string,
+  const K extends readonly string[] = readonly Key[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: DraftOptions<T["data"], K> = {},
+  options: DraftOptions<T["data"], Key, K> = {},
 ): Promise<ResolvedCmssyRecordDraft<T>> {
-  const resolved = await resolve<T, K>(config, record, options);
+  const resolved = await resolve<T, Key, K>(config, record, options);
   note(resolved.applied);
   return resolved;
 }
 
 export async function applyCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends readonly string[] = readonly string[],
+  Key extends string = string,
+  const K extends readonly string[] = readonly Key[],
 >(
   config: Pick<CmssyConfig, "draftSecret">,
   record: T,
-  options: DraftOptions<T["data"], K> = {},
+  options: DraftOptions<T["data"], Key, K> = {},
 ): Promise<T> {
-  return (await withCmssyRecordDraft<T, K>(config, record, options)).record;
+  return (await withCmssyRecordDraft<T, Key, K>(config, record, options)).record;
 }
 
 export function readAppliedCmssyRecordDraft(): CmssyRecordDraftResult {

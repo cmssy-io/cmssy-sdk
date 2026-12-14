@@ -104,12 +104,16 @@ type CmssyNumericDraftField<Data, K extends string> = K &
       : string
     : SafeFields<NonNullable<Data>> | CompatibleKey<NonNullable<Data>, K>);
 
-// Infer the list as a tuple so enum members and string literals retain
-// their individual types. Validate each field after inferring the tuple.
+// Allow unions of different-length lists for known fields. For dictionaries
+// with narrower exceptions, also check the literal keys inferred from the list.
 export type CmssyNumericDraftFields<
   Data,
+  Key extends string,
   K extends readonly string[],
-> = K & NoInfer<readonly CmssyNumericDraftField<Data, K[number]>[]>;
+> = readonly Key[] & (
+  | readonly SafeFields<NonNullable<Data>>[]
+  | ((K | readonly K[number][]) & readonly CmssyNumericDraftField<Data, K[number]>[])
+);
 
 export interface ResolveCmssyRecordDraftInput<Key extends string = never> {
   /** Existing numeric fields that can display signed nonnegative amounts in preview. */
@@ -311,11 +315,12 @@ function replaceable(data: Record<string, unknown>, key: string): boolean {
 
 export function overlayCmssyRecordDraft<
   T extends { data: unknown },
-  const K extends readonly string[] = readonly string[],
+  Key extends string = string,
+  const K extends readonly string[] = readonly Key[],
 >(
   record: T,
   draft: Pick<CmssyRecordDraft, "values">,
-  numericFields?: CmssyNumericDraftFields<T["data"], K>,
+  numericFields?: CmssyNumericDraftFields<T["data"], Key, K>,
 ): { record: T; fields: string[] } | null {
   const stored = record.data;
   if (!isObject(stored)) return null;
@@ -348,11 +353,12 @@ export function overlayCmssyRecordDraft<
 
 export async function resolveCmssyRecordDraft<
   T extends { id: string; data: unknown },
-  const K extends readonly string[] = readonly string[],
+  Key extends string = string,
+  const K extends readonly string[] = readonly Key[],
 >(
   record: T,
   input: Omit<ResolveCmssyRecordDraftInput, "numericFields"> & {
-    numericFields?: CmssyNumericDraftFields<T["data"], K>;
+    numericFields?: CmssyNumericDraftFields<T["data"], Key, K>;
   },
 ): Promise<ResolvedCmssyRecordDraft<T>> {
   const refused = (
@@ -380,7 +386,7 @@ export async function resolveCmssyRecordDraft<
   if (input.locale !== undefined && draft.locale !== input.locale) {
     return refused("other-locale");
   }
-  const laid = overlayCmssyRecordDraft<T, K>(
+  const laid = overlayCmssyRecordDraft<T, Key, K>(
     record,
     draft,
     input.numericFields,
