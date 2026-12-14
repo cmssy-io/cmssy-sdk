@@ -16,5 +16,10 @@ export function cmssyCachedFetch(cache: CmssyDataCacheOptions): FetchLike {
     revalidate: cache.revalidate,
     tags: cmssyContentTags(cache.tags),
   };
-  return (url, init) => fetch(url, { ...init, next } as RequestInit);
+  return (url, init) => {
+    // Next discards conflicting revalidate and no-store instructions.
+    const request: RequestInit = init;
+    if (request.cache === "no-store") return fetch(url, request);
+    return fetch(url, { ...init, next } as RequestInit);
+  };
 }

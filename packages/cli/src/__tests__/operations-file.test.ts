@@ -1,4 +1,4 @@
-import { statSync, chmodSync, symlinkSync, lstatSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, statSync, chmodSync, symlinkSync, lstatSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -137,6 +137,16 @@ describe("cmssy types, operations half", () => {
     await runTypes({}, deps(cwd).deps);
     expect(readFileSync(join(cwd, "shared.txt"), "utf8")).toBe("unrelated");
     expect(readFileSync(join(cwd, "tenant/shared.txt"), "utf8")).toContain("list(workspaceSlug:");
+  });
+
+  it("reports a second GraphQL document hard-linked to the output", async () => {
+    const cwd = app();
+    write(cwd, OPS, "query PublicPages { __typename }");
+    linkSync(join(cwd, OPS), join(cwd, "legacy.graphql"));
+    const lines: string[] = [];
+    await runTypes({}, deps(cwd, lines).deps);
+    expect(lines.join(" ")).toContain("PublicPages - already in legacy.graphql");
+    expect(readFileSync(join(cwd, OPS), "utf8")).toBe("query PublicPages { __typename }");
   });
 
   it("regenerates a file with only comments and whitespace", async () => {

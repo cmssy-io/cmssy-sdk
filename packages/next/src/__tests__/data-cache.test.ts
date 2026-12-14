@@ -71,6 +71,13 @@ describe("cmssyCachedFetch (CMS-952)", () => {
     );
   });
 
+  it("keeps verified route reads uncached", async () => {
+    const { globalFetch } = stubFetch();
+    const init = { ...INIT, cache: "no-store" as const };
+    await cmssyCachedFetch({ revalidate: 3600 })("/graphql", init);
+    expect(globalFetch).toHaveBeenCalledWith("/graphql", init);
+  });
+
   it("pins the tag the revalidate route expires", () => {
     expect(CMSSY_CONTENT_TAG).toBe("cmssy-content");
     expect(cmssyContentTags()).toEqual(["cmssy-content"]);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  chmodSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
@@ -300,10 +300,11 @@ function operationTarget(path: string, depth = 0): string {
     throw new Error("Cannot resolve operations path");
   }
   const directory = operationTarget(parent, depth + 1);
-  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    return resolvePath(directory, basename(path));
+  const candidate = resolvePath(directory, basename(path));
+  if (!lstatSync(candidate, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    return candidate;
   }
-  const link = readlinkSync(path);
+  const link = readlinkSync(candidate);
   return operationTarget(isAbsolute(link) ? link : directory + sep + link, depth + 1);
 }
 
@@ -328,7 +329,8 @@ function existingOperationNames(
     let source: string;
     try {
       const file = statSync(full);
-      if (output && output.dev === file.dev && output.ino === file.ino) continue;
+      if (output && output.dev === file.dev && output.ino === file.ino &&
+          (file.nlink === 1 || realpathSync.native(full) === skipPath)) continue;
       source = readFileSync(full, "utf8");
     } catch {
       continue;
@@ -339,6 +341,23 @@ function existingOperationNames(
     }
   }
   return found;
+}
+
+// Exclusive creation prevents a concurrent first run from overwriting an
+// existing contract. Some volumes support exclusive copy but no hard links.
+function createOperations(temporary: string, target: string, source: string) {
+  try {
+    try {
+      linkSync(temporary, target);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!code || !["EPERM", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"].includes(code)) throw error;
+      copyFileSync(temporary, target, constants.COPYFILE_EXCL);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST" ||
+        readFileSync(target, "utf8") !== source) throw error;
+  }
 }
 
 function syncOperations(options: TypesOptions, deps: TypesDeps): number {
@@ -399,7 +418,7 @@ function syncOperations(options: TypesOptions, deps: TypesDeps): number {
       writeFileSync(temporary, source, { flag: "wx", mode });
       if (mode !== undefined) chmodSync(temporary, mode);
       // Never replace a document created after our initial read.
-      if (previous === null) linkSync(temporary, target);
+      if (previous === null) createOperations(temporary, target, source);
       else renameSync(temporary, target);
     } finally {
       rmSync(temporary, { force: true });
