@@ -6739,7 +6739,7 @@ type PublicPageQueries {
   layoutsByKey(layoutKey: String!, workspaceSlug: String!): [PublicResolvedLayout!]!
 
   """All published pages. Prefer listPage for bounded reads."""
-  list(workspaceSlug: String!): [PublicPage!]!
+  list(workspaceSlug: String!): [PublicPage!]! @deprecated(reason: "Use listPage and follow nextCursor while hasMore is true.")
 
   """
   Published pages by creation time then ID, stable across editor reordering.
