@@ -122,10 +122,9 @@ logo: fields.media({ label: "Logo", localized: false }),
 ```
 
 Independent of `tab`: a `style` or `advanced` field is already one value per
-block, so the flag is ignored there. Adding or removing it on a field that
-already has content is safe - the manifest push that changes it collapses the
-per-language copies into one, or fans the single value back out into every
-language.
+block, so the flag is ignored there. Changing the flag can move stored values. Making a
+field shared can discard differences between translations. Check the impact
+with a [dry run and draft migration](./migrating-localized-fields.md).
 
 ```ts
 export const cardProps = {

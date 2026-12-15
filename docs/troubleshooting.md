@@ -19,9 +19,44 @@ Every row here cost us more than half a day. None of them failed a build.
 | **The editor preview renders in the wrong language.**                                                                 | The middleware resolved the locale into a header, and the edit rewrite dropped it.                                                                                       | `cmssyEditRewrite(request, cmssy, { requestHeaders })` (SDK ≥ 4.3.0), or use the preset.                                                                                                          |
 | **The editor iframe shows "cmssy editor diagnostics" instead of the page.**                                           | Dev only: the edit request failed verification - wrong or missing `cmssySecret`, missing env vars, or wrong slugs. Production serves a 404 here.                         | Follow the `FAIL` lines on the page - each names the broken element and the fix. See [cmssy link](cli.md).                                                                                        |
 
-## The rule behind all of them
+## Testing the wiring
 
-Everything above is a **wiring** mistake, and wiring mistakes do not fail builds:
+Wiring mistakes can pass a build:
 the site compiles, serves, and looks right. That is why the SDK ships
 [`checkCmssyEditMode`](testing.md) - a smoke test for the one path a build can
 never check.
+
+## A block is mounted but paints nothing
+
+The editor may say **the entrance animation never ran** even when a hero is
+visible. The React bridge reports `cmssy:invisible-blocks`. Its reason is a
+rendering diagnostic. It cannot identify a missing provider on its own.
+
+- `empty` means an empty wrapper with no text, children or box. Check the
+  block's early returns and required content. The Layers panel can mark this
+  without an animation warning.
+- `transparent` can mean **less than half of the laid-out text area is
+  visible**. In the 19.46.1 React bridge, text is weighted by its rendered
+  rectangles. With no measurable text area it counts text-bearing elements.
+  With no laid-out text it checks media instead.
+
+### Check the preview frame
+
+1. Use **Show** to locate the block. Inspect its text and ancestors inside
+   the editor frame after the entrance animation settles. Compare with the
+   public page at the same width and locale.
+2. If all animated blocks stay hidden, check that the public route and
+   `/cmssy-edit` both mount the same motion provider. Check the final
+   styles with reduced motion enabled too.
+3. If only a visible typing hero triggers the warning, inspect hidden copies
+   of its headings and code samples. A headline plus two equally large
+   hidden copies can leave only one third of the measured text visible.
+   `visibility: hidden` and effective opacity at or below 0.01 count as
+   transparent. `aria-hidden` alone does not exclude text from this check.
+   `display: none` removes it from layout and cannot reserve the space.
+4. In a local preview, temporarily remove only the sizing copies. If the
+   warning disappears, reserve space with CSS such as a responsive
+   `min-block-size` on the heading container. Keep a single accessible
+   heading. Retest both the longest and shortest animation frames and check
+   that the content below stays in place. If the warning persists, inspect
+   other hidden text and the installed SDK version.

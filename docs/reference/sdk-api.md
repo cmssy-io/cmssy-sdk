@@ -392,9 +392,9 @@ Message types: `AppToEditorMessage`, `EditorToAppMessage`, `ReadyMessage`,
 `InvisibleBlocksMessage.blocks` is an `InvisibleBlock[]` (`{ blockId, blockType,
 reason }`) of blocks that were in view long enough and are not seen.
 `InvisibleReason` is `"empty"` (the component rendered nothing - allowed; the
-editor marks it in the Layers panel without a warning) or `"transparent"` (copy
-or media is laid out but fully transparent, usually an entry animation that never
-ran in the editor).
+editor marks it in the Layers panel without a warning) or `"transparent"` (too little of the laid-out copy or media is visible).
+See [a block is mounted but paints nothing](../troubleshooting.md#a-block-is-mounted-but-paints-nothing)
+for hidden sizing copies and animation providers.
 
 ### Locale
 
