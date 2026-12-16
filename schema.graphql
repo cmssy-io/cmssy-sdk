@@ -2197,6 +2197,41 @@ enum CustomerStatus {
   suspended
 }
 
+type DashboardChange {
+  after: String!
+  before: String!
+  field: String!
+  language: String!
+}
+
+type DashboardOverview {
+  pending: DashboardPageBatch!
+  pendingCount: Int!
+  recent: DashboardPageBatch!
+  workspaceActivity: [DashboardWorkspaceActivity!]!
+}
+
+type DashboardPage {
+  hasUnpublishedContentChanges: Boolean!
+  hasUnpublishedLayoutChanges: Boolean!
+  id: ID!
+  name: String!
+  published: Boolean!
+  slug: String!
+  updatedAt: DateTime!
+  workspaceId: ID!
+}
+
+type DashboardPageBatch {
+  items: [DashboardPage!]!
+  nextCursor: String
+}
+
+type DashboardWorkspaceActivity {
+  updatedAt: DateTime!
+  workspaceId: ID!
+}
+
 scalar DateTime
 
 type DefaultSort {
@@ -4949,6 +4984,20 @@ type OrganizationBilling {
   trialEndsAt: DateTime
 }
 
+type OrganizationDashboard {
+  overview: DashboardOverview!
+
+  """
+  Up to 20 readable pages, most recently updated first. Pass nextCursor as after to continue.
+  """
+  pages(after: String, pendingOnly: Boolean, search: String): DashboardPageBatch!
+
+  """
+  Up to ten changed text fields, or null if the page is no longer available for review.
+  """
+  review(pageId: ID!): [DashboardChange!]
+}
+
 """
 Record imports, product bulk jobs and customer anonymizations that ended in the current UTC calendar month. Plain counts: no limit applies to them.
 """
@@ -5048,6 +5097,7 @@ type OrganizationMutations {
 
 type OrganizationQueries {
   ai: OrganizationAiQueries!
+  dashboard(organizationId: ID!): OrganizationDashboard!
   get(id: ID, slug: String): Organization
   invoices(limit: Int, organizationId: ID!): [Invoice!]!
 
