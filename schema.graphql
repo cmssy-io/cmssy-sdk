@@ -463,6 +463,7 @@ type Announcement {
 
 type AnnouncementFeed {
   items: [AnnouncementFeedEntry!]!
+  nextCursor: String
   unreadCount: Int!
 }
 
@@ -484,7 +485,8 @@ type AnnouncementMutations {
 }
 
 type AnnouncementQueries {
-  feed(limit: Int = 20): AnnouncementFeed!
+  byId(id: ID!): AnnouncementFeedEntry
+  feed(after: ID, kind: AnnouncementKind, limit: Int = 20): AnnouncementFeed!
 }
 
 enum AnnouncementScope {
@@ -2228,6 +2230,7 @@ type DashboardPageBatch {
 }
 
 type DashboardWorkspaceActivity {
+  pendingCount: Int!
   updatedAt: DateTime!
   workspaceId: ID!
 }
@@ -4947,7 +4950,18 @@ type OrganizationAuditLogQueries {
   """
   Paginated activity log for one organization. Gated on managing that organization - the workspace permission vocabulary does not reach this surface, because an organization event has no workspace to name.
   """
-  list(action: OrgAuditLogAction, entityId: String, entityType: OrgAuditLogEntityType, limit: Int = 50, organizationId: ID!, skip: Int = 0, userId: ID): OrganizationAuditLogConnection!
+  list(
+    action: OrgAuditLogAction
+
+    """Rolling window in days (1-90)."""
+    days: Int
+    entityId: String
+    entityType: OrgAuditLogEntityType
+    limit: Int = 50
+    organizationId: ID!
+    skip: Int = 0
+    userId: ID
+  ): OrganizationAuditLogConnection!
 }
 
 type OrganizationBilling {
@@ -5048,7 +5062,7 @@ type OrganizationMutations {
   Cancel a billing cycle change scheduled for the end of the paid period, releasing its Stripe subscription schedule. The pending change clears when Stripe's webhook confirms the release.
   """
   cancelBillingCycleChange(organizationId: ID!): Organization!
-  cancelInvitation(email: String!, organizationId: ID!): Organization!
+  cancelInvitation(email: String, organizationId: ID!, userId: ID): Organization!
 
   """
   Cancel a move to a lower plan scheduled for the end of the paid period, releasing its Stripe subscription schedule. The pending change clears when Stripe's webhook confirms the release.
@@ -8735,10 +8749,14 @@ input UpsertOrderPipelineInput {
 
 type UsageHistory {
   deltas: UsageHistoryDeltas!
+  firstBillingDay: DateTime!
   periodStart: DateTime!
   points: [UsageHistoryPoint!]!
   previousPeriod: UsageHistoryTotals
+  previousPoints: [UsageHistoryPoint!]!
   totals: UsageHistoryTotals!
+  windowEnd: DateTime!
+  workspaceTotals: [WorkspaceHistoryTotals!]!
 }
 
 type UsageHistoryDeltas {
@@ -9163,6 +9181,14 @@ enum WorkspaceExportStatus {
   queued
   ready
   running
+}
+
+type WorkspaceHistoryTotals {
+  apiRequests: Int!
+  bandwidthBytes: Float!
+  mediaSignings: Int!
+  storageBytes: Float!
+  workspaceId: ID!
 }
 
 """
