@@ -201,7 +201,15 @@ type AdminCartMutations {
 
 type AdminCartQueries {
   analytics(range: CartAnalyticsRange!): CartAnalytics!
-  list(companyId: ID, customerId: ID, limit: Int, skip: Int, status: String): AdminCartList!
+  list(
+    """Full cart ID or last six hex digits, optionally prefixed with #."""
+    cartId: String
+    companyId: ID
+    customerId: ID
+    limit: Int
+    skip: Int
+    status: String
+  ): AdminCartList!
 }
 
 """
@@ -502,6 +510,7 @@ type ApiToken {
   lastUsedAt: DateTime
   name: String!
   prefix: String!
+  preset: ApiTokenPreset!
   workspaceId: String
 }
 
@@ -510,6 +519,12 @@ type ApiTokenMutations {
   delete(id: ID!): DeletionResult!
   regenerate(currentPassword: String, id: ID!, mfaCode: String): ApiTokenWithSecret!
   update(id: ID!, input: UpdateApiTokenInput!): ApiToken!
+}
+
+enum ApiTokenPreset {
+  CONTENT_EDITOR
+  FULL_ACCESS
+  READ_ONLY
 }
 
 type ApiTokenQueries {
@@ -522,6 +537,7 @@ type ApiTokenWithSecret {
   id: String!
   name: String!
   prefix: String!
+  preset: ApiTokenPreset!
   token: String!
   workspaceId: String
 }
@@ -1296,6 +1312,7 @@ type CartAnalytics {
   conversionRate: Float
   from: DateTime!
   funnel: CartFunnel!
+  previous: CartAnalyticsPeriod
   series: [CartSeriesPoint!]!
   to: DateTime!
 
@@ -1303,6 +1320,14 @@ type CartAnalytics {
   Grouped by currency, the default currency first, and ranked within each currency; `limit` applies per currency. Values are never added across currencies.
   """
   topAbandonedProducts(limit: Int): [AbandonedProduct!]!
+}
+
+type CartAnalyticsPeriod {
+  conversionRate: Float
+  from: DateTime!
+  funnel: CartFunnel!
+  series: [CartSeriesPoint!]!
+  to: DateTime!
 }
 
 enum CartAnalyticsRange {
@@ -1530,6 +1555,7 @@ type CartQueries {
 type CartSeriesPoint {
   abandoned: Int!
   added: Int!
+  converted: Int!
   day: DateTime!
 }
 
@@ -1649,6 +1675,7 @@ input CreateApiTokenInput {
   expiresInDays: Int
   mfaCode: String
   name: String!
+  preset: ApiTokenPreset
   workspaceId: ID
 }
 
@@ -2170,6 +2197,13 @@ type CustomerQueries {
     status: CustomerStatus
   ): CustomerList!
   models: [CustomerModel!]!
+}
+
+type CustomerQuote {
+  percentOff: Float
+  price: BuyerPrice!
+  priceListId: ID
+  priceListName: String
 }
 
 enum CustomerSortField {
@@ -2841,7 +2875,9 @@ type LayoutBlock {
   isActive: Boolean!
   metadata: BlockMetadata
   order: Int!
+  pageOnly: Boolean
   region: String!
+  replacesBlockId: String
   settings: JSON!
   shared: JSON
   style: JSON
@@ -2857,7 +2893,9 @@ input LayoutBlockInput {
   isActive: Boolean
   metadata: JSON
   order: Int!
+  pageOnly: Boolean
   region: String!
+  replacesBlockId: String
   settings: JSON
   shared: JSON
   style: JSON
@@ -2868,6 +2906,7 @@ input LayoutBlockInput {
 type LayoutOverride {
   action: LayoutOverrideAction!
   blockId: String
+  pageOnly: Boolean
   region: String!
 }
 
@@ -2879,6 +2918,7 @@ enum LayoutOverrideAction {
 input LayoutOverrideInput {
   action: LayoutOverrideAction!
   blockId: String
+  pageOnly: Boolean
   region: String!
 }
 
@@ -4455,6 +4495,7 @@ type OrderQueries {
     deliveryStatus: OrderDeliveryStatus
     fulfillmentStatus: String
     limit: Int
+    needsAttention: Boolean
     paymentStatus: String
     pipelineStageId: String
     queue: OrderQueue
@@ -4544,6 +4585,7 @@ enum OrderQueue {
 
 type OrderQueueCounts {
   inTransit: Int!
+  needsAttention: Int!
   returns: Int!
   shippingProblem: Int!
   toPack: Int!
@@ -5377,13 +5419,13 @@ type PageMutations {
   patchBlockContent(input: PatchBlockContentInput!): Page
   promoteDevDraft(input: PromoteDevDraftInput!): Page
   publish(expectedVersion: Int, id: ID!, idempotencyKey: String): Page
-  publishContent(id: ID!): Page
-  publishLayout(id: ID!): Page
+  publishContent(expectedVersion: Int, id: ID!): Page
+  publishLayout(expectedVersion: Int, id: ID!): Page
   purgeTrash(id: ID!): DeletionResult!
   restore(id: ID!): Page!
   restoreVersion(expectedVersion: Int!, idempotencyKey: String, pageId: ID!, version: Int!): Page
   revertContentToPublished(id: ID!): Page
-  revertLayoutToPublished(id: ID!): Page
+  revertLayoutToPublished(expectedVersion: Int, id: ID!): Page
   revertToPublished(expectedVersion: Int, id: ID!, idempotencyKey: String): Page
   save(input: SavePageInput!): Page
   saveDevDraft(input: SaveDevDraftInput!): PageDevDraft!
@@ -5838,6 +5880,7 @@ type PriceListQueries {
   The companies and customers the list is assigned to, oldest first, at most 200 per page.
   """
   assignees(after: String, first: Int, priceListId: ID!): PriceListAssigneePage!
+  buyerPrice(channel: String, customerId: ID!, recordId: ID!, variantKey: String): CustomerQuote
 
   """The list's fixed prices, oldest first, at most 200 per page."""
   entries(
@@ -6133,7 +6176,7 @@ type ProductQueries {
     offset: Int
 
     """
-    Sort order as "<fieldKey>_asc" or "<fieldKey>_desc", where the key is a field of the model or one of createdAt, updatedAt, status. Any other expression is rejected. When omitted, the model's default sort applies, else newest first.
+    Sort order as "<fieldKey>_asc" or "<fieldKey>_desc", where the key is a field of the model or one of createdAt, updatedAt, status. Any other expression is rejected. When omitted, the model's default sort applies, else newest first. The product catalog additionally accepts $available_asc or $available_desc for stock after reservations.
     """
     sort: String
   ): ProductCatalogList!
@@ -7492,12 +7535,19 @@ type ResolvedLayoutBlock {
   contentWithShared: JSON!
   defaultLanguage: String!
   id: String!
+
+  """
+  Candidate ancestor positions in this region. For inherited blocks the first value is the current position. Only the editor receives this metadata.
+  """
+  inheritedSlot: [Int!]
   isActive: Boolean!
   isDisabledByOverride: Boolean
   isInherited: Boolean!
   metadata: BlockMetadata
   order: Int!
+  pageOnly: Boolean
   region: String!
+  replacesBlockId: String
   settings: JSON!
   shared: JSON
   sourcePageId: String!
