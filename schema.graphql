@@ -2841,7 +2841,9 @@ type LayoutBlock {
   isActive: Boolean!
   metadata: BlockMetadata
   order: Int!
+  pageOnly: Boolean
   region: String!
+  replacesBlockId: String
   settings: JSON!
   shared: JSON
   style: JSON
@@ -2857,7 +2859,9 @@ input LayoutBlockInput {
   isActive: Boolean
   metadata: JSON
   order: Int!
+  pageOnly: Boolean
   region: String!
+  replacesBlockId: String
   settings: JSON
   shared: JSON
   style: JSON
@@ -2868,6 +2872,7 @@ input LayoutBlockInput {
 type LayoutOverride {
   action: LayoutOverrideAction!
   blockId: String
+  pageOnly: Boolean
   region: String!
 }
 
@@ -2879,6 +2884,7 @@ enum LayoutOverrideAction {
 input LayoutOverrideInput {
   action: LayoutOverrideAction!
   blockId: String
+  pageOnly: Boolean
   region: String!
 }
 
@@ -5377,13 +5383,13 @@ type PageMutations {
   patchBlockContent(input: PatchBlockContentInput!): Page
   promoteDevDraft(input: PromoteDevDraftInput!): Page
   publish(expectedVersion: Int, id: ID!, idempotencyKey: String): Page
-  publishContent(id: ID!): Page
-  publishLayout(id: ID!): Page
+  publishContent(expectedVersion: Int, id: ID!): Page
+  publishLayout(expectedVersion: Int, id: ID!): Page
   purgeTrash(id: ID!): DeletionResult!
   restore(id: ID!): Page!
   restoreVersion(expectedVersion: Int!, idempotencyKey: String, pageId: ID!, version: Int!): Page
   revertContentToPublished(id: ID!): Page
-  revertLayoutToPublished(id: ID!): Page
+  revertLayoutToPublished(expectedVersion: Int, id: ID!): Page
   revertToPublished(expectedVersion: Int, id: ID!, idempotencyKey: String): Page
   save(input: SavePageInput!): Page
   saveDevDraft(input: SaveDevDraftInput!): PageDevDraft!
@@ -7492,12 +7498,19 @@ type ResolvedLayoutBlock {
   contentWithShared: JSON!
   defaultLanguage: String!
   id: String!
+
+  """
+  Candidate ancestor positions in this region. For inherited blocks the first value is the current position. Only the editor receives this metadata.
+  """
+  inheritedSlot: [Int!]
   isActive: Boolean!
   isDisabledByOverride: Boolean
   isInherited: Boolean!
   metadata: BlockMetadata
   order: Int!
+  pageOnly: Boolean
   region: String!
+  replacesBlockId: String
   settings: JSON!
   shared: JSON
   sourcePageId: String!
