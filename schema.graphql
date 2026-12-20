@@ -2605,6 +2605,23 @@ enum FormActionType {
   custom
 }
 
+type FormActivity {
+  """Submissions per UTC date, oldest first, including today (14 days)."""
+  daily: [Int!]!
+  formId: String!
+  latest: DateTime
+  pending: Int!
+}
+
+enum FormDirectorySort {
+  countAsc
+  countDesc
+  latestAsc
+  latestDesc
+  nameAsc
+  nameDesc
+}
+
 type FormFieldDefinition {
   defaultValue: String
   fieldType: FormFieldType!
@@ -2688,8 +2705,10 @@ input FormFieldValidationInput {
 }
 
 type FormListResponse {
+  activity: [FormActivity!]!
   forms: [Form!]!
   hasMore: Boolean!
+  statusCounts: FormStatusCounts!
   total: Int!
 }
 
@@ -2697,7 +2716,7 @@ type FormMutations {
   create(input: CreateFormInput!): Form!
   delete(formId: ID!): DeletionResult!
   deleteSubmission(submissionId: ID!): DeletionResult!
-  setSubmissionStatus(status: String!, submissionId: ID!): Boolean!
+  setSubmissionStatus(expectedStatus: FormSubmissionStatus, status: String!, submissionId: ID!): Boolean!
   update(formId: ID!, input: UpdateFormInput!): Form
 }
 
@@ -2710,6 +2729,7 @@ type FormQueries {
 
     """Rows to skip. A skip above 10,000 is refused."""
     skip: Int = 0
+    sort: FormDirectorySort
     status: String
   ): FormListResponse!
   submission(submissionId: ID!): FormSubmission
@@ -2758,6 +2778,12 @@ enum FormStatus {
   published
 }
 
+type FormStatusCounts {
+  archived: Int!
+  draft: Int!
+  published: Int!
+}
+
 type FormSubmission {
   createdAt: DateTime!
   customerId: String
@@ -2767,10 +2793,21 @@ type FormSubmission {
   formSlug: String!
   id: String!
   ipAddress: String
+
+  """
+  Submission-time display fields only. Null when the original metadata is unavailable.
+  """
+  previewAnswers: [FormSubmissionAnswer!]
   processedAt: DateTime
   referrer: String
   status: FormSubmissionStatus!
   userAgent: String
+}
+
+type FormSubmissionAnswer {
+  label: JSON!
+  name: String!
+  values: [String!]!
 }
 
 type FormSubmissionListResponse {
