@@ -1,5 +1,3 @@
-/** @deprecated Import graphqlRequest from @cmssy/core. */
-export { graphqlRequest } from "@cmssy/core";
 export {
   evaluateFieldConditionGroup,
   isFormFieldRequired,
@@ -10,13 +8,7 @@ export type { ConditionalFormField } from "@cmssy/core";
 export type { GraphqlRequestOptions } from "@cmssy/core";
 export { CmssyRequestError } from "@cmssy/core";
 export type { RetryPolicy, RetryOption, CmssyRetryMode } from "@cmssy/core";
-export {
-  /** @deprecated Import from @cmssy/core. */
-  createCmssyClient,
-  defineCmssyLayout,
-  /** @deprecated Import from @cmssy/core. */
-  typedOperation,
-} from "@cmssy/core";
+export { defineCmssyLayout } from "@cmssy/core";
 export type {
   CmssyLayout,
   CmssyRegion,

@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/codemod",
-  "version": "20.0.0-beta.1",
+  "version": "20.0.0",
   "engines": {
     "node": ">=20"
   },

@@ -19,7 +19,7 @@ Use [`createClient`](./reference/client.md) for public data. Use a
 layouts and block data for a request. The
 [quickstart](./getting-started/quickstart.md) wires a complete Next.js app.
 
-For the beta, install all SDK packages from `next`. Existing apps should
+Install the same v20 release of each SDK package. Existing apps should
 follow the [v19 to v20 migration](./migrations/v19-to-v20.md) before upgrading.
 
 ## Packages
@@ -32,7 +32,7 @@ follow the [v19 to v20 migration](./migrations/v19-to-v20.md) before upgrading.
 | `@cmssy/astro`         | Astro middleware, page loader and site adapter with React blocks.                                                                                                                                                                                      |
 | `@cmssy/remix`         | React Router 7+: loader, framing CSP, sitemap, robots.                                                                                                                                                                                                                                     |
 | `@cmssy/eslint-plugin` | Catches what a build cannot: a client component reaching the cmssy config - written with `defineCmssyConfig` or by hand - or reading a `CMSSY_*` variable itself, and a provider mounted on the public root but not on `/cmssy-edit`. `cmssy init` wires it into the app's eslint config. |
-| `@cmssy/codemod`       | `npx @cmssy/codemod@next v20 .` - rewrites imports across a major.                                                                                                                                                                                                                              |
+| `@cmssy/codemod`       | `npx @cmssy/codemod@20.0.0 v20 .` - rewrites imports across a major.                                                                                                                                                                                                                              |
 | `@cmssy/cli`           | `cmssy init` generates the cmssy wiring into an existing app; `cmssy add block` scaffolds and registers a new block; `cmssy link` connects the app to a workspace; `cmssy sync-manifest` pushes the block and layout manifest from the build.                                             |
 
 ## Documentation map
