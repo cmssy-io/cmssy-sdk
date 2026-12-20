@@ -36,7 +36,7 @@ rendering diagnostic. It cannot identify a missing provider on its own.
   block's early returns and required content. The Layers panel can mark this
   without an animation warning.
 - `transparent` can mean **less than half of the laid-out text area is
-  visible**. In the 19.46.1 React bridge, text is weighted by its rendered
+  visible**. In the React bridge, text is weighted by its rendered
   rectangles. With no measurable text area it counts text-bearing elements.
   With no laid-out text it checks media instead.
 
@@ -52,8 +52,14 @@ rendering diagnostic. It cannot identify a missing provider on its own.
    of its headings and code samples. A headline plus two equally large
    hidden copies can leave only one third of the measured text visible.
    `visibility: hidden` and effective opacity at or below 0.01 count as
-   transparent. `aria-hidden` alone does not exclude text from this check.
-   `display: none` removes it from layout and cannot reserve the space.
+   transparent. Starting in 19.46.2, the bridge skips text and media under
+   an element with `aria-hidden="true"` when that element also has
+   `visibility: hidden` or opacity at or below 0.01. This lets inactive
+   panels reserve space. Update the ARIA state and CSS together when the
+   active tab changes. Keep focusable controls outside the hidden subtree
+   or make that panel inert. Only use `aria-hidden` when the panel should
+   also be unavailable to assistive technology. `display: none` removes
+   content from layout entirely.
 4. In a local preview, temporarily remove only the sizing copies. If the
    warning disappears, reserve space with CSS such as a responsive
    `min-block-size` on the heading container. Keep a single accessible

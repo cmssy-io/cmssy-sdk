@@ -222,6 +222,23 @@ describe("useInvisibleBlocks", () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
+  it("withdraws a warning when the invisible panel becomes inactive", () => {
+    const block = blockMarkup("visibility:hidden");
+    const panel = block.querySelector("div")!;
+    panel.setAttribute("role", "tabpanel");
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(report).toHaveBeenLastCalledWith([
+      { blockId: "b1", blockType: "hero", reason: "transparent" },
+    ]);
+
+    panel.setAttribute("aria-hidden", "true");
+    act(() => vi.advanceTimersByTime(2000));
+    expect(report).toHaveBeenLastCalledWith([]);
+  });
+
   it("withdraws a report once the block paints", () => {
     const block = blockMarkup("opacity:0");
     const report = vi.fn();

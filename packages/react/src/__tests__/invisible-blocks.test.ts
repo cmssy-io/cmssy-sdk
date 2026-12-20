@@ -35,6 +35,59 @@ function size(sizes: Record<string, [number, number]>) {
 }
 
 describe("blockPaint", () => {
+  it("measures each selected tab without counting inactive panels kept for equal height", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <h2>Example</h2>
+         <div role="tabpanel"><code>Next</code></div>
+         <div role="tabpanel"><code>GraphQL</code></div>
+         <div role="tabpanel"><code>MCP</code></div>
+       </section>`,
+    );
+    size({ h2: [15, 20], code: [100, 20] });
+    const panels = block.querySelectorAll<HTMLElement>('[role="tabpanel"]');
+    for (const active of panels) {
+      for (const panel of panels) {
+        panel.setAttribute("aria-hidden", String(panel !== active));
+        panel.toggleAttribute("inert", panel !== active);
+        panel.style.visibility = panel === active ? "visible" : "hidden";
+      }
+      expect(blockPaint(block)).toBe("painted");
+      active.style.opacity = "0";
+      expect(blockPaint(block)).toBe("transparent");
+      active.style.opacity = "1";
+    }
+  });
+
+  it("ignores an intentionally hidden image but diagnoses a broken visible slide", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <div aria-hidden="true" style="opacity:0"><img src="slide.png"></div>
+       </section>`,
+    );
+    expect(blockPaint(block)).toBe("painted");
+    block.firstElementChild!.setAttribute("aria-hidden", "false");
+    expect(blockPaint(block)).toBe("transparent");
+  });
+
+  it("does not mistake aria-hidden alone for visual hiding", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <h1 aria-hidden="true">Visible heading</h1>
+         <p style="opacity:0">Hidden</p>
+       </section>`,
+    );
+    size({ h1: [900, 60], p: [90, 20] });
+    expect(blockPaint(block)).toBe("painted");
+  });
+
+  it("leaves an intentionally hidden empty wrapper out of diagnostics", () => {
+    const block = mount('<div data-block-id="b1" hidden></div>');
+    expect(blockPaint(block)).toBe("painted");
+    block.removeAttribute("hidden");
+    expect(blockPaint(block)).toBe("empty");
+  });
+
   it("calls a block invisible when its only text sits under a transparent wrapper", () => {
     const block = mount(
       `<div data-block-id="b1" data-block-type="hero">

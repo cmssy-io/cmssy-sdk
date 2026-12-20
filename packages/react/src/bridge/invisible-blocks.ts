@@ -23,6 +23,14 @@ function paint(node: Element | null): Paint {
     if (style.display === "none") return NOT_LAID_OUT;
     if (style.visibility === "hidden") opacity = 0;
     const own = Number.parseFloat(style.opacity);
+    // A hidden panel may still occupy space to keep tabs or slides the
+    // same height. ARIA alone says nothing about visual presentation.
+    if (
+      (style.visibility === "hidden" || own <= TRANSPARENT) &&
+      current.getAttribute("aria-hidden") === "true"
+    ) {
+      return NOT_LAID_OUT;
+    }
     if (Number.isFinite(own)) opacity *= own;
     if (current === document.documentElement) break;
     current = current.parentElement;
@@ -80,8 +88,9 @@ function textArea(el: Element): number {
 
 function visibleCopyShare(copy: Element[]): number | null {
   const states = copy
-    .map((el) => ({ paint: paint(el), area: textArea(el) }))
-    .filter((state) => state.paint.laidOut);
+    .map((el) => ({ el, paint: paint(el) }))
+    .filter((state) => state.paint.laidOut)
+    .map(({ el, paint }) => ({ paint, area: textArea(el) }));
   if (states.length === 0) return null;
   const total = states.reduce((sum, state) => sum + state.area, 0);
   const weight = (state: { area: number }) => (total > 0 ? state.area : 1);
@@ -100,7 +109,7 @@ export type BlockPaint = "painted" | InvisibleReason;
 
 export function blockPaint(block: Element): BlockPaint {
   if (block.childElementCount === 0 && !holdsText(block) && !hasArea(block)) {
-    return "empty";
+    return paint(block).laidOut ? "empty" : "painted";
   }
   const share = visibleCopyShare(collectCopy(block));
   if (share !== null) {
