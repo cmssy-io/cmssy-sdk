@@ -38,9 +38,11 @@ function existingFile(root: string, base: string): string | undefined {
 // Only carry literal objects. Bindings and imports from the old layout
 // are unavailable in the generated root layouts.
 function readMetadataBlock(source: string): string | null {
-  const declaration = /^export const metadata\s*(?::\s*Metadata\s*)?=\s*\{/m.exec(source);
+  const declaration =
+    /^export const metadata\s*(?::\s*Metadata\s*)?=\s*\{/m.exec(source);
   if (!declaration) return null;
-  const literal = /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[\w$]+(?=\s*:)|(?:true|false|null)\b|-?\d+(?:\.\d+)?|[{}[\],:])/y;
+  const literal =
+    /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[\w$]+(?=\s*:)|(?:true|false|null)\b|-?\d+(?:\.\d+)?|[{}[\],:])/y;
   literal.lastIndex = declaration.index + declaration[0].length;
   let depth = 1;
   for (;;) {
@@ -52,12 +54,24 @@ function readMetadataBlock(source: string): string | null {
     // A newline alone is not a boundary: the next line can access a
     // property or continue the expression. Accept only clear terminators.
     const tail = source.slice(literal.lastIndex);
-    const trivia = /^(?:\s|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)*/.exec(tail)?.[0] ?? "";
+    const trivia =
+      /^(?:\s|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)*/.exec(tail)?.[0] ?? "";
     const rest = tail.slice(trivia.length);
-    if (rest && !rest.startsWith(";") && !(
-      /[\r\n]/.test(trivia) && /^(?:export|import|const|let|var|function|class|type|interface)\b/.test(rest)
-    )) return null;
-    return source.slice(declaration.index,literal.lastIndex) + (rest.startsWith(";") ? ";" : "");
+    if (
+      rest &&
+      !rest.startsWith(";") &&
+      !(
+        /[\r\n]/.test(trivia) &&
+        /^(?:export|import|const|let|var|function|class|type|interface)\b/.test(
+          rest,
+        )
+      )
+    )
+      return null;
+    return (
+      source.slice(declaration.index, literal.lastIndex) +
+      (rest.startsWith(";") ? ";" : "")
+    );
   }
 }
 
@@ -69,7 +83,8 @@ export function carryRootLayout(source: string): CarriedLayout {
   return {
     cssImports,
     metadata,
-    needsMetadataType: !!metadata && /^export const metadata\s*:/.test(metadata),
+    needsMetadataType:
+      !!metadata && /^export const metadata\s*:/.test(metadata),
     skippedMetadata: !metadata && /^export const metadata\b/m.test(source),
   };
 }
@@ -119,6 +134,12 @@ export function planNextRootFiles(
   for (const base of ["page", "layout"]) {
     const from = existingFile(root, `${prefix}app/${base}`);
     if (!from) continue;
+    if (!lstatSync(join(root, from)).isFile()) {
+      throw new CliError(
+        `${from} is not a regular file`,
+        "reconcile the root routes before retrying",
+      );
+    }
     const to = posix.join(BACKUP_DIR, from);
     if (lstatSync(join(root, to), { throwIfNoEntry: false })) {
       throw new CliError(
@@ -163,18 +184,27 @@ export function relocateNextRootFiles(
   }
   // Stage each original in a private directory so an editor's atomic save is
   // preserved. Only create public backup and restore paths with exclusive links.
-  for (const { to } of plan.moved) {
-    if (lstatSync(join(root, to), {throwIfNoEntry:false})) {
-      throw new CliError(`${to} already exists`, "check the backup before retrying");
+  for (const { from, to } of plan.moved) {
+    if (!lstatSync(join(root, from)).isFile()) {
+      throw new CliError(
+        `${from} changed during init`,
+        "check the root routes before retrying",
+      );
+    }
+    if (lstatSync(join(root, to), { throwIfNoEntry: false })) {
+      throw new CliError(
+        `${to} already exists`,
+        "check the backup before retrying",
+      );
     }
   }
   for (const { from, to } of plan.moved) {
     const source = join(root, from);
     const destination = join(root, to);
     const dir = dirname(destination);
-    mkdirSync(dir, {recursive:true});
+    mkdirSync(dir, { recursive: true });
     const staging = mkdtempSync(join(dir, ".staging-"));
-    const staged = join(staging,"original");
+    const staged = join(staging, "original");
     try {
       renameSync(source, staged);
       try {
@@ -183,13 +213,16 @@ export function relocateNextRootFiles(
         try {
           linkSync(staged, source);
         } catch {
-          throw new CliError(`original retained at ${staged}`, `reconcile ${from} and ${to} manually`);
+          throw new CliError(
+            `original retained at ${staged}`,
+            `reconcile ${from} and ${to} manually`,
+          );
         }
         unlinkSync(staged);
         throw error;
       }
     } finally {
-      if (!lstatSync(staged, {throwIfNoEntry:false})) rmdirSync(staging);
+      if (!lstatSync(staged, { throwIfNoEntry: false })) rmdirSync(staging);
     }
     unlinkSync(staged);
     rmdirSync(staging);

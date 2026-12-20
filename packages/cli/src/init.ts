@@ -64,7 +64,8 @@ function frameworkFiles(framework: FrameworkDef, root: string): InitFile[] {
   const srcPrefix = isNext ? nextSrcPrefix(root) : "";
   const cacheComponents = isNext && nextUsesCacheComponents(root);
   const assetOf = (path: string) =>
-    cacheComponents && existsSync(join(ASSETS_DIR, CACHE_COMPONENTS_ASSETS, path))
+    cacheComponents &&
+    existsSync(join(ASSETS_DIR, CACHE_COMPONENTS_ASSETS, path))
       ? join(CACHE_COMPONENTS_ASSETS, path)
       : join(framework.name, path);
   const files = [
@@ -259,20 +260,33 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
     const files = frameworkFiles(framework, root);
     // Check the whole scaffold before creating catch-alls. A later obstruction
     // must not turn a retry into an overwrite of the routes just generated.
-    for (const relative of [...files.map(file => file.target), ...plan.moved.map(file => file.to)]) {
+    for (const relative of [
+      ...files.map((file) => file.target),
+      ...plan.moved.map((file) => file.to),
+    ]) {
       const target = join(root, relative);
+      if (!options.force && lstatSync(target, { throwIfNoEntry: false }))
+        continue;
       for (let path = target; path !== root; path = dirname(path)) {
-        const stat = lstatSync(path,{throwIfNoEntry:false});
+        const stat = lstatSync(path, { throwIfNoEntry: false });
         if (stat && !(path === target ? stat.isFile() : stat.isDirectory())) {
-          throw new CliError(`cannot write ${relative} through ${path}`, "move the conflicting path before retrying");
+          throw new CliError(
+            `cannot write ${relative} through ${path}`,
+            "move the conflicting path before retrying",
+          );
         }
       }
     }
+    const eslint = wireEslintConfig(
+      root,
+      pkg,
+      join(ASSETS_DIR, ESLINT_CONFIG_FILE),
+    );
     const written: string[] = [];
     const skipped: string[] = [];
     for (const file of files) {
       const target = join(root, file.target);
-      if (existsSync(target) && !options.force) {
+      if (!options.force && lstatSync(target, { throwIfNoEntry: false })) {
         skipped.push(file.target);
         log(
           formatResult({
@@ -297,11 +311,6 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
       }
     }
 
-    const eslint = wireEslintConfig(
-      root,
-      pkg,
-      join(ASSETS_DIR, ESLINT_CONFIG_FILE),
-    );
     if (eslint.written) {
       written.push(eslint.written);
       log(formatResult({ status: "ok", message: `wrote ${eslint.written}` }));

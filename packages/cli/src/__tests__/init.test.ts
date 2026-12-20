@@ -1,6 +1,8 @@
 import {
   existsSync,
   unlinkSync,
+  symlinkSync,
+  rmdirSync,
   renameSync,
   mkdirSync,
   mkdtempSync,
@@ -360,6 +362,35 @@ describe("runInit", () => {
     expect(readFileSync(join(cwd, "app/layout.tsx"), "utf8")).toBe("current layout");
     expect(readFileSync(join(backup, "layout.tsx"), "utf8")).toBe("other backup");
     expect(existsSync(join(backup, "page.tsx"))).toBe(false);
+  });
+
+  it("refuses a root directory without touching nested routes", () => {
+    const {cwd,deps}=makeApp({dependencies:{next:"^16.0.0"}});
+    mkdirSync(join(cwd,"app/page.tsx"),{recursive:true});
+    const route=join(cwd,"app/page.tsx/page.tsx");
+    writeFileSync(route,"nested");
+    expect(runInit({},deps)).toBe(1);
+    expect(readFileSync(route,"utf8")).toBe("nested");
+    expect(existsSync(join(cwd,"app/[[...path]]/page.tsx"))).toBe(false);
+  });
+
+  it("checks ESLint before writing catch-alls", () => {
+    const {cwd,deps}=makeApp({dependencies:{next:"^16.0.0"}});
+    mkdirSync(join(cwd,"app"));
+    writeFileSync(join(cwd,"app/page.tsx"),"custom");
+    mkdirSync(join(cwd,"eslint.config.mjs"));
+    expect(runInit({},deps)).toBe(1);
+    expect(existsSync(join(cwd,"app/[[...path]]/page.tsx"))).toBe(false);
+    rmdirSync(join(cwd,"eslint.config.mjs"));
+    expect(runInit({},deps)).toBe(0);
+  });
+
+  it("skips symlinked scaffold files without writing through them", () => {
+    const {cwd,deps}=makeApp({dependencies:{astro:"^5.0.0"}});
+    writeFileSync(join(cwd,"shared"),"shared");
+    symlinkSync("shared",join(cwd,".env.example"));
+    expect(runInit({},deps)).toBe(0);
+    expect(readFileSync(join(cwd,".env.example"),"utf8")).toBe("shared");
   });
 
   it("rejects late scaffold conflicts before writing routes and can retry", () => {

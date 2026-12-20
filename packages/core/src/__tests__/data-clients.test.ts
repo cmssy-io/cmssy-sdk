@@ -410,6 +410,24 @@ describe("clients built from the same config share the workspace id (CMS-1618)",
       .rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("retains a successful lookup when a later caller aborts", async () => {
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => { finish = resolve; });
+    const client = createCmssyClient(config);
+    const site = (workspaceId: string) => mockFetch({ data: { public: { siteConfig: { workspaceId } } } });
+    const first = client.resolveWorkspaceId({fetch: async (...args) => {
+      await wait;
+      return site("good")(...args);
+    }});
+    const controller = new AbortController();
+    const second = client.resolveWorkspaceId({signal:controller.signal,fetch:site("aborted")});
+    controller.abort();
+    await expect(second).rejects.toMatchObject({name:"AbortError"});
+    finish();
+    expect(await first).toBe("good");
+    expect(await client.resolveWorkspaceId({fetch:site("cold")})).toBe("good");
+  });
+
   it("prevents a late locale response replacing a newer workspace lookup", async () => {
     const scope = {...config, workspaceSlug: "moving"};
     const client = createCmssyClient(scope);

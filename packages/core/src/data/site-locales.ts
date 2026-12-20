@@ -5,7 +5,7 @@ import {
 } from "../content/content-client";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
 import { SITE_CONFIG_QUERY } from "./queries";
-import { beginWorkspaceIdLookup, primeWorkspaceId } from "./settings-client";
+import { beginWorkspaceIdLookup } from "./settings-client";
 
 export type { CmssySiteLocales };
 
@@ -42,7 +42,7 @@ async function loadSiteLocales(
 
   let value: CmssySiteLocales | null;
   try {
-    const slot = beginWorkspaceIdLookup(config);
+    const { commit } = beginWorkspaceIdLookup(config);
     const data = await graphqlRequest(
       config,
       SITE_CONFIG_QUERY,
@@ -51,8 +51,7 @@ async function loadSiteLocales(
       "site config",
     );
     const siteConfig = data.public?.siteConfig ?? null;
-    if (siteConfig?.workspaceId)
-      primeWorkspaceId(slot, siteConfig.workspaceId);
+    if (siteConfig?.workspaceId) commit(siteConfig.workspaceId);
     value = localesFromSiteConfig(siteConfig);
   } catch {
     value = null;
