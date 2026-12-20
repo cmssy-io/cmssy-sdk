@@ -2,7 +2,6 @@ import type { ComponentType } from "react";
 import { draftMode, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import {
-  createCmssyClient,
   CmssyServerPage,
   type BlockDefinition,
   type CmssyBlockAuthContext,
@@ -11,7 +10,7 @@ import {
   type CmssyFormDefinition,
   type CmssyPageData,
 } from "@cmssy/react";
-import { mintCmssyEditToken } from "@cmssy/core";
+import { createCmssyClient, mintCmssyEditToken } from "@cmssy/core";
 import type { EditBridgeConfig } from "@cmssy/react/client";
 import { CmssyLocaleProvider } from "@cmssy/react/internal";
 import {

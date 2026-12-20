@@ -35,8 +35,8 @@ const resolveForms = vi.hoisted(() => vi.fn());
 const createCmssyClient = vi.hoisted(() =>
   vi.fn((_config: unknown) => ({ resolveWorkspaceId })),
 );
-vi.mock("@cmssy/react", async (importActual) => {
-  const actual = await importActual<typeof import("@cmssy/react")>();
+vi.mock("@cmssy/core", async (importActual) => {
+  const actual = await importActual<typeof import("@cmssy/core")>();
   return {
     ...actual,
     createCmssyClient,
