@@ -114,9 +114,13 @@ export function useInvisibleBlocks(
       }
       for (const el of changed) {
         if (timers.has(el)) {
-          // A fade may lag behind the ARIA change. Keep the existing
-          // confirmation only if the stable part still fails on its own.
-          if (!suspects.has(el) || blockPaint(el, switching) !== "painted")
+          if (!suspects.has(el)) continue;
+          // Actual recovery invalidates a suspect. During a fade the
+          // outgoing panel can still mask the stable part of the block.
+          if (
+            blockPaint(el) !== "painted" &&
+            blockPaint(el, switching) !== "painted"
+          )
             continue;
           clearTimeout(timers.get(el));
         }

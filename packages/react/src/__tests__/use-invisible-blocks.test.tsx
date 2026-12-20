@@ -274,6 +274,35 @@ describe("useInvisibleBlocks", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
+  it("drops confirmation when a visible panel outweighs the hidden caption", async () => {
+    const block = blockMarkup("opacity:0");
+    const panel = document.createElement("section");
+    panel.innerHTML = "<p>Example</p><p>Code</p>";
+    panel.setAttribute("aria-hidden", "true");
+    panel.style.opacity = "0";
+    block.appendChild(panel);
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(2000));
+    await act(async () => {
+      panel.style.opacity = "1";
+      panel.removeAttribute("aria-hidden");
+    });
+    act(() => vi.advanceTimersByTime(2400));
+    await act(async () => {
+      panel.style.opacity = "0";
+      panel.setAttribute("aria-hidden", "true");
+    });
+    act(() => vi.advanceTimersByTime(300));
+    await act(async () => {
+      panel.style.opacity = "1";
+      panel.removeAttribute("aria-hidden");
+    });
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it("does not postpone diagnosis while decorative ARIA changes repeat", async () => {
     const block = blockMarkup("opacity:0");
     const icon = document.createElement("i");
