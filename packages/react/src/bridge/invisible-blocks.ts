@@ -10,6 +10,7 @@ const UNPAINTED_TEXT = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT"]);
 
 interface Paint {
   laidOut: boolean;
+  pendingLayout?: boolean;
   opacity: number;
 }
 
@@ -17,39 +18,46 @@ const NOT_LAID_OUT: Paint = { laidOut: false, opacity: 0 };
 
 function paint(node: Element | null, switching?: ReadonlySet<Element>): Paint {
   let opacity = 1;
+  let pendingLayout = false;
   let current: Element | null = node;
   while (current) {
     const style = getComputedStyle(current);
     const own = Number.parseFloat(style.opacity);
     const hidden = current.getAttribute("aria-hidden") === "true";
-    // Visibility is inherited. A decorative image can be hidden solely
-    // because an unmarked ancestor never became visible.
-    const hiddenHere =
-      style.visibility === "hidden" &&
-      (!current.matches(MEDIA) ||
-        ((current instanceof HTMLElement || current instanceof SVGElement) &&
-          current.style.visibility === "hidden") ||
-        !current.parentElement ||
-        getComputedStyle(current.parentElement).visibility !== "hidden");
-    const concealed = hiddenHere || own <= TRANSPARENT;
-    // Only the incoming panel can recover before CSS catches up.
-    // Always retain the constraints imposed by its ancestors.
-    if (
-      switching?.has(current) &&
-      !hidden &&
-      (concealed || style.display === "none")
-    ) {
-      opacity = 1;
+    // Estimate activation by lifting only the switching element's
+    // styles. Preserve independent opacity above and below it.
+    if (switching?.has(current) && !hidden) {
+      if (style.display === "none") pendingLayout = true;
       current = current.parentElement;
       continue;
     }
-    if (style.display === "none" || (hidden && concealed)) return NOT_LAID_OUT;
-    if (style.visibility === "hidden") opacity = 0;
+    if (style.display === "none") return NOT_LAID_OUT;
+    const invisible = style.visibility === "hidden";
+    const inherited =
+      invisible &&
+      current.parentElement &&
+      getComputedStyle(current.parentElement).visibility === "hidden" &&
+      !(
+        (current instanceof HTMLElement || current instanceof SVGElement) &&
+        current.style.visibility === "hidden"
+      );
+    // Decorative media may only inherit visibility from a broken wrapper.
+    if (
+      hidden &&
+      (own <= TRANSPARENT ||
+        (invisible && (!current.matches(MEDIA) || !inherited)))
+    )
+      return NOT_LAID_OUT;
+    if (invisible && !inherited) opacity = 0;
     if (Number.isFinite(own)) opacity *= own;
     if (current === document.documentElement) break;
     current = current.parentElement;
   }
-  return { laidOut: true, opacity: opacity <= TRANSPARENT ? 0 : opacity };
+  return {
+    laidOut: true,
+    pendingLayout,
+    opacity: opacity <= TRANSPARENT ? 0 : opacity,
+  };
 }
 
 export function effectiveOpacity(node: Element | null): number {
@@ -114,6 +122,14 @@ function visibleCopyShare(
     .filter((state) => state.paint.laidOut)
     .map(({ el, paint }) => ({ paint, area: textArea(el) }));
   if (states.length === 0) return null;
+  // There are no text rectangles until display:none is lifted. Defer
+  // confirmation until the next real measurement instead of guessing area.
+  if (
+    states.some(
+      ({ paint }) => paint.pendingLayout && paint.opacity > TRANSPARENT,
+    )
+  )
+    return 1;
   const total = states.reduce((sum, state) => sum + state.area, 0);
   const weight = (state: { area: number }) => (total > 0 ? state.area : 1);
   const visible = states

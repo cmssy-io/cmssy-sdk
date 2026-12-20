@@ -35,6 +35,43 @@ function size(sizes: Record<string, [number, number]>) {
 }
 
 describe("blockPaint", () => {
+  it("gives incoming text with no layout a chance to settle before confirming", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <small style="opacity:0">Caption</small>
+         <article style="display:none"><p>Incoming text</p></article>
+       </section>`,
+    );
+    size({ small: [100, 10] });
+    expect(blockPaint(block)).toBe("transparent");
+    expect(blockPaint(block, new Set([block.querySelector("article")!]))).toBe(
+      "painted",
+    );
+  });
+
+  it("keeps descendant opacity when estimating an incoming gallery panel", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <img style="opacity:0"><article style="display:none"><img style="opacity:0"></article>
+       </section>`,
+    );
+    expect(blockPaint(block, new Set([block.querySelector("article")!]))).toBe(
+      "transparent",
+    );
+  });
+
+  it("estimates incoming opacity independently of the unchanged parent", () => {
+    const block = mount(
+      `<section data-block-id="b1" style="opacity:0.2">
+         <img style="opacity:0.02">
+       </section>`,
+    );
+    expect(blockPaint(block)).toBe("transparent");
+    expect(blockPaint(block, new Set([block.querySelector("img")!]))).toBe(
+      "painted",
+    );
+  });
+
   it("measures each selected tab without counting inactive panels kept for equal height", () => {
     const block = mount(
       `<section data-block-id="b1">
@@ -385,13 +422,19 @@ describe("a block that rendered nothing", () => {
 
 describe("isAnimatingIn", () => {
   function withAnimations(animations: Animation[]): HTMLElement {
-    const block = mount(`<div data-block-id="b1" data-block-type="hero"></div>`);
-    (block as HTMLElement & { getAnimations: () => Animation[] }).getAnimations =
-      () => animations;
+    const block = mount(
+      `<div data-block-id="b1" data-block-type="hero"></div>`,
+    );
+    (
+      block as HTMLElement & { getAnimations: () => Animation[] }
+    ).getAnimations = () => animations;
     return block;
   }
 
-  function animation(endTime: number, playState: AnimationPlayState = "running") {
+  function animation(
+    endTime: number,
+    playState: AnimationPlayState = "running",
+  ) {
     return {
       playState,
       effect: { getComputedTiming: () => ({ endTime }) },
@@ -417,7 +460,9 @@ describe("isAnimatingIn", () => {
   });
 
   it("reads nothing as animating where the browser has no getAnimations", () => {
-    const block = mount(`<div data-block-id="b1" data-block-type="hero"></div>`);
+    const block = mount(
+      `<div data-block-id="b1" data-block-type="hero"></div>`,
+    );
     expect(isAnimatingIn(block)).toBe(false);
   });
 });
