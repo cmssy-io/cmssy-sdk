@@ -1787,7 +1787,9 @@ input CreateModelRecordInput {
   data: JSON!
   modelId: ID!
 
-  """False keeps the record off the delivery API until it is published."""
+  """
+  False keeps the record off the delivery API. Without models:publish you must pass false and cannot create account records.
+  """
   published: Boolean = true
 }
 
@@ -2101,6 +2103,9 @@ type CustomerList {
   hasMore: Boolean!
   items: [Customer!]!
   nextCursor: String
+
+  """Counts across all pages, applying every filter except status."""
+  statusCounts: CustomerStatusCounts!
   total: Int!
 }
 
@@ -2187,6 +2192,12 @@ type CustomerQueries {
     """
     after: String
     companyId: ID
+
+    """Filter by a resolved company link in this workspace."""
+    hasCompany: Boolean
+
+    """Also match the displayed customer and company names."""
+    includeNames: Boolean
     limit: Int
 
     """Only customers of this accounts model, by id or slug"""
@@ -2199,6 +2210,9 @@ type CustomerQueries {
     skip: Int
     sort: CustomerSortInput
     status: CustomerStatus
+
+    """Exclude pending accounts when true, only pending when false."""
+    verified: Boolean
   ): CustomerList!
   models: [CustomerModel!]!
 }
@@ -2235,6 +2249,12 @@ enum CustomerStatus {
   active
   pending
   suspended
+}
+
+type CustomerStatusCounts {
+  active: Int!
+  pending: Int!
+  suspended: Int!
 }
 
 type DashboardChange {
@@ -7311,6 +7331,10 @@ type RecordMutations {
   """
   mintDraftToken(input: MintRecordDraftTokenInput!): RecordDraftToken!
   patch(input: PatchModelRecordInput!): ModelRecord
+
+  """
+  Apply the draft to the record. Requires models:edit and models:publish, even on a hidden record.
+  """
   publishDraft(expectedDraftRev: Int!, id: ID!): ModelRecord!
   saveDraft(
     data: JSON!
@@ -7332,7 +7356,7 @@ type RecordMutations {
   setPriceList(id: ID!, priceListId: ID): ModelRecord!
 
   """
-  Publish or unpublish a record. An unpublished record is left out of every delivery read and cannot be added to a cart.
+  Publish or unpublish a record. Requires models:edit and models:publish. An unpublished record is left out of every delivery read and cannot be added to a cart.
   """
   setPublished(id: ID!, published: Boolean!): ModelRecord
   setStatus(input: UpdateModelRecordStatusInput!): ModelRecord
