@@ -63,6 +63,17 @@ describe("createCmssyProxy", () => {
     expect(forwarded(response, CMSSY_EDIT_HEADER)).toBe("1");
   });
 
+  it.each([
+    ["/cmssy-edit/en/about","en"],
+    ["/cmssy-edit-example/en/about","no"],
+  ])("reads the locale of %s without granting edit mode",async (path,locale)=>{
+    stubSiteConfig();
+    const response=await createCmssyProxy(CONFIG,{stripLocalePrefix:true})(request(path));
+    expect(forwarded(response,CMSSY_LOCALE_HEADER)).toBe(locale);
+    expect(forwarded(response,CMSSY_EDIT_HEADER)).toBeNull();
+    expect(rewrittenTo(response)).toBeNull();
+  });
+
   it("frames the editor: the CSP allows the admin to embed the site", async () => {
     stubSiteConfig();
     const proxy = createCmssyProxy(CONFIG);

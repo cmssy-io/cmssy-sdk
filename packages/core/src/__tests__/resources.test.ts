@@ -17,7 +17,7 @@ interface Models {
     data: { name: string };
     filter: { name?: string };
     sort: "name";
-    relations: {};
+    relations: Record<never, never>;
   };
 }
 

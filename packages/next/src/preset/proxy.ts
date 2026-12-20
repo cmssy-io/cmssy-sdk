@@ -8,7 +8,7 @@ import {
   CMSSY_RECORD_DRAFT_PROXY_HEADER,
   cmssyRecordDraftHeaders,
 } from "@cmssy/core";
-import { cmssyEditRewrite } from "../edit-middleware";
+import { CMSSY_EDIT_PATH_PREFIX, cmssyEditRewrite } from "../edit-middleware";
 import {
   cmssyPreviewRefreshCookie,
   cmssyPreviewResponse,
@@ -108,7 +108,10 @@ export function createCmssyProxy(
       return response;
     };
 
-    const locale = await localeForPathname(config, pathname);
+    const contentPath = pathname.startsWith(`${CMSSY_EDIT_PATH_PREFIX}/`)
+      ? pathname.slice(CMSSY_EDIT_PATH_PREFIX.length)
+      : pathname;
+    const locale = await localeForPathname(config, contentPath);
     requestHeaders.set(CMSSY_LOCALE_HEADER, locale);
 
     const editHeaders = new Headers(requestHeaders);
