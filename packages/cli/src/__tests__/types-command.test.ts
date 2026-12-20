@@ -596,7 +596,8 @@ describe("runTypes", () => {
       expect(output).toContain("ResolvedMedia");
       expect(output).toContain("FileFieldValue");
       expect(output).not.toContain("CmssyLocalizedValue does not");
-      expect(output).toMatch(/upgrade @cmssy\/core to \d+\.\d+\.\d+ or newer/);
+      const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+      expect(output).toContain(`upgrade @cmssy/core to ${pkg.version} or newer`);
     });
 
     it("draws no warning when it exports every shape", async () => {

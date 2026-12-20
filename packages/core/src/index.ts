@@ -373,4 +373,20 @@ export {
 } from "./data/delivery-runtime";
 export type { ListResult } from "./data/pagination";
 export type { PageItem } from "./data/resource-pages";
-export type * from "./data/commerce";
+export type {
+  CmssyCommerce,
+  CmssyBuyerPricesOptions,
+  CmssyPublicPricesOptions,
+  CmssyCart,
+  CmssyCartItem,
+  CmssyCartAddItem,
+  CmssyCartUpdateItem,
+  CmssyCheckoutInput,
+  CmssyCheckoutOrder,
+  CmssyProduct,
+  CmssyProductList,
+  CmssyProductListOptions,
+  CmssyProductVariant,
+  CmssyVariantPage,
+  CmssyVariantOptions,
+} from "./data/commerce";
