@@ -1,6 +1,6 @@
 import {
   existsSync,
-  linkSync,
+  unlinkSync,
   renameSync,
   mkdirSync,
   mkdtempSync,
@@ -18,7 +18,7 @@ import { runInit, type InitDeps } from "../init";
 
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
-  return { ...fs, linkSync: vi.fn(fs.linkSync), renameSync: vi.fn(fs.renameSync) };
+  return { ...fs, renameSync: vi.fn(fs.renameSync) };
 });
 
 const CLI_VERSION = (
@@ -362,6 +362,47 @@ describe("runInit", () => {
     expect(existsSync(join(backup, "page.tsx"))).toBe(false);
   });
 
+  it("rejects late scaffold conflicts before writing routes and can retry", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app/api"), {recursive:true});
+    writeFileSync(join(cwd, "app/page.tsx"), "current");
+    writeFileSync(join(cwd, "app/api/draft"), "obstruction");
+    expect(runInit({}, deps)).toBe(1);
+    expect(existsSync(join(cwd, "app/[[...path]]/page.tsx"))).toBe(false);
+    unlinkSync(join(cwd, "app/api/draft"));
+    expect(runInit({}, deps)).toBe(0);
+    expect(readFileSync(join(cwd, ".cmssy-backup/app/page.tsx"),"utf8")).toBe("current");
+  });
+
+  it("does not overwrite a concurrent backup during rename", async () => {
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    const page = join(cwd, "app/page.tsx");
+    const backup = join(cwd, ".cmssy-backup/app/page.tsx");
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(page, "my page");
+    vi.mocked(renameSync).mockImplementationOnce((from, to) => {
+      mkdirSync(join(cwd, ".cmssy-backup/app"), {recursive:true});
+      writeFileSync(backup, "other page");
+      fs.renameSync(from, to);
+    });
+    try {
+      expect(runInit({}, deps)).toBe(1);
+      expect(readFileSync(backup, "utf8")).toBe("other page");
+      expect(readFileSync(page, "utf8")).toBe("my page");
+    } finally {
+      vi.mocked(renameSync).mockReset().mockImplementation(fs.renameSync);
+    }
+  });
+
+  it("keeps literal metadata followed by comments without semicolons", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(join(cwd, "app/layout.tsx"), "export const metadata = { title: 'Shop' }\n// intro\n/* root */ export default function Root() {}");
+    expect(runInit({}, deps)).toBe(0);
+    expect(readFileSync(join(cwd, "app/[[...path]]/layout.tsx"),"utf8")).toContain("title: 'Shop'");
+  });
+
   it("preserves an editor's atomic save during root relocation", async () => {
     const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
     const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
@@ -371,10 +412,6 @@ describe("runInit", () => {
     writeFileSync(layout, "old layout");
     writeFileSync(edit, "new layout");
     // Interleave the editor's save just before the original is removed.
-    vi.mocked(linkSync).mockImplementationOnce((from, to) => {
-      fs.linkSync(from, to);
-      fs.renameSync(edit, layout);
-    });
     vi.mocked(renameSync).mockImplementationOnce((from, to) => {
       fs.renameSync(edit, layout);
       fs.renameSync(from, to);
@@ -384,7 +421,6 @@ describe("runInit", () => {
       expect(readFileSync(join(cwd, ".cmssy-backup/app/layout.tsx"), "utf8")).toBe("new layout");
       expect(existsSync(layout)).toBe(false);
     } finally {
-      vi.mocked(linkSync).mockReset().mockImplementation(fs.linkSync);
       vi.mocked(renameSync).mockReset().mockImplementation(fs.renameSync);
     }
   });

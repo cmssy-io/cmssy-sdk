@@ -34,11 +34,33 @@ export async function resolveWorkspaceId(
 
 const MAX_ENTRIES = 64;
 const TTL_MS = 60_000;
-let workspaceIdCache = new Map<string, { id: string; expires: number }>();
-const pending = new Map<string, Promise<string>>();
+interface WorkspaceSlot {
+  value?: {id:string; expires:number};
+  pending?: Promise<string>;
+}
+const workspaceIdCache = new Map<string, WorkspaceSlot>();
 
 function cacheKey(config: CmssyClientConfig): string {
   return `${resolveApiUrl(config.apiUrl)}::${config.org}::${config.workspaceSlug}`;
+}
+
+// Reserve at request start, not on completion. Older responses can never
+// overwrite a newer resolution, even after eviction or cache invalidation.
+export function beginWorkspaceIdLookup(config: CmssyClientConfig) {
+  const key = cacheKey(config);
+  const previous = workspaceIdCache.get(key);
+  workspaceIdCache.delete(key);
+  if (workspaceIdCache.size >= MAX_ENTRIES) {
+    const oldest = workspaceIdCache.keys().next().value;
+    if (oldest !== undefined) workspaceIdCache.delete(oldest);
+  }
+  const slot: WorkspaceSlot = {value: previous?.value};
+  workspaceIdCache.set(key,slot);
+  return slot;
+}
+
+export function primeWorkspaceId(slot: WorkspaceSlot, id: string): void {
+  slot.value = { id, expires: Date.now() + TTL_MS };
 }
 
 export async function cachedWorkspaceId(
@@ -46,49 +68,23 @@ export async function cachedWorkspaceId(
   options: GraphqlRequestOptions = {},
 ): Promise<string> {
   options.signal?.throwIfAborted();
-  const key = cacheKey(config);
-  const existing = workspaceIdCache.get(key);
-  if (existing && existing.expires > Date.now()) return existing.id;
-
-  // A caller may cancel only its own request. Share completed IDs, but never
-  // attach another caller to a transport controlled by an AbortSignal.
-  if (options.signal) {
-    const cache = workspaceIdCache;
-    const id = await resolveWorkspaceId(config, options);
-    options.signal.throwIfAborted();
-    if (cache === workspaceIdCache && cache.get(key) === existing) {
-      primeWorkspaceId(config, id);
-    }
-    return id;
-  }
-  const lookup = pending.get(key);
-  if (lookup) return lookup;
+  const existing = workspaceIdCache.get(cacheKey(config));
+  if (existing?.value && existing.value.expires > Date.now()) return existing.value.id;
+  // Never attach another caller to a transport controlled by an AbortSignal.
+  if (!options.signal && existing?.pending) return existing.pending;
+  const slot = beginWorkspaceIdLookup(config);
   const fresh = resolveWorkspaceId(config, options);
-  if (pending.size < MAX_ENTRIES) pending.set(key, fresh);
+  if (!options.signal) slot.pending = fresh;
   try {
     const id = await fresh;
-    if (pending.get(key) === fresh) primeWorkspaceId(config, id);
+    options.signal?.throwIfAborted();
+    primeWorkspaceId(slot, id);
     return id;
   } finally {
-    if (pending.get(key) === fresh) pending.delete(key);
+    delete slot.pending;
   }
-}
-
-export function primeWorkspaceId(
-  config: CmssyClientConfig,
-  workspaceId: string,
-): void {
-  const key = cacheKey(config);
-  pending.delete(key);
-  workspaceIdCache.delete(key);
-  if (workspaceIdCache.size >= MAX_ENTRIES) {
-    const oldest = workspaceIdCache.keys().next().value;
-    if (oldest !== undefined) workspaceIdCache.delete(oldest);
-  }
-  workspaceIdCache.set(key, { id: workspaceId, expires: Date.now() + TTL_MS });
 }
 
 export function clearWorkspaceIdCache(): void {
-  pending.clear();
-  workspaceIdCache = new Map();
+  workspaceIdCache.clear();
 }

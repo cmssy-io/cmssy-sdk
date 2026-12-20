@@ -1,6 +1,7 @@
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -255,9 +256,21 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
         ? planNextRootFiles(root, nextSrcPrefix(root), options.force)
         : { moved: [], layout: null, routes: [] };
 
+    const files = frameworkFiles(framework, root);
+    // Check the whole scaffold before creating catch-alls. A later obstruction
+    // must not turn a retry into an overwrite of the routes just generated.
+    for (const relative of [...files.map(file => file.target), ...plan.moved.map(file => file.to)]) {
+      const target = join(root, relative);
+      for (let path = target; path !== root; path = dirname(path)) {
+        const stat = lstatSync(path,{throwIfNoEntry:false});
+        if (stat && !(path === target ? stat.isFile() : stat.isDirectory())) {
+          throw new CliError(`cannot write ${relative} through ${path}`, "move the conflicting path before retrying");
+        }
+      }
+    }
     const written: string[] = [];
     const skipped: string[] = [];
-    for (const file of frameworkFiles(framework, root)) {
+    for (const file of files) {
       const target = join(root, file.target);
       if (existsSync(target) && !options.force) {
         skipped.push(file.target);

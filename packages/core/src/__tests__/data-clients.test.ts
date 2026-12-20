@@ -1,3 +1,4 @@
+import { resolveSiteLocales } from "../data/site-locales";
 import { parse } from "graphql";
 import { beforeEach, describe, it, expect } from "vitest";
 import type { FetchLike } from "../content/content-client";
@@ -407,6 +408,23 @@ describe("clients built from the same config share the workspace id (CMS-1618)",
     expect(live).toEqual({ status: "fulfilled", value: "w7" });
     await expect(client.resolveWorkspaceId({ fetch, signal: first.signal }))
       .rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("prevents a late locale response replacing a newer workspace lookup", async () => {
+    const scope = {...config, workspaceSlug: "moving"};
+    const client = createCmssyClient(scope);
+    const site = (workspaceId: string) => mockFetch({ data: { public: { siteConfig: { workspaceId } } } });
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => { finish = resolve; });
+    const locales = resolveSiteLocales(scope, {fetch:site("previous")});
+    const id = client.resolveWorkspaceId({fetch: async (...args) => {
+      await wait;
+      return site("current")(...args);
+    }});
+    await locales;
+    finish();
+    expect(await id).toBe("current");
+    expect(await client.resolveWorkspaceId({ fetch: site("cold") })).toBe("current");
   });
 
   it("does not re-prime from a signalled lookup after invalidation", async () => {

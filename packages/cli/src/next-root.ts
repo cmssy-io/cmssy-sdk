@@ -1,10 +1,10 @@
 import {
-  closeSync,
+  linkSync,
   existsSync,
-  fstatSync,
+  mkdtempSync,
   lstatSync,
   mkdirSync,
-  openSync,
+  rmdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
@@ -51,10 +51,13 @@ function readMetadataBlock(source: string): string | null {
     if (depth !== 0) continue;
     // A newline alone is not a boundary: the next line can access a
     // property or continue the expression. Accept only clear terminators.
-    const end = /^(?:[ \t]*;|(?=\s*$|[ \t]*\r?\n\s*(?:export|import|const|let|var|function|class|type|interface)\b))/.exec(
-      source.slice(literal.lastIndex),
-    );
-    return end ? source.slice(declaration.index, literal.lastIndex + end[0].length) : null;
+    const tail = source.slice(literal.lastIndex);
+    const trivia = /^(?:\s|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)*/.exec(tail)?.[0] ?? "";
+    const rest = tail.slice(trivia.length);
+    if (rest && !rest.startsWith(";") && !(
+      /[\r\n]/.test(trivia) && /^(?:export|import|const|let|var|function|class|type|interface)\b/.test(rest)
+    )) return null;
+    return source.slice(declaration.index,literal.lastIndex) + (rest.startsWith(";") ? ";" : "");
   }
 }
 
@@ -158,36 +161,38 @@ export function relocateNextRootFiles(
       "reconcile the existing routes before retrying",
     );
   }
-  // Reserve every destination exclusively before moving the first original.
-  // renameSync preserves even an editor's last-moment atomic replacement.
-  const reservations = new Map<string, () => boolean>();
-  try {
-    for (const { to } of plan.moved) {
-      const file = join(root, to);
-      mkdirSync(dirname(file), { recursive: true });
-      const fd = openSync(file, "wx");
+  // Stage each original in a private directory so an editor's atomic save is
+  // preserved. Only create public backup and restore paths with exclusive links.
+  for (const { to } of plan.moved) {
+    if (lstatSync(join(root, to), {throwIfNoEntry:false})) {
+      throw new CliError(`${to} already exists`, "check the backup before retrying");
+    }
+  }
+  for (const { from, to } of plan.moved) {
+    const source = join(root, from);
+    const destination = join(root, to);
+    const dir = dirname(destination);
+    mkdirSync(dir, {recursive:true});
+    const staging = mkdtempSync(join(dir, ".staging-"));
+    const staged = join(staging,"original");
+    try {
+      renameSync(source, staged);
       try {
-        const { dev, ino } = fstatSync(fd);
-        reservations.set(file, () => {
-          const stat = lstatSync(file, { throwIfNoEntry: false });
-          return stat?.dev === dev && stat.ino === ino && stat.size === 0;
-        });
-      } finally {
-        closeSync(fd);
+        linkSync(staged, destination);
+      } catch (error) {
+        try {
+          linkSync(staged, source);
+        } catch {
+          throw new CliError(`original retained at ${staged}`, `reconcile ${from} and ${to} manually`);
+        }
+        unlinkSync(staged);
+        throw error;
       }
+    } finally {
+      if (!lstatSync(staged, {throwIfNoEntry:false})) rmdirSync(staging);
     }
-    for (const { from, to } of plan.moved) {
-      const file = join(root, to);
-      if (!reservations.get(file)?.()) {
-        throw new CliError(`${to} changed during init`, "check the backup before retrying");
-      }
-      renameSync(join(root, from), file);
-      reservations.delete(file);
-    }
-  } finally {
-    for (const [file, isReserved] of reservations) {
-      if (isReserved()) unlinkSync(file);
-    }
+    unlinkSync(staged);
+    rmdirSync(staging);
   }
 }
 
