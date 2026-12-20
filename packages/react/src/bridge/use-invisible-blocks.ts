@@ -145,10 +145,16 @@ export function useInvisibleBlocks(
         if (!blockId) continue;
         present.add(blockId);
         const reported = invisible.get(blockId);
-        if (reported) {
+        // CSS can finish a fade between ARIA changes. A successful
+        // sample breaks the confirmation even before the first report.
+        if (reported || suspects.has(el)) {
           const paint = blockPaint(el);
-          if (paint === "painted") invisible.delete(blockId);
-          else invisible.set(blockId, { ...reported, reason: paint });
+          if (paint === "painted") {
+            suspects.delete(el);
+            invisible.delete(blockId);
+          } else if (reported) {
+            invisible.set(blockId, { ...reported, reason: paint });
+          }
         }
       }
       for (const blockId of [...invisible.keys()]) {
