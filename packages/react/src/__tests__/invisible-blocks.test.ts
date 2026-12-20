@@ -83,6 +83,20 @@ describe("blockPaint", () => {
     expect(blockPaint(block)).toBe("painted");
   });
 
+  it("ignores a nested inactive slide hidden by a stylesheet", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <style>.off { visibility: hidden }</style>
+         <h2>Visible</h2>
+         <div class="off">
+           <div class="off" aria-hidden="true"><p>Inactive</p></div>
+         </div>
+       </section>`,
+    );
+    size({ h2: [100, 20], p: [500, 20] });
+    expect(blockPaint(block)).toBe("painted");
+  });
+
   it("keeps an SVG in the measurement when a broken ancestor hides it", () => {
     const block = mount(
       `<section data-block-id="b1">

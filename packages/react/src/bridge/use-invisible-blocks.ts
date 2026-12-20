@@ -111,7 +111,12 @@ export function useInvisibleBlocks(
         }
       }
       for (const el of changed) {
-        if (timers.has(el)) continue;
+        if (timers.has(el)) {
+          // A confirmation needs two consecutive failed measurements.
+          // Unrelated ARIA churn must not starve a genuinely hidden block.
+          if (!suspects.has(el) || blockPaint(el) !== "painted") continue;
+          clearTimeout(timers.get(el));
+        }
         suspects.delete(el);
         schedule(el, DWELL_MS);
       }

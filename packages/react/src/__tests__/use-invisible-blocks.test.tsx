@@ -226,6 +226,27 @@ describe("useInvisibleBlocks", () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
+  it("does not confirm a stale suspect after its panel deactivates and reopens", async () => {
+    const block = blockMarkup("opacity:0");
+    const panel = block.querySelector("div")!;
+    panel.setAttribute("role", "tabpanel");
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(2000));
+    await act(async () => {
+      panel.setAttribute("aria-hidden", "true");
+    });
+    act(() => vi.advanceTimersByTime(2400));
+    await act(async () => {
+      panel.removeAttribute("aria-hidden");
+    });
+    act(() => vi.advanceTimersByTime(300));
+    panel.style.opacity = "1";
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it("does not postpone diagnosis while decorative ARIA changes repeat", async () => {
     const block = blockMarkup("opacity:0");
     const icon = document.createElement("i");
