@@ -3,6 +3,7 @@ import {
   constants,
   copyFileSync,
   existsSync,
+  lstatSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -305,11 +306,17 @@ export function wireEslintConfig(
   }
 
   if (!flat) {
+    const target = join(root, ESLINT_CONFIG_FILE);
+    // findFile follows links, including a dangling destination that still
+    // occupies the name. Never create an ESLint config through that link.
+    if (lstatSync(target, { throwIfNoEntry: false })) {
+      throw new Error(`cannot create ${target} - move the existing link first`);
+    }
     if (mode === "check") {
       accessSync(asset, constants.R_OK);
       accessSync(root, constants.W_OK);
     } else {
-      copyFileSync(asset, join(root, ESLINT_CONFIG_FILE));
+      copyFileSync(asset, target, constants.COPYFILE_EXCL);
     }
     return { written: ESLINT_CONFIG_FILE, dependency: true, notes: [] };
   }
