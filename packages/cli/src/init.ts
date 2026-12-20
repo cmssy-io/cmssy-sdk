@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -233,6 +234,16 @@ function frameworkNotes(
   return notes;
 }
 
+function skipExisting(target: string, force?: boolean): boolean {
+  if (force || !lstatSync(target, { throwIfNoEntry: false })) return false;
+  // A skipped link is safe only when it already supplies a usable file.
+  if (statSync(target, { throwIfNoEntry: false })?.isFile()) return true;
+  throw new CliError(
+    `${target} is not a regular file`,
+    "move the conflicting path before retrying",
+  );
+}
+
 export function runInit(options: InitOptions, deps: InitDeps): number {
   const { log } = deps;
   try {
@@ -265,8 +276,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
       ...plan.moved.map((file) => file.to),
     ]) {
       const target = join(root, relative);
-      if (!options.force && lstatSync(target, { throwIfNoEntry: false }))
-        continue;
+      if (skipExisting(target, options.force)) continue;
       for (let path = target; path !== root; path = dirname(path)) {
         const stat = lstatSync(path, { throwIfNoEntry: false });
         if (stat && !(path === target ? stat.isFile() : stat.isDirectory())) {
@@ -277,16 +287,13 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
         }
       }
     }
-    const eslint = wireEslintConfig(
-      root,
-      pkg,
-      join(ASSETS_DIR, ESLINT_CONFIG_FILE),
-    );
+    const eslintAsset = join(ASSETS_DIR, ESLINT_CONFIG_FILE);
+    wireEslintConfig(root, pkg, eslintAsset, "check");
     const written: string[] = [];
     const skipped: string[] = [];
     for (const file of files) {
       const target = join(root, file.target);
-      if (!options.force && lstatSync(target, { throwIfNoEntry: false })) {
+      if (skipExisting(target, options.force)) {
         skipped.push(file.target);
         log(
           formatResult({
@@ -311,6 +318,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
       }
     }
 
+    const eslint = wireEslintConfig(root, pkg, eslintAsset);
     if (eslint.written) {
       written.push(eslint.written);
       log(formatResult({ status: "ok", message: `wrote ${eslint.written}` }));

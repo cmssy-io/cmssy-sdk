@@ -1,6 +1,6 @@
 import { resolveSiteLocales } from "../data/site-locales";
 import { parse } from "graphql";
-import { beforeEach, describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { FetchLike } from "../content/content-client";
 import type { QueryScopedOptions } from "../data/client";
 import { createCmssyClient } from "../data/client";
@@ -427,6 +427,57 @@ describe("clients built from the same config share the workspace id (CMS-1618)",
     expect(await first).toBe("good");
     expect(await client.resolveWorkspaceId({fetch:site("cold")})).toBe("good");
   });
+
+  it.each([
+    { order: "older", expected: "after-expiry" },
+    { order: "newer", expected: "pending" },
+  ])(
+    "after TTL expiry, rejoins only a newer pending lookup (pending is $order)",
+    async ({ order, expected }) => {
+      const client = createCmssyClient(config);
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const site = (workspaceId: string) =>
+        mockFetch({ data: { public: { siteConfig: { workspaceId } } } });
+      const pending = () =>
+        client.resolveWorkspaceId({
+          fetch: async (...args) => {
+            await wait;
+            return site("pending")(...args);
+          },
+        });
+      const immediate = () =>
+        client.resolveWorkspaceId({
+          fetch: site("immediate"),
+          signal: new AbortController().signal,
+        });
+      const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      try {
+        const earlier = order === "older" ? pending() : undefined;
+        const completed = immediate();
+        const inFlight = earlier ?? pending();
+        expect(await completed).toBe("immediate");
+        expect(await client.resolveWorkspaceId({ fetch: site("cold") })).toBe(
+          "immediate",
+        );
+        now.mockReturnValue(61_001);
+        const refreshed = client.resolveWorkspaceId({
+          fetch: site("after-expiry"),
+        });
+        release();
+        expect(await inFlight).toBe("pending");
+        expect(await refreshed).toBe(expected);
+        expect(await client.resolveWorkspaceId({ fetch: site("cold") })).toBe(
+          expected,
+        );
+      } finally {
+        release();
+        now.mockRestore();
+      }
+    },
+  );
 
   it("prevents a late locale response replacing a newer workspace lookup", async () => {
     const scope = {...config, workspaceSlug: "moving"};
