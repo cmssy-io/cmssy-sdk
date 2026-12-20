@@ -115,8 +115,8 @@ export function useInvisibleBlocks(
       for (const el of changed) {
         if (timers.has(el)) {
           if (!suspects.has(el)) continue;
-          // Actual recovery invalidates a suspect. During a fade the
-          // outgoing panel can still mask the stable part of the block.
+          // Keep the original deadline only when the block still fails
+          // even if the switching panels were fully visible.
           if (
             blockPaint(el) !== "painted" &&
             blockPaint(el, switching) !== "painted"

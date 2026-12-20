@@ -19,7 +19,10 @@ function paint(node: Element | null, switching?: ReadonlySet<Element>): Paint {
   let opacity = 1;
   let current: Element | null = node;
   while (current) {
-    if (switching?.has(current)) return NOT_LAID_OUT;
+    // During confirmation, give a switching panel its full weight as
+    // visible. It may have painted between samples, even if it is already
+    // fading out. An unrelated icon cannot outweigh a hidden headline.
+    if (switching?.has(current)) return { laidOut: true, opacity: 1 };
     const style = getComputedStyle(current);
     if (style.display === "none") return NOT_LAID_OUT;
     if (style.visibility === "hidden") opacity = 0;

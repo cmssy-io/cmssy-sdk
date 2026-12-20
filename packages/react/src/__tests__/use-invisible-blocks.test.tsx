@@ -274,7 +274,7 @@ describe("useInvisibleBlocks", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
-  it.each([0, 100])(
+  it.each([0, 100, 2100])(
     "drops confirmation when a panel outweighs the hidden caption after %d ms",
     async (delay) => {
       const block = blockMarkup("opacity:0");
