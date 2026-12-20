@@ -5,40 +5,54 @@ description: Build a working headless cmssy site in a Next.js app - config, the 
 
 # Quickstart
 
-Build a headless site on cmssy: a config, a blocks registry, and a few Next.js
-route files. You need a cmssy workspace and its API URL, workspace slug, and a
-draft secret.
+To query a workspace without a framework, follow the
+[delivery client guide](../reference/client.md). To upgrade an existing
+site, start with [v19 to v20](../migrations/v19-to-v20.md).
 
 ## 1. Install
 
-Create the app with your framework's own CLI, then let `cmssy init` generate
-the cmssy wiring - config, block registry, catch-all page, edit route, draft
-route and proxy - for the framework it detects:
+Create a Next.js project with TypeScript and App Router. The commands below
+use the v20 beta. For stable v20 replace `@next` on the cmssy CLI with
+`@20.0.0`.
 
 ```bash
-npx create-next-app@latest my-site   # or: npm create astro@latest / npx create-react-router@latest
+npx create-next-app@latest my-site --yes
 cd my-site
-npx @cmssy/cli@latest init
-
-# or wire it by hand:
-npm i @cmssy/core @cmssy/react @cmssy/next
+npx @cmssy/cli@next init
+npm install
+npx @cmssy/cli@next link
+npx @cmssy/cli@next doctor
+npm run dev
 ```
 
-`@latest` makes npx run the current release instead of whatever a stale npx
-cache holds. On pnpm 10+ the CLI's `esbuild` dependency needs its build script
-allowed, or `pnpm exec cmssy` fails with `ERR_PNPM_IGNORED_BUILDS` - add
-`allowBuilds: { esbuild: true }` to `pnpm-workspace.yaml` (or
-`pnpm.onlyBuiltDependencies: ["esbuild"]` to `package.json`), see
-[the CLI docs](../cli.md#running-the-cli).
+Supply `CMSSY_API_TOKEN` in your shell for `link`. Select a workspace to
+write its slugs and draft secret to `.env.local`. To change the workspace's
+shared preview URL, pass `--preview-url` with your deployed origin.
+`doctor` checks installed versions, delivery and the configured draft secret.
+See [CLI setup](../cli.md#running-the-cli) for pnpm and `esbuild`.
 
-Then connect the app to your workspace with [`cmssy link`](../cli.md) instead
-of hand-copying values from the dashboard - it writes `CMSSY_ORG_SLUG`,
-`CMSSY_WORKSPACE_SLUG` and `CMSSY_DRAFT_SECRET` into `.env.local`, sets the
-workspace preview URL, verifies the wiring and prints the editor deep link:
+If `init` flags a custom root, inspect it before using `--move-root`. The
+CLI protects existing backups even with `--force`. On a fresh project,
+publish a page containing the example block and open it locally. Keep
+the generated files. The following sections explain the manual equivalents.
 
-```bash
-npx @cmssy/cli@latest link --token cs_...
+For a new server component or service, reuse the generated config:
+
+```ts
+// services/posts.ts
+import { createClient } from "@cmssy/core";
+import { cmssy } from "../cmssy.config";
+
+const cms = createClient(cmssy);
+
+export async function listPosts(locale: string) {
+  const page = await cms.pages.list({ parent: "/blog", locale, limit: 9 });
+  return page.items;
+}
 ```
+
+For one object that handles route resolution, block loaders and editor
+refreshes, see [`createSite`](../reference/client.md#use-a-site-adapter).
 
 ## 2. Configure
 
@@ -54,7 +68,7 @@ export const cmssy = defineCmssyConfig({
 });
 ```
 
-On cmssy cloud you only set the two per-workspace values. `apiUrl` and
+On cmssy cloud the editor integration needs the two slugs and draft secret. `apiUrl` and
 `editorOrigin` are fixed platform values and **default automatically** -
 override them only for self-hosted or staging deployments.
 
@@ -65,7 +79,7 @@ override them only for self-hosted or staging deployments.
 | `CMSSY_DRAFT_SECRET`   | Server-only secret that gates draft/preview. Copy the generated value from **Settings → Headless** in the cmssy dashboard - it is unique per workspace and must match for the editor's draft preview to work.                                           | yes            |
 | `CMSSY_API_URL`        | GraphQL delivery endpoint. Defaults to the cmssy cloud endpoint.                                                                                                                                                                                        | no (self-host) |
 | `CMSSY_EDITOR_ORIGIN`  | Origin allowed to frame your app in the editor, or several separated by commas (`https://admin.example.com,https://www.admin.example.com`). Setting it replaces the cmssy admin defaults, so list every origin you still need, `www` variants included. | no (self-host) |
-| `CMSSY_API_TOKEN`      | A `cs_…` API token scoped to the workspace, from **API Tokens** in the dashboard. As `apiToken` it rides every server-side delivery read, so a build or SSR region is budgeted per workspace instead of per egress IP (no 429s on big builds). As `devToken` it also opts into [Dev preview](#7-dev-preview-optional). Server-only. | recommended    |
+| `CMSSY_API_TOKEN`      | A `cs_…` API token scoped to the workspace, from **API Tokens** in the dashboard. As `apiToken` it rides every server-side delivery read, so a build or SSR region is budgeted per workspace instead of per egress IP. As `devToken` it also opts into [Dev preview](#7-dev-preview-optional). Server-only. | recommended    |
 
 ```ts
 // self-host / staging only:

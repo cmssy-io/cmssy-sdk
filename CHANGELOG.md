@@ -6,6 +6,20 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.0.0-beta.1
+
+Pin the SDK packages you use to the same beta. Follow the
+[v20 migration guide](docs/migrations/v19-to-v20.md) to move delivery imports
+to Core before updating to stable. The v20 codemod supports a dry run.
+
+- Use `createClient` for scoped pages, layouts, records, forms, site settings,
+  products, prices and carts. Typed GraphQL remains available.
+- Use `createSite` for routing, preview and server loaders. Next reads the
+  locale from inside a direct edit path.
+- Regenerate model types to check filters, sorts and populated relations.
+  Page types are opt-in. Use `types --check` and `doctor` in CI.
+- Review your existing Next roots before passing `init --move-root`.
+
 ## 19.46.3
 
 - Layouts can degrade on a 429 or 503 across built core entries. Cancelling

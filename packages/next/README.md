@@ -3,11 +3,16 @@
 Next.js (App Router) bindings for a [cmssy](https://cmssy.com) headless site.
 One catch-all route renders your published cmssy content with local block
 components, with live edit-mode preview built in. Pairs with
-[`@cmssy/react`](https://www.npmjs.com/package/@cmssy/react) (blocks + data).
+[`@cmssy/react`](https://www.npmjs.com/package/@cmssy/react) for blocks and `@cmssy/core` for delivery.
 
 ```bash
-pnpm add @cmssy/next @cmssy/react
+pnpm add @cmssy/core@next @cmssy/next@next @cmssy/react@next
 ```
+
+The `next` tag selects the v20 beta. For stable v20, pin all three to
+`20.0.0`. [`createSite` from `@cmssy/next/server`](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md#use-a-site-adapter)
+provides a request-scoped client, page handlers, metadata and block-data
+refresh. Existing apps can keep the separate factories shown below.
 
 ## Render every page
 

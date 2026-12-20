@@ -1,8 +1,10 @@
 # cmssy on React Router (Remix)
 
-`@cmssy/remix` depends on `@cmssy/core` and `@cmssy/react`. It never touches Next
-
-- a test in the package fails the build if it does.
+Use `@cmssy/remix` with `@cmssy/core` and `@cmssy/react`. In v20,
+[`createSite`](reference/client.md#use-a-site-adapter) supplies the route
+loader, headers and a request-scoped client. Keep that site in a server
+module and pass the view registry to `createSitePage({ blocks })`.
+The separate factories below remain supported.
 
 ## Wiring
 
