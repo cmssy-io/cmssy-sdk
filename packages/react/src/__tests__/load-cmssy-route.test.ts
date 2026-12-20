@@ -174,7 +174,8 @@ describe("loadCmssyRoute (CMS-1874)", () => {
     async ({ options, expected }) => {
       setup();
 
-      await loadCmssyRoute(CONFIG, { blocks: [], ...options });
+      const route = await loadCmssyRoute(CONFIG, { blocks: [], ...options });
+      expect(route.isPreview).toBe(Boolean(expected));
 
       expect(
         fetchPage.mock.calls[0]?.[2].previewSecret,

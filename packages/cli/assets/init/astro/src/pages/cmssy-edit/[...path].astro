@@ -20,7 +20,10 @@ const {
   blockDataToken,
   acceptsEditToken,
   isEdit,
-} = await loadCmssyPage(cmssy, Astro.request, Astro.url, { blocks });
+} = await loadCmssyPage(cmssy, Astro.request, Astro.url, {
+  blocks,
+  prerendered: prerender,
+});
 const editorOrigin = resolveEditorOrigin(cmssy.editorOrigin);
 const pageBlocks = await resolveEditorBlockData({
   page,

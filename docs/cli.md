@@ -65,9 +65,10 @@ then run `pnpm install` again.
    to paste. An app with no eslint at all gets the note, not a linter it did
    not ask for.
 5. On Next, checks existing routes and backup destinations before writing.
-   The starter page and layout move to `.cmssy-backup/` after the wiring is
-   written. Custom roots require `--move-root`. An existing backup stops
-   relocation even with `--force`. Move it to a safe location first.
+   The starter `app/page.tsx` and `app/layout.tsx` move to `.cmssy-backup/`
+   after the wiring is written, so they cannot shadow the catch-all or its
+   layouts. Custom roots require `--move-root`. An existing backup stops
+   relocation even with `--force`. Move the backup to a safe location first.
    The CLI rewrites global CSS import paths and carries literal `metadata`
    objects into both root layouts. Port dynamic metadata, providers and
    fonts to both layouts by hand.

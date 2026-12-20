@@ -1,5 +1,9 @@
 import {
   existsSync,
+  unlinkSync,
+  symlinkSync,
+  rmdirSync,
+  renameSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,6 +17,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { FRAMEWORKS } from "../framework";
 import { cliTag, runInit, type InitDeps } from "../init";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, renameSync: vi.fn(fs.renameSync) };
+});
 
 const CLI_VERSION = (
   JSON.parse(
@@ -354,17 +363,145 @@ describe("runInit", () => {
     expect(existsSync(join(cwd, ".cmssy-backup"))).toBe(false);
   });
 
-  it("keeps dynamic metadata in the backup and carries only CSS", () => {
+  it("keeps both roots when writing an unrelated scaffold file fails", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(join(cwd, "app/page.tsx"), "current page");
+    writeFileSync(join(cwd, "app/layout.tsx"), "current layout");
+    writeFileSync(join(cwd, "services"), "a file");
+
+    expect(runInit({moveRoot:true}, deps)).toBe(1);
+    expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current page");
+    expect(readFileSync(join(cwd, "app/layout.tsx"), "utf8")).toBe("current layout");
+    expect(existsSync(join(cwd, ".cmssy-backup"))).toBe(false);
+  });
+
+  it("leaves roots intact if another backup appears during scaffolding", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(join(cwd, "app/page.tsx"), "current page");
+    writeFileSync(join(cwd, "app/layout.tsx"), "current layout");
+    const backup = join(cwd, ".cmssy-backup/app");
+    deps.log = (line) => {
+      if (!line.includes("wrote services/pages.ts")) return;
+      mkdirSync(backup, { recursive: true });
+      writeFileSync(join(backup, "layout.tsx"), "other backup");
+    };
+
+    expect(runInit({ force: true, moveRoot:true }, deps)).toBe(1);
+    expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current page");
+    expect(readFileSync(join(cwd, "app/layout.tsx"), "utf8")).toBe("current layout");
+    expect(readFileSync(join(backup, "layout.tsx"), "utf8")).toBe("other backup");
+    expect(existsSync(join(backup, "page.tsx"))).toBe(false);
+  });
+
+  it("refuses a root directory without touching nested routes", () => {
+    const {cwd,deps}=makeApp({dependencies:{next:"^16.0.0"}});
+    mkdirSync(join(cwd,"app/page.tsx"),{recursive:true});
+    const route=join(cwd,"app/page.tsx/page.tsx");
+    writeFileSync(route,"nested");
+    expect(runInit({moveRoot:true},deps)).toBe(1);
+    expect(readFileSync(route,"utf8")).toBe("nested");
+    expect(existsSync(join(cwd,"app/[[...path]]/page.tsx"))).toBe(false);
+  });
+
+  it("checks ESLint before writing catch-alls", () => {
+    const {cwd,deps}=makeApp({dependencies:{next:"^16.0.0"}});
+    mkdirSync(join(cwd,"app"));
+    writeFileSync(join(cwd,"app/page.tsx"),"custom");
+    mkdirSync(join(cwd,"eslint.config.mjs"));
+    expect(runInit({moveRoot:true},deps)).toBe(1);
+    expect(existsSync(join(cwd,"app/[[...path]]/page.tsx"))).toBe(false);
+    rmdirSync(join(cwd,"eslint.config.mjs"));
+    expect(runInit({moveRoot:true},deps)).toBe(0);
+  });
+
+  it("skips symlinked scaffold files without writing through them", () => {
+    const {cwd,deps}=makeApp({dependencies:{astro:"^5.0.0"}});
+    writeFileSync(join(cwd,"shared"),"shared");
+    symlinkSync("shared",join(cwd,".env.example"));
+    expect(runInit({moveRoot:true},deps)).toBe(0);
+    expect(readFileSync(join(cwd,".env.example"),"utf8")).toBe("shared");
+  });
+
+  it("rejects late scaffold conflicts before writing routes and can retry", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app/api"), {recursive:true});
+    writeFileSync(join(cwd, "app/page.tsx"), "current");
+    writeFileSync(join(cwd, "app/api/draft"), "obstruction");
+    expect(runInit({moveRoot:true}, deps)).toBe(1);
+    expect(existsSync(join(cwd, "app/[[...path]]/page.tsx"))).toBe(false);
+    unlinkSync(join(cwd, "app/api/draft"));
+    expect(runInit({moveRoot:true}, deps)).toBe(0);
+    expect(readFileSync(join(cwd, ".cmssy-backup/app/page.tsx"),"utf8")).toBe("current");
+  });
+
+  it("does not overwrite a concurrent backup during rename", async () => {
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    const page = join(cwd, "app/page.tsx");
+    const backup = join(cwd, ".cmssy-backup/app/page.tsx");
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(page, "my page");
+    vi.mocked(renameSync).mockImplementationOnce((from, to) => {
+      mkdirSync(join(cwd, ".cmssy-backup/app"), {recursive:true});
+      writeFileSync(backup, "other page");
+      fs.renameSync(from, to);
+    });
+    try {
+      expect(runInit({moveRoot:true}, deps)).toBe(1);
+      expect(readFileSync(backup, "utf8")).toBe("other page");
+      expect(readFileSync(page, "utf8")).toBe("my page");
+    } finally {
+      vi.mocked(renameSync).mockReset().mockImplementation(fs.renameSync);
+    }
+  });
+
+  it("keeps literal metadata followed by comments without semicolons", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(join(cwd, "app/layout.tsx"), "export const metadata = { title: 'Shop' }\n// intro\n/* root */ export default function Root() {}");
+    expect(runInit({moveRoot:true}, deps)).toBe(0);
+    expect(readFileSync(join(cwd, "app/[[...path]]/layout.tsx"),"utf8")).toContain("title: 'Shop'");
+  });
+
+  it("preserves an editor's atomic save during root relocation", async () => {
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    const layout = join(cwd, "app/layout.tsx");
+    const edit = join(cwd, "app/edited.tsx");
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(layout, "old layout");
+    writeFileSync(edit, "new layout");
+    // Interleave the editor's save just before the original is removed.
+    vi.mocked(renameSync).mockImplementationOnce((from, to) => {
+      fs.renameSync(edit, layout);
+      fs.renameSync(from, to);
+    });
+    try {
+      expect(runInit({moveRoot:true}, deps)).toBe(0);
+      expect(readFileSync(join(cwd, ".cmssy-backup/app/layout.tsx"), "utf8")).toBe("new layout");
+      expect(existsSync(layout)).toBe(false);
+    } finally {
+      vi.mocked(renameSync).mockReset().mockImplementation(fs.renameSync);
+    }
+  });
+
+  it.each([
+    "{ title: site.name };",
+    "{ default: { title: 'Shop' } }\n  .default;",
+    "{ title: 'Shop' }\n  && site.metadata;",
+  ])("keeps dynamic metadata in the backup and carries only CSS (%s)", (expression) => {
     const { deps, cwd, lines } = makeApp({ dependencies: { next: "^16.0.0" } });
     mkdirSync(join(cwd, "app"));
     const source = [
       'import "./globals.css";',
       'import { site } from "./config";',
-      "export const metadata = { title: site.name };",
+      `export const metadata = ${expression}`,
     ].join("\n");
     writeFileSync(join(cwd, "app/layout.tsx"), source);
 
-    expect(runInit({ moveRoot: true }, deps)).toBe(0);
+    expect(runInit({moveRoot:true}, deps)).toBe(0);
     for (const dir of ["app", "app/cmssy-edit"]) {
       const layout = readFileSync(join(cwd, dir, "[[...path]]/layout.tsx"), "utf8");
       expect(layout).toContain("globals.css");
