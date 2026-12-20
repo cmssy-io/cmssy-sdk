@@ -1,5 +1,9 @@
 import { RECORDS_BY_IDS_QUERY } from "./block-content";
-import { type DeliveryRuntime, type RequestOptions } from "./delivery-runtime";
+import {
+  CmssyError,
+  type DeliveryRuntime,
+  type RequestOptions,
+} from "./delivery-runtime";
 import { typedOperation } from "./document";
 import {
   MODEL_RECORDS_QUERY,
@@ -97,12 +101,26 @@ export async function modelIdentity(
   modelId: string,
   options: RequestOptions,
 ) {
-  const result = await runtime.execute(
-    MODEL_IDENTITIES_QUERY,
-    { offset: 0 },
-    options,
-  );
-  return result.public.model.definitions.find((d) => d.id === modelId);
+  // Normally one read (the current service caps definitions at 25).
+  // Keep paging for deployments with a higher bound.
+  const seen = new Set<string>();
+  for (let offset = 0; ; offset += 50) {
+    const result = await runtime.execute(
+      MODEL_IDENTITIES_QUERY,
+      { offset },
+      options,
+    );
+    const defs = result.public.model.definitions;
+    const match = defs.find((d) => d.id === modelId);
+    if (match || defs.length < 50) return match;
+    const first = defs[0]!.id;
+    if (seen.has(first))
+      throw new CmssyError(
+        "PAGINATION_ERROR",
+        "cmssy: model definitions did not advance",
+      );
+    seen.add(first);
+  }
 }
 
 export function createRecords<Models>(runtime: DeliveryRuntime) {

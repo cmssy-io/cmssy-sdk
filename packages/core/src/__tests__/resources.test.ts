@@ -115,6 +115,59 @@ describe("delivery client", () => {
     expect(await cms.records.get("person", "1")).toBeNull();
     expect((await cms.records.get("article", "1"))?.data.title).toBe("en");
   });
+  it("looks up identities on later definition pages for both resources", async () => {
+    const offsets: number[] = [];
+    const cms = createClient({
+      ...config,
+      fetch: async (_url, init) => {
+        const { query, variables } = JSON.parse(init.body);
+        if (query.includes("ModelIdentities")) offsets.push(variables.offset);
+        const definitions =
+          variables.offset === 0
+            ? Array.from({ length: 50 }, (_, i) => ({
+                id: String(i),
+                slug: String(i),
+                productRoles: null,
+              }))
+            : [{ id: "m", slug: "product", productRoles: { price: "price" } }];
+        return Response.json({
+          data: {
+            public: {
+              siteConfig: { workspaceId: "demo" },
+              model: { definitions, recordsByIds: [{ id: "r", modelId: "m" }] },
+            },
+          },
+        });
+      },
+    });
+    expect((await cms.records.get("product", "r"))?.id).toBe("r");
+    expect((await cms.commerce.products.get("r"))?.id).toBe("r");
+    expect(offsets).toEqual([0, 50, 0, 50]);
+  });
+  it("normalizes map-shaped page fields to the same entry list", async () => {
+    const cms = createClient({
+      ...config,
+      fetch: async () =>
+        Response.json({
+          data: {
+            public: {
+              siteConfig: { workspaceId: "demo" },
+              page: {
+                byType: {
+                  items: [{ id: "p", customFields: { featured: false } }],
+                  total: 1,
+                  hasMore: false,
+                },
+              },
+            },
+          },
+        }),
+    });
+    expect((await cms.pages.list({ type: "article" })).items[0]).toMatchObject({
+      fields: { featured: false },
+      customFields: [{ fieldKey: "featured", value: false }],
+    });
+  });
   it("resolves page text and translates typed custom filters to delivery variables", async () => {
     const { cms, calls } = fixture();
     const result = await cms.pages.list({

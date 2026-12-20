@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { API_TOKEN_HEADER_NAME } from "@cmssy/core";
 import { describe, expect, it } from "vitest";
 
 import { runDoctor } from "../doctor";
@@ -55,6 +56,30 @@ describe("doctor", () => {
     expect(operations[0]).toContain("siteConfig");
     expect(lines.join("\n")).toContain("org/shop is reachable");
     expect(readFileSync(path, "utf8")).toBe(previous);
+  });
+
+  it("uses the configured delivery token for workspace and preview checks when anonymous reads are throttled", async () => {
+    const { deps, lines } = app();
+    writeFileSync(join(deps.cwd, ".env.local"), "CMSSY_API_TOKEN=cs_doctor_fixture\n");
+    deps.env.CMSSY_DRAFT_SECRET = "preview";
+    const requests: string[] = [];
+    deps.fetch = async (url, init) => {
+      requests.push(String(url));
+      const token = new Headers(init?.headers).get(API_TOKEN_HEADER_NAME);
+      if (token !== "cs_doctor_fixture") return new Response(null, { status: 429 });
+      const { query } = JSON.parse(String(init?.body));
+      const result = query.includes("draftSecretValid")
+        ? { draftSecretValid: true }
+        : { siteConfig: {} };
+      return Response.json({ data: { public: result } });
+    };
+
+    expect(await runDoctor(deps)).toBe(0);
+    expect(requests).toEqual([
+      "https://local.example/public/org/shop/graphql",
+      "https://local.example/public/org/shop/graphql",
+    ]);
+    expect(lines.join("\n")).not.toContain("cs_doctor_fixture");
   });
 
   it("reports skewed installed SDK versions", async () => {

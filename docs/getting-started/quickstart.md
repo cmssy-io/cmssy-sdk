@@ -18,7 +18,7 @@ use the v20 beta. For stable v20 replace `@next` on the cmssy CLI with
 ```bash
 npx create-next-app@latest my-site --yes
 cd my-site
-npx @cmssy/cli@next init
+npx @cmssy/cli@next init --move-root
 npm install
 npx @cmssy/cli@next link
 npx @cmssy/cli@next doctor
@@ -31,7 +31,7 @@ shared preview URL, pass `--preview-url` with your deployed origin.
 `doctor` checks installed versions, delivery and the configured draft secret.
 See [CLI setup](../cli.md#running-the-cli) for pnpm and `esbuild`.
 
-If `init` flags a custom root, inspect it before using `--move-root`. The
+Inspect existing root files before using `--move-root`. Next starters also require this flag. The
 CLI protects existing backups even with `--force`. On a fresh project,
 publish a page containing the example block and open it locally. Keep
 the generated files. The following sections explain the manual equivalents.

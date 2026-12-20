@@ -47,6 +47,7 @@ export async function runDoctor(deps: TypesDeps): Promise<number> {
     org,
     workspaceSlug,
     apiUrl: env.CMSSY_API_URL,
+    apiToken: env.CMSSY_API_TOKEN?.trim(),
     draftSecret: env.CMSSY_DRAFT_SECRET?.trim(),
     fetch: deps.fetch,
   };

@@ -32,7 +32,8 @@ interface Row {
   displayName: Text;
   seoTitle: Text;
   seoDescription: Text;
-  customFields: { fieldKey: string; value: unknown }[];
+  customFields:
+    { fieldKey: string; value: unknown }[] | Record<string, unknown>;
 }
 interface PageVariables {
   workspaceId: string;
@@ -94,8 +95,9 @@ type Fields<T, K extends keyof T> = [K] extends [never]
   : Partial<DataOf<T[K]>>;
 export interface PageItem<F = Record<string, unknown>> extends Omit<
   Row,
-  "displayName" | "seoTitle" | "seoDescription"
+  "displayName" | "seoTitle" | "seoDescription" | "customFields"
 > {
+  customFields: { fieldKey: string; value: unknown }[];
   displayName: string;
   seoTitle: string | null;
   seoDescription: string | null;
@@ -204,20 +206,29 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       vars.customFieldSort = { fieldKey: custom[0], direction: custom[1] };
     const data = await runtime.execute(PAGES_BY_TYPE_QUERY, vars, options);
     const result = data.public.page.byType;
-    const items = result.items.map((row) => ({
-      ...row,
-      displayName:
-        text(row.displayName, locale, site.defaultLanguage ?? "en") ?? "",
-      seoTitle: text(row.seoTitle, locale, site.defaultLanguage ?? "en"),
-      seoDescription: text(
-        row.seoDescription,
-        locale,
-        site.defaultLanguage ?? "en",
-      ),
-      fields: Object.fromEntries(
-        row.customFields.map((f) => [f.fieldKey, f.value]),
-      ) as Fields<T, K>,
-    }));
+    const items = result.items.map((row) => {
+      const customFields = Array.isArray(row.customFields)
+        ? row.customFields
+        : Object.entries(row.customFields).map(([fieldKey, value]) => ({
+            fieldKey,
+            value,
+          }));
+      return {
+        ...row,
+        customFields,
+        displayName:
+          text(row.displayName, locale, site.defaultLanguage ?? "en") ?? "",
+        seoTitle: text(row.seoTitle, locale, site.defaultLanguage ?? "en"),
+        seoDescription: text(
+          row.seoDescription,
+          locale,
+          site.defaultLanguage ?? "en",
+        ),
+        fields: Object.fromEntries(
+          customFields.map((f) => [f.fieldKey, f.value]),
+        ) as Fields<T, K>,
+      };
+    });
     return nextPage({ ...result, items, nextCursor: null }, () =>
       list<K>({ ...options, offset: offset + items.length }),
     );
