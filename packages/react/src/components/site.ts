@@ -6,7 +6,13 @@ import {
   type LayoutRegion,
   type RetryOption,
 } from "@cmssy/core";
-import { layoutRegionIds, splitLocaleFromPath } from "@cmssy/core/internal";
+import {
+  fetchPage,
+  isDevelopment,
+  layoutRegionIds,
+  localesFromSiteConfig,
+  splitLocaleFromPath,
+} from "@cmssy/core/internal";
 import { layoutSlotPage } from "./resolve-layout-slot";
 import type { BlockDefinition, BlockLoaderArgs } from "../registry";
 import {
@@ -106,29 +112,43 @@ export function createSite<Models = LooseSchema, Pages = LooseSchema>(
 
   async function context(request: SiteRequest) {
     const preview = request.preview ?? false;
+    const devToken = isDevelopment() ? config.devToken?.trim() : undefined;
     const fetch = request.fetch ?? options.fetch;
     const transport = {
       retry: request.retry ?? retry,
-      fetch: preview ? uncachedFetch(fetch) : fetch,
+      fetch: preview || devToken ? uncachedFetch(fetch) : fetch,
     };
     const scoped = client.with({ ...transport, preview });
-    const [languages, override] = await Promise.all([
-      scoped.site.locales(),
+    const [settings, override] = await Promise.all([
+      scoped.site.settings(),
       request.locale ?? config.resolveLocale?.(),
     ]);
+    const languages = localesFromSiteConfig(settings);
     const route = splitLocaleFromPath(request.path, languages);
     const locale = override ?? options.locale ?? route.locale;
     const path = route.path ?? [];
     const cms = scoped.with({ locale });
-    return { ...transport, locale, path, languages, preview, cms };
+    const dev = devToken
+      ? { devPreview: true, devToken, workspaceId: settings?.workspaceId }
+      : undefined;
+    return { transport, locale, path, languages, preview, cms, dev };
   }
 
   async function load(request: SiteRequest = {}): Promise<CmssyRouteData> {
-    const { cms, preview, locale, path, languages, ...transport } =
+    const { cms, preview, locale, path, languages, dev, transport } =
       await context(request);
     const pageContext = layoutSlotPage("/" + path.join("/"));
+    const previewSecret = preview ? config.draftSecret?.trim() : undefined;
+    if (dev && !dev.workspaceId)
+      throw new Error("cmssy: dev preview requires a workspace id");
     const [page, groups] = await Promise.all([
-      cms.pages.get(pageContext.slug),
+      dev
+        ? fetchPage(config, pageContext.slug, {
+            ...transport,
+            ...dev,
+            previewSecret,
+          })
+        : cms.pages.get(pageContext.slug),
       cms.layouts.get(pageContext.slug),
     ]);
     return resolveRouteSnapshot(
@@ -138,7 +158,7 @@ export function createSite<Models = LooseSchema, Pages = LooseSchema>(
         regions: layoutRegionIds(config.layout),
         blocks: siteBlocks(options, cms),
         isPreview: preview,
-        previewSecret: preview ? config.draftSecret?.trim() : undefined,
+        previewSecret,
         autoForms: true,
         appContext: options.appContext,
       },

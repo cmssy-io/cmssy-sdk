@@ -7,7 +7,8 @@ import {
   mintCmssyEditToken,
   resolveEditorOrigin,
 } from "@cmssy/core";
-import type { BlockDefinition } from "../registry";
+import { resolveForms } from "@cmssy/core/internal";
+import { blocksToSchemas, type BlockDefinition } from "../registry";
 import type { SiteOptions } from "./site";
 import { verifiedBlockDataHandler } from "./verified-block-data-handler";
 import type { EditBridgeConfig } from "../bridge/use-edit-bridge";
@@ -79,28 +80,44 @@ export function siteBlockData<M, P>(
   client: Client<M, P>,
 ) {
   const draftSecret = config.draftSecret?.trim();
-  return verifiedBlockDataHandler({ draftSecret }, async ({ locale, page }) => {
+  return verifiedBlockDataHandler({ draftSecret }, async (request) => {
+    const { locale, defaultLocale, page } = request;
     const cms = client.with({ locale, preview: true });
-    const context = options.appContext;
-    let appContext;
-    if (typeof context === "function") {
-      const current = page?.slug && (await cms.pages.get(page.slug));
+    const blocks = siteBlocks(options, cms);
+    const requestOptions = {
+      retry: options.retry ?? ("interactive" as const),
+      fetch: uncachedFetch(options.fetch),
+    };
+    async function resolveContext() {
+      const context = options.appContext;
+      if (typeof context !== "function") return context;
+      if (!page?.slug) return;
+      const current = await cms.pages.get(page.slug);
       if (current)
-        appContext = await context({
+        return context({
           page: current,
           locale,
           path: page.slug.split("/").filter(Boolean),
         });
-    } else appContext = context;
+    }
+    const [forms, appContext] = await Promise.all([
+      resolveForms(
+        config,
+        request.blocks,
+        blocksToSchemas(blocks),
+        locale,
+        defaultLocale,
+        requestOptions,
+      ),
+      resolveContext(),
+    ]);
     return {
       config,
-      blocks: siteBlocks(options, cms),
+      blocks,
+      forms,
       appContext,
       previewSecret: draftSecret,
-      requestOptions: {
-        retry: options.retry ?? "interactive",
-        fetch: uncachedFetch(options.fetch),
-      },
+      requestOptions,
     };
   });
 }

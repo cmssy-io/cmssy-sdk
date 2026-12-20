@@ -3,7 +3,7 @@ import type {
   CmssyFormDefinition,
   QueryScopedOptions,
 } from "@cmssy/core";
-import { buildBlockContext } from "@cmssy/core/internal";
+import { asBucket, buildBlockContext } from "@cmssy/core/internal";
 import {
   blocksToSchemas,
   buildLoaderMap,
@@ -16,6 +16,8 @@ export interface CmssyBlockDataRequestBlock {
   id: string;
   type: string;
   content: Record<string, unknown>;
+  style?: Record<string, unknown>;
+  advanced?: Record<string, unknown>;
 }
 
 export interface CmssyBlockDataRequestPage {
@@ -80,6 +82,8 @@ export function parseBlockDataRequest(body: unknown): CmssyBlockDataRequest {
       id: block.id,
       type: block.type,
       content: { ...(block.content as Record<string, unknown>) },
+      ...(block.style ? { style: asBucket(block.style) } : {}),
+      ...(block.advanced ? { advanced: asBucket(block.advanced) } : {}),
     };
   });
   const enabled = Array.isArray(raw.enabledLocales)
