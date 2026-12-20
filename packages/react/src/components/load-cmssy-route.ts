@@ -67,6 +67,7 @@ export interface LoadCmssyRouteOptions {
   regions?: string[];
   forms?: Record<string, CmssyFormDefinition>;
   appContext?: Record<string, unknown>;
+  /** An explicit secret selects the draft for the entire route. Blank selects published. */
   previewSecret?: string;
   isPreview?: boolean;
   retry?: RetryOption;
@@ -85,6 +86,7 @@ export interface CmssyRouteData {
   blockContent: Record<string, Record<string, unknown>>;
   layoutData: Record<string, EditorBlockData>;
   regions: string[];
+  isPreview?: boolean;
 }
 
 export async function loadCmssyRoute(
@@ -98,14 +100,19 @@ export async function loadCmssyRoute(
     forms,
     appContext,
     previewSecret,
-    isPreview = false,
     retry,
     fetch: fetchImpl,
   } = options;
   const regions = options.regions ?? layoutRegionIds(config.layout);
   const firstRegion = regions[0] ?? "header";
 
-  const slot = await resolveCmssyLayoutSlot(config as CmssyConfig, {
+  const secret =
+    (
+      previewSecret ?? (options.isPreview ? config.draftSecret : undefined)
+    )?.trim() || undefined;
+  const isPreview = secret !== undefined;
+  const routeConfig: CmssyConfig = { ...config, draftSecret: secret ?? "" };
+  const slot = await resolveCmssyLayoutSlot(routeConfig, {
     region: firstRegion,
     blocks,
     editMode: false,
@@ -118,8 +125,7 @@ export async function loadCmssyRoute(
     ...(locale === undefined ? {} : { locale }),
   });
 
-  const secret = previewSecret ?? (isPreview ? config.draftSecret : undefined);
-  const page = await fetchPage(config as CmssyConfig, slot.path, {
+  const page = await fetchPage(routeConfig, slot.path, {
     ...(secret ? { previewSecret: secret } : {}),
     ...(retry === undefined ? {} : { retry }),
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
@@ -132,7 +138,7 @@ export async function loadCmssyRoute(
     enabledLocales: slot.enabledLocales,
     forms,
     isPreview,
-    config: config as CmssyConfig,
+    config: routeConfig,
     appContext,
     previewSecret: secret,
   };
@@ -163,5 +169,6 @@ export async function loadCmssyRoute(
       regions.map((region, index) => [region, layoutBlocks[index]!]),
     ),
     regions,
+    isPreview,
   };
 }

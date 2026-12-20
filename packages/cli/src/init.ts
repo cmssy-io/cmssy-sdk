@@ -1,8 +1,10 @@
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -31,7 +33,8 @@ import {
   describeRelocation,
   patchCmssyLayout,
   relocateNextRootFiles,
-  type RelocatedNextRoot,
+  planNextRootFiles,
+  type NextRootPlan,
 } from "./next-root";
 
 const ASSETS_DIR = fileURLToPath(new URL("../assets/init", import.meta.url));
@@ -62,7 +65,8 @@ function frameworkFiles(framework: FrameworkDef, root: string): InitFile[] {
   const srcPrefix = isNext ? nextSrcPrefix(root) : "";
   const cacheComponents = isNext && nextUsesCacheComponents(root);
   const assetOf = (path: string) =>
-    cacheComponents && existsSync(join(ASSETS_DIR, CACHE_COMPONENTS_ASSETS, path))
+    cacheComponents &&
+    existsSync(join(ASSETS_DIR, CACHE_COMPONENTS_ASSETS, path))
       ? join(CACHE_COMPONENTS_ASSETS, path)
       : join(framework.name, path);
   const files = [
@@ -230,6 +234,16 @@ function frameworkNotes(
   return notes;
 }
 
+function skipExisting(target: string, force?: boolean): boolean {
+  if (force || !lstatSync(target, { throwIfNoEntry: false })) return false;
+  // A skipped link is safe only when it already supplies a usable file.
+  if (statSync(target, { throwIfNoEntry: false })?.isFile()) return true;
+  throw new CliError(
+    `${target} is not a regular file`,
+    "move the conflicting path before retrying",
+  );
+}
+
 export function runInit(options: InitOptions, deps: InitDeps): number {
   const { log } = deps;
   try {
@@ -249,19 +263,37 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
       }),
     );
 
-    const relocated: RelocatedNextRoot =
+    const plan: NextRootPlan =
       framework.name === "next"
-        ? relocateNextRootFiles(root, nextSrcPrefix(root))
-        : { moved: [], layout: null };
-    for (const line of describeRelocation(relocated, nextSrcPrefix(root))) {
-      log(formatResult({ status: "ok", message: line }));
-    }
+        ? planNextRootFiles(root, nextSrcPrefix(root), options.force)
+        : { moved: [], layout: null, routes: [] };
 
+    const files = frameworkFiles(framework, root);
+    // Check the whole scaffold before creating catch-alls. A later obstruction
+    // must not turn a retry into an overwrite of the routes just generated.
+    for (const relative of [
+      ...files.map((file) => file.target),
+      ...plan.moved.map((file) => file.to),
+    ]) {
+      const target = join(root, relative);
+      if (skipExisting(target, options.force)) continue;
+      for (let path = target; path !== root; path = dirname(path)) {
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        if (stat && !(path === target ? stat.isFile() : stat.isDirectory())) {
+          throw new CliError(
+            `cannot write ${relative} through ${path}`,
+            "move the conflicting path before retrying",
+          );
+        }
+      }
+    }
+    const eslintAsset = join(ASSETS_DIR, ESLINT_CONFIG_FILE);
+    wireEslintConfig(root, pkg, eslintAsset, "check");
     const written: string[] = [];
     const skipped: string[] = [];
-    for (const file of frameworkFiles(framework, root)) {
+    for (const file of files) {
       const target = join(root, file.target);
-      if (existsSync(target) && !options.force) {
+      if (skipExisting(target, options.force)) {
         skipped.push(file.target);
         log(
           formatResult({
@@ -276,21 +308,17 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
       written.push(file.target);
       log(formatResult({ status: "ok", message: `wrote ${file.target}` }));
       log(`    ${file.purpose}`);
-      if (relocated.layout && file.target.endsWith("/layout.tsx")) {
+      if (plan.layout && file.target.endsWith("/layout.tsx")) {
         patchCmssyLayout(
           root,
           file.target,
-          relocated.layout,
+          plan.layout,
           `${nextSrcPrefix(root)}app`,
         );
       }
     }
 
-    const eslint = wireEslintConfig(
-      root,
-      pkg,
-      join(ASSETS_DIR, ESLINT_CONFIG_FILE),
-    );
+    const eslint = wireEslintConfig(root, pkg, eslintAsset);
     if (eslint.written) {
       written.push(eslint.written);
       log(formatResult({ status: "ok", message: `wrote ${eslint.written}` }));
@@ -319,6 +347,11 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
           message: `added ${added.join(", ")} to package.json`,
         }),
       );
+    }
+
+    relocateNextRootFiles(root, plan, written);
+    for (const line of describeRelocation(plan, nextSrcPrefix(root))) {
+      log(formatResult({ status: "ok", message: line }));
     }
 
     for (const note of [

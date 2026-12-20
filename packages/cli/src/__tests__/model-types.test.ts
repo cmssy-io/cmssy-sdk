@@ -232,9 +232,16 @@ describe("generated output compiles against the real @cmssy/core", () => {
   it("resolves every imported name to a type the package actually exports", () => {
     const dir = mkdtempSync(join(tmpdir(), "cmssy-model-types-"));
     const file = join(dir, "models.ts");
+    const types = generate([
+      product,
+      { slug: "empty", fields: [] },
+      { slug: "private", fields: [{ key: "secret", type: "text", hidden: true }] },
+    ]);
     writeFileSync(
       file,
-      `${generateModelTypes([product], { workspace: "acme" })}
+      `${types}
+const _empty: EmptyData = {};
+const _private: PrivateData = {};
 const _media: CmssyMedia = {
   id: "m1",
   url: null,

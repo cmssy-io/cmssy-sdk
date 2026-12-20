@@ -43,6 +43,23 @@ describe("scaffolded <html lang>", () => {
   }
 });
 
+describe("Astro scaffold retry mode", () => {
+  for (const { file } of RENDERS_HTML.filter(({ file }) =>
+    file.endsWith(".astro"),
+  )) {
+    it(`${file} forwards the route render mode to delivery`, () => {
+      const source = asset(file);
+      expect(source).toContain("export const prerender = false");
+      expect(
+        source,
+        "An SSR request must select interactive retries for both layout and page reads",
+      ).toMatch(
+        /loadCmssyPage\(\s*cmssy,\s*Astro\.request,\s*Astro\.url,\s*\{[^}]*prerendered:\s*prerender\b/,
+      );
+    });
+  }
+});
+
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry);

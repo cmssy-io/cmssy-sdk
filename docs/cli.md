@@ -63,7 +63,10 @@ then run `pnpm install` again.
 5. On Next, moves the scaffold's `app/page.tsx` and `app/layout.tsx` to
    `.cmssy-backup/` (they would shadow the catch-all and outrank the two cmssy
    root layouts), then carries the old layout's global CSS imports (paths
-   rewritten) and its `metadata` export into BOTH cmssy root layouts. Fonts,
+   rewritten) and literal `metadata` objects into both cmssy root layouts.
+   An existing backup stops the move even with `--force`. Move the backup to
+   a safe location first. Port metadata that depends on local bindings by hand.
+   Fonts,
    providers and anything else the old layout did are printed as yours to
    port - to both layouts, or the editor preview renders without them.
 6. Prints what else needs your attention: the `npx astro add react node` step
