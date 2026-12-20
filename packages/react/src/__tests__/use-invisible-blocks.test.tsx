@@ -396,6 +396,37 @@ describe("useInvisibleBlocks", () => {
     ]);
   });
 
+  it("renews the allowance when a sweep sees actual recovery during dwell", async () => {
+    const block = blockMarkup("opacity:0");
+    const panel = document.createElement("section");
+    panel.innerHTML = "<p>Example</p><p>Code</p>";
+    panel.setAttribute("aria-hidden", "true");
+    panel.style.opacity = "0";
+    block.appendChild(panel);
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(1800));
+    await act(async () => {
+      panel.removeAttribute("aria-hidden");
+    });
+    act(() => vi.advanceTimersByTime(100));
+    panel.style.opacity = "1";
+    act(() => vi.advanceTimersByTime(900));
+    panel.style.opacity = "0";
+    await act(async () => {
+      panel.setAttribute("aria-hidden", "true");
+    });
+    act(() => vi.advanceTimersByTime(3400));
+    await act(async () => {
+      panel.removeAttribute("aria-hidden");
+    });
+    act(() => vi.advanceTimersByTime(300));
+    panel.style.opacity = "1";
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it("bounds speculative delays from repeatedly opening hidden tooltips", async () => {
     const block = blockMarkup("opacity:0");
     block.firstElementChild!.innerHTML = "<p>A</p><p>B</p><p>C</p>";

@@ -117,7 +117,11 @@ export function useInvisibleBlocks(
       }
       for (const el of changed) {
         if (timers.has(el)) {
-          if (!suspects.has(el)) continue;
+          if (!suspects.has(el)) {
+            if (deferred.has(el) && blockPaint(el) === "painted")
+              deferred.delete(el);
+            continue;
+          }
           // A real recovery always ends the suspicion. Allow only one
           // speculative extension until a real sample paints or we leave
           // the viewport, so a repeating transition cannot starve the check.
@@ -153,7 +157,7 @@ export function useInvisibleBlocks(
         const reported = invisible.get(blockId);
         // CSS can finish a fade between ARIA changes. A successful
         // sample breaks the confirmation even before the first report.
-        if (reported || suspects.has(el)) {
+        if (reported || suspects.has(el) || deferred.has(el)) {
           const paint = blockPaint(el);
           if (paint === "painted") {
             deferred.delete(el);
