@@ -10,12 +10,9 @@ import type {
 } from "@cmssy/core";
 import { fetchPage, layoutRegionIds } from "@cmssy/core/internal";
 import type { BlockDefinition } from "../registry";
-import {
-  resolveEditorBlockData,
-  resolveEditorLayoutBlockData,
-  type EditorBlockData,
-} from "./resolve-block-data";
+import type { EditorBlockData } from "./resolve-block-data";
 import { resolveCmssyLayoutSlot } from "./resolve-layout-slot";
+import { resolveRouteSnapshot } from "./route-snapshot";
 
 export type CmssyRouteConfig<L extends CmssyLayout = CmssyLayout> = Omit<
   CmssyConfig<L>,
@@ -67,6 +64,7 @@ export interface LoadCmssyRouteOptions {
   regions?: string[];
   forms?: Record<string, CmssyFormDefinition>;
   appContext?: Record<string, unknown>;
+  /** An explicit secret selects the draft for the entire route. Blank selects published. */
   previewSecret?: string;
   isPreview?: boolean;
   retry?: RetryOption;
@@ -85,6 +83,9 @@ export interface CmssyRouteData {
   blockContent: Record<string, Record<string, unknown>>;
   layoutData: Record<string, EditorBlockData>;
   regions: string[];
+  isPreview?: boolean;
+  forms?: Record<string, CmssyFormDefinition>;
+  appContext?: Record<string, unknown>;
 }
 
 export async function loadCmssyRoute(
@@ -95,73 +96,40 @@ export async function loadCmssyRoute(
     blocks,
     path,
     locale,
-    forms,
-    appContext,
     previewSecret,
-    isPreview = false,
     retry,
     fetch: fetchImpl,
   } = options;
   const regions = options.regions ?? layoutRegionIds(config.layout);
   const firstRegion = regions[0] ?? "header";
 
-  const slot = await resolveCmssyLayoutSlot(config as CmssyConfig, {
+  const secret =
+    (
+      previewSecret ?? (options.isPreview ? config.draftSecret : undefined)
+    )?.trim() || undefined;
+  const isPreview = secret !== undefined;
+  const routeConfig: CmssyConfig = { ...config, draftSecret: secret ?? "" };
+  const slot = await resolveCmssyLayoutSlot(routeConfig, {
     region: firstRegion,
     blocks,
     editMode: false,
     preview: isPreview,
-    forms,
-    appContext,
     retry,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
     path: path ?? [],
     ...(locale === undefined ? {} : { locale }),
   });
 
-  const secret = previewSecret ?? (isPreview ? config.draftSecret : undefined);
-  const page = await fetchPage(config as CmssyConfig, slot.path, {
+  const page = await fetchPage(routeConfig, slot.path, {
     ...(secret ? { previewSecret: secret } : {}),
     ...(retry === undefined ? {} : { retry }),
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
 
-  const shared = {
-    blocks,
-    locale: slot.locale,
-    defaultLocale: slot.defaultLocale,
-    enabledLocales: slot.enabledLocales,
-    forms,
-    isPreview,
-    config: config as CmssyConfig,
-    appContext,
-    previewSecret: secret,
-  };
-
-  const [pageBlocks, ...layoutBlocks] = await Promise.all([
-    resolveEditorBlockData({ ...shared, page }),
-    ...regions.map((region) =>
-      resolveEditorLayoutBlockData({
-        ...shared,
-        groups: slot.groups,
-        page: slot.page,
-        region,
-      }),
-    ),
-  ]);
-
-  return {
+  return resolveRouteSnapshot(
+    routeConfig,
+    { ...options, previewSecret: secret, isPreview, regions },
+    slot,
     page,
-    layouts: slot.groups,
-    pageContext: slot.page,
-    locale: slot.locale,
-    defaultLocale: slot.defaultLocale,
-    enabledLocales: slot.enabledLocales,
-    path: slot.path,
-    blockData: pageBlocks.data,
-    blockContent: pageBlocks.content,
-    layoutData: Object.fromEntries(
-      regions.map((region, index) => [region, layoutBlocks[index]!]),
-    ),
-    regions,
-  };
+  );
 }

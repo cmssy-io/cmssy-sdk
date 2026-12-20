@@ -148,6 +148,36 @@ describe("edit bridge (blocks-driven)", () => {
     setParent(window);
   });
 
+  it("refreshes a server loader named by edit metadata without shipping it to the browser", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ data: {} }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      render(
+        <CmssyEditablePage
+          page={{ ...page, slug: "/about" }}
+          blocks={blocks}
+          edit={{
+            editorOrigin,
+            loaderTypes: ["hero"],
+            blockDataToken: "page-token",
+          }}
+        />,
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(300));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(fetch.mock.calls[0]?.[1].body))).toMatchObject({
+        page: { slug: "/about" },
+        blocks: [{ id: "b1", type: "hero", content: { heading: "Hello" } }],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("renders blocks from the passed array", () => {
     const { container } = render(
       <CmssyEditablePage

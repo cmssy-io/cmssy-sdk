@@ -67,7 +67,7 @@ afterEach(() => {
 
 describe("createCmssyLoader", () => {
   it("resolves editor data for every declared region, not the header/footer pair", async () => {
-    stubApi();
+    const calls = stubApi();
     const layout = defineCmssyLayout({
       regions: [{ id: "header" }, { id: "promo" }],
     });
@@ -77,6 +77,7 @@ describe("createCmssyLoader", () => {
       ),
     });
     expect(Object.keys(data.editorData ?? {})).toEqual(["header", "promo"]);
+    expect(calls.filter(v => v.pageSlug === "/about"), "All regions share the same draft layout read").toHaveLength(1);
   });
 
   it("hands the declared layout regions to the route, and nothing when undeclared", async () => {

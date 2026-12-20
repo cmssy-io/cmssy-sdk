@@ -35,7 +35,7 @@ vi.mock("@cmssy/core/internal", async (importActual) => {
   return { ...actual, fetchPage };
 });
 
-function slotFor(region: string, editMode: boolean) {
+function slotFor(region: string, editMode: boolean, regions: string[] = [region]) {
   return {
     groups: [{ region, blocks: [] }],
     locale: "en",
@@ -48,6 +48,12 @@ function slotFor(region: string, editMode: boolean) {
           data: { [`${region}-block`]: { categories: [] } },
           resolvedContent: { [`${region}-block`]: { heading: region } },
           editorOrigin: "https://cmssy.io",
+          editorData: Object.fromEntries(regions.map((id) => [
+            id, {
+              data: { [`${id}-block`]: { categories: [] } },
+              resolvedContent: { [`${id}-block`]: { heading: id } },
+            },
+          ])),
         }
       : {}),
   };
@@ -58,7 +64,7 @@ afterEach(() => vi.clearAllMocks());
 describe("loadCmssyPage", () => {
   it("exposes the routed page the layout blocks were resolved for (CMS-1708)", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
     const result = await loadCmssyPage(
@@ -75,7 +81,7 @@ describe("loadCmssyPage", () => {
 
   it("resolves editor data for every declared region, not the header/footer pair", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
     const layout = defineCmssyLayout({
@@ -91,11 +97,12 @@ describe("loadCmssyPage", () => {
       { blocks: [] },
     );
     expect(Object.keys(result.editorData ?? {})).toEqual(["header", "promo"]);
+    expect(resolveCmssyLayoutSlot, "All regions share the same draft layout read").toHaveBeenCalledTimes(1);
   });
 
   it("mints a block data token the endpoint will accept for this page and no other", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
 
@@ -122,7 +129,7 @@ describe("loadCmssyPage", () => {
 
   it("mints nothing for a request that is not an editor request", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
 
@@ -139,7 +146,7 @@ describe("loadCmssyPage", () => {
 
   it("hands the declared layout regions to the page, and nothing when undeclared", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
     const request = new Request("https://site.test/about");
@@ -155,7 +162,7 @@ describe("loadCmssyPage", () => {
 
   it("resolves the editor data for every region, not just the first", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
 
@@ -178,7 +185,7 @@ describe("loadCmssyPage", () => {
 
   it("resolves nothing for the editor on a published request", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
 
@@ -213,7 +220,7 @@ describe("loadCmssyPage", () => {
 describe("loadCmssyPage path handling", () => {
   it("does not slice the edit prefix out of a page slugged like it", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
 
@@ -228,7 +235,7 @@ describe("loadCmssyPage path handling", () => {
 
   it("strips the edit prefix when it really is one", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
 
@@ -245,7 +252,7 @@ describe("loadCmssyPage path handling", () => {
 describe("loadCmssyPage edit-mode detection", () => {
   it("treats an edit token in the URL as edit mode, and asks the API with the server's own secret (CMS-2348)", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
     const token = await mintCmssyEditToken(DRAFT_SECRET, {
@@ -269,7 +276,7 @@ describe("loadCmssyPage edit-mode detection", () => {
 
   it("treats a verified edit URL as edit mode, with no header at all", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
 
@@ -290,7 +297,7 @@ describe("loadCmssyPage edit-mode detection", () => {
 
   it("does not open edit mode for an unverified URL", async () => {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
 
@@ -309,7 +316,7 @@ describe("loadCmssyPage edit-mode detection", () => {
 describe("loadCmssyPage retry policy (CMS-1460)", () => {
   function arrange() {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
     return new URL("https://site.test/about");
@@ -372,7 +379,7 @@ describe("loadCmssyPage retry policy (CMS-1460)", () => {
 describe("loadCmssyPage render mode (CMS-1463)", () => {
   function arrange() {
     resolveCmssyLayoutSlot.mockImplementation((_config, options) =>
-      Promise.resolve(slotFor(options.region, options.editMode)),
+      Promise.resolve(slotFor(options.region, options.editMode, options.editorRegions)),
     );
     fetchPage.mockResolvedValue(PAGE);
     return new URL("https://site.test/about");

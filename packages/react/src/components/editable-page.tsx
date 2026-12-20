@@ -148,7 +148,11 @@ function EditableBlocks({
   const loaderBlocks = useMemo(
     () =>
       renderBlocks
-        .filter((block) => Object.hasOwn(loaderMap, block.type))
+        .filter(
+          (block) =>
+            Object.hasOwn(loaderMap, block.type) ||
+            edit.loaderTypes?.includes(block.type),
+        )
         .map((block) => ({
           id: block.id,
           type: block.type,
@@ -159,7 +163,7 @@ function EditableBlocks({
             patches[block.id],
           ),
         })),
-    [renderBlocks, loaderMap, locale, defaultLocale, patches],
+    [renderBlocks, loaderMap, edit.loaderTypes, locale, defaultLocale, patches],
   );
   const liveData = useBlockLoaderData({
     enabled: loaderBlocks.length > 0,

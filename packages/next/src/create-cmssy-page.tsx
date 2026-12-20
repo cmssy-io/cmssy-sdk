@@ -83,7 +83,7 @@ function firstValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-async function resolveEditorRequest(
+export async function resolveEditorRequest(
   query: SearchParams,
   draftSecret: string,
 ): Promise<boolean> {
@@ -298,7 +298,7 @@ function buildCmssyPageRenderer(
   };
 }
 
-async function renderEditDiagnosticsPage(
+export async function renderEditDiagnosticsPage(
   config: CmssyConfig,
   query: SearchParams,
 ) {
@@ -364,7 +364,7 @@ async function resolveDevOrigin(): Promise<string | undefined> {
   }
 }
 
-function resolveBridgeOrigin(
+export function resolveBridgeOrigin(
   editorOrigin: string | string[] | undefined,
 ): string | string[] {
   const resolved = resolveEditorOrigin(editorOrigin);

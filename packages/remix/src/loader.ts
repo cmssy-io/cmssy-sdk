@@ -97,6 +97,7 @@ export function createCmssyLoader(
       region: regions[0] ?? "header",
       blocks,
       editMode: isEdit,
+      editorRegions: regions,
       path: segments,
       locale: headerLocale,
       appContext: options.appContext,
@@ -107,33 +108,6 @@ export function createCmssyLoader(
       previewSecret: isEdit ? config.draftSecret : undefined,
       retry,
     });
-
-    let editorData: Record<string, CmssyLayoutEditorData> | undefined;
-    if (isEdit && slot.data && slot.resolvedContent) {
-      editorData = {
-        [regions[0] ?? "header"]: {
-          data: slot.data,
-          resolvedContent: slot.resolvedContent,
-        },
-      };
-      for (const region of regions.slice(1)) {
-        const extra = await resolveCmssyLayoutSlot(config, {
-          region,
-          blocks,
-          editMode: true,
-          path: segments,
-          locale: headerLocale,
-          appContext: options.appContext,
-          retry,
-        });
-        if (extra.data && extra.resolvedContent) {
-          editorData[region] = {
-            data: extra.data,
-            resolvedContent: extra.resolvedContent,
-          };
-        }
-      }
-    }
 
     return {
       page,
@@ -152,7 +126,7 @@ export function createCmssyLoader(
           }
         : {}),
       editorOrigin: resolveEditorOrigin(config.editorOrigin),
-      editorData,
+      editorData: slot.editorData,
       ...(config.layout ? { layoutRegions: config.layout.regions } : {}),
     };
   };

@@ -27,6 +27,13 @@ export function createBlockDataHandler(
   blocks: BlockDefinition[],
   options: CmssyBlockDataHandlerOptions = {},
 ) {
+  return verifiedBlockDataHandler(config, { blocks, config, ...options });
+}
+
+export function verifiedBlockDataHandler(
+  config: { draftSecret?: string },
+  options: Parameters<typeof handleBlockDataRequest>[1],
+) {
   return async function handle(request: Request): Promise<Response> {
     if (!config.draftSecret) {
       return new Response(
@@ -58,6 +65,6 @@ export function createBlockDataHandler(
         { status: 403 },
       );
     }
-    return handleBlockDataRequest(body, { blocks, config, ...options });
+    return handleBlockDataRequest(body, options);
   };
 }

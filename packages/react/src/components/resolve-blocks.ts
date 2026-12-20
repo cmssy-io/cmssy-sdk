@@ -1,4 +1,8 @@
-import type { CmssyClientConfig, RawBlock } from "@cmssy/core";
+import type {
+  CmssyClientConfig,
+  QueryScopedOptions,
+  RawBlock,
+} from "@cmssy/core";
 import {
   getBlockContentForLanguage,
   normalizeBlockContent,
@@ -20,6 +24,7 @@ export interface ResolveBlocksOptions {
   config?: CmssyClientConfig;
   workspaceId?: string;
   previewSecret?: string;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry">;
 }
 
 export async function resolveFoldedBlocks(
@@ -38,7 +43,10 @@ export async function resolveFoldedBlocks(
         blocks.map((block, i) => ({ type: block.type, content: contents[i]! })),
         schemas,
         locale,
-        options.workspaceId ? { workspaceId: options.workspaceId } : {},
+        {
+          ...options.requestOptions,
+          ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
+        },
         options.previewSecret,
       );
     }

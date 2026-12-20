@@ -27,6 +27,7 @@ export interface EditBridgeConfig {
   schemas?: Record<string, BlockSchema>;
   blockMeta?: Record<string, BlockMeta>;
   layoutRegions?: readonly LayoutRegion[] | undefined;
+  loaderTypes?: readonly string[];
   blockDataUrl?: string;
   blockDataToken?: string;
   acceptsEditToken?: boolean;

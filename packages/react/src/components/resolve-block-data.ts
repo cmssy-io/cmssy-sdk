@@ -4,6 +4,7 @@ import type {
   CmssyFormDefinition,
   CmssyLayoutGroup,
   CmssyPageData,
+  QueryScopedOptions,
   RawLayoutBlock,
 } from "@cmssy/core";
 import { buildBlockContext } from "@cmssy/core/internal";
@@ -53,6 +54,7 @@ export interface ResolveBlockDataOptions {
   config?: CmssyClientConfig;
   appContext?: Record<string, unknown>;
   previewSecret?: string;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry">;
 }
 
 export async function resolveEditorBlockData({
@@ -66,6 +68,7 @@ export async function resolveEditorBlockData({
   config,
   appContext,
   previewSecret,
+  requestOptions,
 }: ResolveBlockDataOptions): Promise<EditorBlockData> {
   if (!page) return { data: {}, content: {} };
   const loaderMap = buildLoaderMap(blocks);
@@ -84,7 +87,7 @@ export async function resolveEditorBlockData({
     defaultLocale,
     context,
     enabledLocales,
-    { schemas: blocksToSchemas(blocks), config, previewSecret },
+    { schemas: blocksToSchemas(blocks), config, previewSecret, requestOptions },
   );
   return collectBlockData(page.blocks, resolved, isPreview);
 }
@@ -108,6 +111,7 @@ export interface ResolveLayoutBlockDataOptions {
   config?: CmssyClientConfig;
   appContext?: Record<string, unknown>;
   previewSecret?: string;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry">;
 }
 
 export async function resolveEditorLayoutBlockData({
@@ -123,6 +127,7 @@ export async function resolveEditorLayoutBlockData({
   config,
   appContext,
   previewSecret,
+  requestOptions,
 }: ResolveLayoutBlockDataOptions): Promise<EditorBlockData> {
   const group = groups.find((g) => g.region === region);
   const layoutBlocks: RawLayoutBlock[] = group
@@ -148,7 +153,7 @@ export async function resolveEditorLayoutBlockData({
     defaultLocale,
     context,
     enabledLocales,
-    { schemas: blocksToSchemas(blocks), config, previewSecret },
+    { schemas: blocksToSchemas(blocks), config, previewSecret, requestOptions },
   );
   return collectBlockData(layoutBlocks, resolved, isPreview);
 }

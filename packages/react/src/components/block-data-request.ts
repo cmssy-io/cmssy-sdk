@@ -1,4 +1,8 @@
-import type { CmssyClientConfig, CmssyFormDefinition } from "@cmssy/core";
+import type {
+  CmssyClientConfig,
+  CmssyFormDefinition,
+  QueryScopedOptions,
+} from "@cmssy/core";
 import { buildBlockContext } from "@cmssy/core/internal";
 import {
   blocksToSchemas,
@@ -39,6 +43,8 @@ export interface ResolveBlockDataRequestOptions {
   forms?: Record<string, CmssyFormDefinition>;
   appContext?: Record<string, unknown>;
   workspaceId?: string;
+  previewSecret?: string;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry">;
 }
 
 const MAX_BLOCKS = 50;
@@ -117,6 +123,8 @@ export async function resolveBlockDataRequest(
     context,
     {
       schemas: blocksToSchemas(options.blocks),
+      previewSecret: options.previewSecret,
+      requestOptions: options.requestOptions,
       ...(options.config ? { config: options.config } : {}),
       ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
     },
@@ -134,7 +142,11 @@ export async function resolveBlockDataRequest(
 
 export async function handleBlockDataRequest(
   body: unknown,
-  options: ResolveBlockDataRequestOptions,
+  options:
+    | ResolveBlockDataRequestOptions
+    | ((
+        request: CmssyBlockDataRequest,
+      ) => Promise<ResolveBlockDataRequestOptions>),
 ): Promise<Response> {
   let request: CmssyBlockDataRequest;
   try {
@@ -145,7 +157,10 @@ export async function handleBlockDataRequest(
       { status: 400 },
     );
   }
-  const result = await resolveBlockDataRequest(request, options);
+  const result = await resolveBlockDataRequest(
+    request,
+    typeof options === "function" ? await options(request) : options,
+  );
   return Response.json(result, {
     headers: { "cache-control": "no-store" },
   });

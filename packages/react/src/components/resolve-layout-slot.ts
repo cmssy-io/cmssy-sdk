@@ -26,6 +26,8 @@ interface ResolveCmssyLayoutSlotBase {
   region: string;
   blocks: BlockDefinition[];
   editMode: boolean;
+  /** Additional regions to resolve from this same editor layout snapshot. */
+  editorRegions?: readonly string[];
   preview?: boolean;
   page?: string;
   forms?: Record<string, CmssyFormDefinition>;
@@ -61,6 +63,13 @@ export interface CmssyLayoutSlotResolution {
   data?: Record<string, unknown>;
   resolvedContent?: Record<string, Record<string, unknown>>;
   editorOrigin?: string | string[];
+  editorData?: Record<
+    string,
+    {
+      data: Record<string, unknown>;
+      resolvedContent: Record<string, Record<string, unknown>>;
+    }
+  >;
 }
 
 export function layoutSlotPage(slug: string): CmssyBlockPage {
@@ -158,25 +167,32 @@ export async function resolveCmssyLayoutSlot(
 
   if (!editMode) return base;
 
-  const editorData = await resolveEditorLayoutBlockData({
-    groups,
-    blocks,
-    region,
-    page,
-    locale,
-    defaultLocale: siteLocales.defaultLocale,
-    enabledLocales: siteLocales.locales,
-    forms,
-    isPreview: true,
-    config,
-    appContext,
-    previewSecret,
-  });
+  const regions = [...new Set([region, ...(options.editorRegions ?? [])])];
+  const resolved = await Promise.all(
+    regions.map(async (id) => {
+      const { data, content } = await resolveEditorLayoutBlockData({
+        groups,
+        blocks,
+        region: id,
+        page,
+        locale,
+        defaultLocale: siteLocales.defaultLocale,
+        enabledLocales: siteLocales.locales,
+        forms,
+        isPreview: true,
+        config,
+        appContext,
+        previewSecret,
+      });
+      return [id, { data, resolvedContent: content }] as const;
+    }),
+  );
+  const editorData = Object.fromEntries(resolved);
 
   return {
     ...base,
-    data: editorData.data,
-    resolvedContent: editorData.content,
+    ...editorData[region],
+    ...(options.editorRegions ? { editorData } : {}),
     editorOrigin: resolveEditorOrigin(config.editorOrigin),
   };
 }

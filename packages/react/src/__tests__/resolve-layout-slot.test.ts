@@ -109,6 +109,31 @@ describe("resolveCmssyLayoutSlot", () => {
     expect(result.resolvedContent).toEqual({ b1: { heading: "Shop" } });
   });
 
+  it("prepares every requested editor region from one draft layout read", async () => {
+    setup();
+    resolveEditorLayoutBlockData.mockImplementation(async ({ region }) => ({
+      data: { name: region },
+      content: { [region]: { title: region } },
+    }));
+    const result = await resolveCmssyLayoutSlot(CONFIG, {
+      region: "header",
+      editorRegions: ["header", "sidebar_left", "footer"],
+      blocks: [],
+      editMode: true,
+      path: ["no", "about"],
+    });
+
+    expect(fetchLayouts, "Regions share one draft read").toHaveBeenCalledTimes(1);
+    expect(resolveEditorLayoutBlockData.mock.calls.map(([args]) =>
+      [args.region, args.previewSecret, args.locale, args.page.slug]
+    )).toEqual(["header", "sidebar_left", "footer"].map(region =>
+      [region, CONFIG.draftSecret, "no", "/about"]));
+    expect(result.editorData?.footer).toEqual({
+      data: { name: "footer" },
+      resolvedContent: { footer: { title: "footer" } },
+    });
+  });
+
   it("takes the language from the routed path and returns the slug", async () => {
     setup();
 
