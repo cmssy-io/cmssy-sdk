@@ -19,18 +19,18 @@ function paint(node: Element | null, switching?: ReadonlySet<Element>): Paint {
   let opacity = 1;
   let current: Element | null = node;
   while (current) {
-    // Check the expected settled state too. Only incoming panels can
-    // contribute, and they remain subject to their ancestors' styles.
-    if (switching?.has(current)) {
+    const style = getComputedStyle(current);
+    if (style.display === "none") return NOT_LAID_OUT;
+    const own = Number.parseFloat(style.opacity);
+    // Estimate a settled transition only for a visually affected element.
+    // An ARIA-only toggle on a visible element does not change its weight.
+    if (switching?.has(current) && (style.visibility === "hidden" || own < 1)) {
       if (current.getAttribute("aria-hidden") === "true") return NOT_LAID_OUT;
       opacity = 1;
       current = current.parentElement;
       continue;
     }
-    const style = getComputedStyle(current);
-    if (style.display === "none") return NOT_LAID_OUT;
     if (style.visibility === "hidden") opacity = 0;
-    const own = Number.parseFloat(style.opacity);
     // A hidden panel may still occupy space to keep tabs or slides the
     // same height. ARIA alone says nothing about visual presentation.
     if (current.getAttribute("aria-hidden") === "true") {

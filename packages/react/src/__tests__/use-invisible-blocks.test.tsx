@@ -340,6 +340,23 @@ describe("useInvisibleBlocks", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
+  it("keeps the deadline on an ARIA-only change below a transparent wrapper", async () => {
+    const block = blockMarkup("");
+    block.innerHTML =
+      "<h2>Title</h2><div style='opacity:0'><article><p>One</p><p>Two</p></article></div>";
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(2000));
+    await act(async () => {
+      block.querySelector("article")!.setAttribute("aria-hidden", "true");
+    });
+    act(() => vi.advanceTimersByTime(SETTLED_MS - 2000));
+    expect(report).toHaveBeenLastCalledWith([
+      { blockId: "b1", blockType: "hero", reason: "transparent" },
+    ]);
+  });
+
   it("keeps the original deadline when the gallery itself stays transparent", async () => {
     const block = blockMarkup("");
     block.style.opacity = "0";
