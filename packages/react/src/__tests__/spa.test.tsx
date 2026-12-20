@@ -104,6 +104,22 @@ describe("CmssyRoute (CMS-1874)", () => {
     expect(screen.queryByText("Hi")).toBeNull();
   });
 
+  it("passes the resolved preview to the page and layout renderers", async () => {
+    loadCmssyRoute.mockResolvedValue(route({ isPreview: true }));
+    renderRoute({
+      previewSecret: "override",
+      blocks: [defineBlock({
+        type: "hero",
+        props: heroProps,
+        component: ({ context, content }: BlockProps<typeof heroProps>) => (
+          <span>{context?.isPreview ? "draft" : "live"} {content.heading}</span>
+        ),
+      })],
+    });
+    expect((await screen.findByText("draft Hi")).textContent).toBe("draft Hi");
+    expect(screen.getByText("draft Top").textContent).toBe("draft Top");
+  });
+
   it("renders the region and the page once the route answers", async () => {
     loadCmssyRoute.mockResolvedValue(route());
     renderRoute();

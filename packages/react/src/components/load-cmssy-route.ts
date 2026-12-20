@@ -86,6 +86,7 @@ export interface CmssyRouteData {
   blockContent: Record<string, Record<string, unknown>>;
   layoutData: Record<string, EditorBlockData>;
   regions: string[];
+  isPreview?: boolean;
 }
 
 export async function loadCmssyRoute(
@@ -168,5 +169,6 @@ export async function loadCmssyRoute(
       regions.map((region, index) => [region, layoutBlocks[index]!]),
     ),
     regions,
+    isPreview,
   };
 }

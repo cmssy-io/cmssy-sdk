@@ -1,9 +1,12 @@
 import {
+  closeSync,
   existsSync,
-  linkSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -20,7 +23,8 @@ export interface CarriedLayout {
   skippedMetadata: boolean;
 }
 
-export interface RelocatedNextRoot {
+export interface NextRootPlan {
+  routes: string[];
   moved: Array<{ from: string; to: string }>;
   layout: CarriedLayout | null;
 }
@@ -45,7 +49,11 @@ function readMetadataBlock(source: string): string | null {
     if (token === "{") depth++;
     if (token === "}") depth--;
     if (depth !== 0) continue;
-    const end = /^[ \t]*;?[ \t]*(?=\r?\n|$)/.exec(source.slice(literal.lastIndex));
+    // A newline alone is not a boundary: the next line can access a
+    // property or continue the expression. Accept only clear terminators.
+    const end = /^(?:[ \t]*;|(?=\s*$|[ \t]*\r?\n\s*(?:export|import|const|let|var|function|class|type|interface)\b))/.exec(
+      source.slice(literal.lastIndex),
+    );
     return end ? source.slice(declaration.index, literal.lastIndex + end[0].length) : null;
   }
 }
@@ -97,12 +105,13 @@ export function applyCarriedLayout(
   return `${layoutSource.slice(0, cut)}${carriedImports}${metadata}${layoutSource.slice(cut)}`;
 }
 
-export function relocateNextRootFiles(
+export function planNextRootFiles(
   root: string,
   prefix: string,
   force = false,
-): RelocatedNextRoot {
-  const moved: RelocatedNextRoot["moved"] = [];
+): NextRootPlan {
+  const moved: NextRootPlan["moved"] = [];
+  const routes: string[] = [];
   let layout: CarriedLayout | null = null;
   for (const base of ["page", "layout"]) {
     const from = existingFile(root, `${prefix}app/${base}`);
@@ -119,11 +128,12 @@ export function relocateNextRootFiles(
     }
     moved.push({ from, to });
   }
-  if (!moved.length) return { moved, layout };
+  if (!moved.length) return { moved, layout, routes };
 
   for (const dir of ["app/[[...path]]", "app/cmssy-edit/[[...path]]"]) {
     for (const file of ["page.tsx", "layout.tsx"]) {
       const target = `${prefix}${dir}/${file}`;
+      routes.push(target);
       const stat = lstatSync(join(root, target), { throwIfNoEntry: false });
       if (stat && (!force || !stat.isFile())) {
         throw new CliError(
@@ -134,14 +144,51 @@ export function relocateNextRootFiles(
     }
   }
 
-  // Create every backup before removing any original. linkSync also refuses
-  // a backup created between preflight and this step, even with --force.
-  for (const { from, to } of moved) {
-    mkdirSync(dirname(join(root, to)), { recursive: true });
-    linkSync(join(root, from), join(root, to));
+  return { moved, layout, routes };
+}
+
+export function relocateNextRootFiles(
+  root: string,
+  plan: NextRootPlan,
+  written: string[],
+): void {
+  if (plan.routes.some((route) => !written.includes(route))) {
+    throw new CliError(
+      "a required Next.js route was skipped",
+      "reconcile the existing routes before retrying",
+    );
   }
-  for (const { from } of moved) unlinkSync(join(root, from));
-  return { moved, layout };
+  // Reserve every destination exclusively before moving the first original.
+  // renameSync preserves even an editor's last-moment atomic replacement.
+  const reservations = new Map<string, () => boolean>();
+  try {
+    for (const { to } of plan.moved) {
+      const file = join(root, to);
+      mkdirSync(dirname(file), { recursive: true });
+      const fd = openSync(file, "wx");
+      try {
+        const { dev, ino } = fstatSync(fd);
+        reservations.set(file, () => {
+          const stat = lstatSync(file, { throwIfNoEntry: false });
+          return stat?.dev === dev && stat.ino === ino && stat.size === 0;
+        });
+      } finally {
+        closeSync(fd);
+      }
+    }
+    for (const { from, to } of plan.moved) {
+      const file = join(root, to);
+      if (!reservations.get(file)?.()) {
+        throw new CliError(`${to} changed during init`, "check the backup before retrying");
+      }
+      renameSync(join(root, from), file);
+      reservations.delete(file);
+    }
+  } finally {
+    for (const [file, isReserved] of reservations) {
+      if (isReserved()) unlinkSync(file);
+    }
+  }
 }
 
 export function patchCmssyLayout(
@@ -164,7 +211,7 @@ export function patchCmssyLayout(
 }
 
 export function describeRelocation(
-  relocated: RelocatedNextRoot,
+  relocated: NextRootPlan,
   prefix: string,
 ): string[] {
   const lines = relocated.moved.map(

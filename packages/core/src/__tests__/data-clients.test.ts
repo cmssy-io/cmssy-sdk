@@ -409,6 +409,25 @@ describe("clients built from the same config share the workspace id (CMS-1618)",
       .rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("does not re-prime from a signalled lookup after invalidation", async () => {
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => { finish = resolve; });
+    const client = createCmssyClient(config);
+    const site = (workspaceId: string) => mockFetch({ data: { public: { siteConfig: { workspaceId } } } });
+    const late = client.resolveWorkspaceId({
+      signal: new AbortController().signal,
+      fetch: async (...args) => {
+        await wait;
+        return site("previous")(...args);
+      },
+    });
+    clearWorkspaceIdCache();
+    await client.resolveWorkspaceId({ fetch: site("current") });
+    finish();
+    expect(await late).toBe("previous");
+    expect(await client.resolveWorkspaceId({ fetch: site("cold") })).toBe("current");
+  });
+
   it("does not remember a failed resolution", async () => {
     let attempts = 0;
     const fetch: FetchLike = async () => {

@@ -117,7 +117,7 @@ export function CmssyRoute({
     enabledLocales: data.enabledLocales,
     forms: options.forms,
     appContext: options.appContext,
-    isPreview: options.isPreview ?? false,
+    isPreview: data.isPreview ?? options.isPreview ?? false,
   };
 
   const Blocks = () =>

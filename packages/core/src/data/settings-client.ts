@@ -34,7 +34,7 @@ export async function resolveWorkspaceId(
 
 const MAX_ENTRIES = 64;
 const TTL_MS = 60_000;
-const workspaceIdCache = new Map<string, { id: string; expires: number }>();
+let workspaceIdCache = new Map<string, { id: string; expires: number }>();
 const pending = new Map<string, Promise<string>>();
 
 function cacheKey(config: CmssyClientConfig): string {
@@ -53,9 +53,12 @@ export async function cachedWorkspaceId(
   // A caller may cancel only its own request. Share completed IDs, but never
   // attach another caller to a transport controlled by an AbortSignal.
   if (options.signal) {
+    const cache = workspaceIdCache;
     const id = await resolveWorkspaceId(config, options);
     options.signal.throwIfAborted();
-    primeWorkspaceId(config, id);
+    if (cache === workspaceIdCache && cache.get(key) === existing) {
+      primeWorkspaceId(config, id);
+    }
     return id;
   }
   const lookup = pending.get(key);
@@ -76,6 +79,7 @@ export function primeWorkspaceId(
   workspaceId: string,
 ): void {
   const key = cacheKey(config);
+  pending.delete(key);
   workspaceIdCache.delete(key);
   if (workspaceIdCache.size >= MAX_ENTRIES) {
     const oldest = workspaceIdCache.keys().next().value;
@@ -86,5 +90,5 @@ export function primeWorkspaceId(
 
 export function clearWorkspaceIdCache(): void {
   pending.clear();
-  workspaceIdCache.clear();
+  workspaceIdCache = new Map();
 }

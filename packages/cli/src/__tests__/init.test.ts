@@ -1,5 +1,7 @@
 import {
   existsSync,
+  linkSync,
+  renameSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,6 +15,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { FRAMEWORKS } from "../framework";
 import { runInit, type InitDeps } from "../init";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, linkSync: vi.fn(fs.linkSync), renameSync: vi.fn(fs.renameSync) };
+});
 
 const CLI_VERSION = (
   JSON.parse(
@@ -323,13 +330,76 @@ describe("runInit", () => {
     expect(existsSync(join(cwd, ".cmssy-backup"))).toBe(false);
   });
 
-  it("keeps dynamic metadata in the backup and carries only CSS", () => {
+  it("keeps both roots when writing an unrelated scaffold file fails", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(join(cwd, "app/page.tsx"), "current page");
+    writeFileSync(join(cwd, "app/layout.tsx"), "current layout");
+    writeFileSync(join(cwd, "services"), "a file");
+
+    expect(runInit({}, deps)).toBe(1);
+    expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current page");
+    expect(readFileSync(join(cwd, "app/layout.tsx"), "utf8")).toBe("current layout");
+    expect(existsSync(join(cwd, ".cmssy-backup"))).toBe(false);
+  });
+
+  it("leaves roots intact if another backup appears during scaffolding", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(join(cwd, "app/page.tsx"), "current page");
+    writeFileSync(join(cwd, "app/layout.tsx"), "current layout");
+    const backup = join(cwd, ".cmssy-backup/app");
+    deps.log = (line) => {
+      if (!line.includes("wrote services/pages.ts")) return;
+      mkdirSync(backup, { recursive: true });
+      writeFileSync(join(backup, "layout.tsx"), "other backup");
+    };
+
+    expect(runInit({ force: true }, deps)).toBe(1);
+    expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current page");
+    expect(readFileSync(join(cwd, "app/layout.tsx"), "utf8")).toBe("current layout");
+    expect(readFileSync(join(backup, "layout.tsx"), "utf8")).toBe("other backup");
+    expect(existsSync(join(backup, "page.tsx"))).toBe(false);
+  });
+
+  it("preserves an editor's atomic save during root relocation", async () => {
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    const layout = join(cwd, "app/layout.tsx");
+    const edit = join(cwd, "app/edited.tsx");
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(layout, "old layout");
+    writeFileSync(edit, "new layout");
+    // Interleave the editor's save just before the original is removed.
+    vi.mocked(linkSync).mockImplementationOnce((from, to) => {
+      fs.linkSync(from, to);
+      fs.renameSync(edit, layout);
+    });
+    vi.mocked(renameSync).mockImplementationOnce((from, to) => {
+      fs.renameSync(edit, layout);
+      fs.renameSync(from, to);
+    });
+    try {
+      expect(runInit({}, deps)).toBe(0);
+      expect(readFileSync(join(cwd, ".cmssy-backup/app/layout.tsx"), "utf8")).toBe("new layout");
+      expect(existsSync(layout)).toBe(false);
+    } finally {
+      vi.mocked(linkSync).mockReset().mockImplementation(fs.linkSync);
+      vi.mocked(renameSync).mockReset().mockImplementation(fs.renameSync);
+    }
+  });
+
+  it.each([
+    "{ title: site.name };",
+    "{ default: { title: 'Shop' } }\n  .default;",
+    "{ title: 'Shop' }\n  && site.metadata;",
+  ])("keeps dynamic metadata in the backup and carries only CSS (%s)", (expression) => {
     const { deps, cwd, lines } = makeApp({ dependencies: { next: "^16.0.0" } });
     mkdirSync(join(cwd, "app"));
     const source = [
       'import "./globals.css";',
       'import { site } from "./config";',
-      "export const metadata = { title: site.name };",
+      `export const metadata = ${expression}`,
     ].join("\n");
     writeFileSync(join(cwd, "app/layout.tsx"), source);
 

@@ -31,7 +31,8 @@ import {
   describeRelocation,
   patchCmssyLayout,
   relocateNextRootFiles,
-  type RelocatedNextRoot,
+  planNextRootFiles,
+  type NextRootPlan,
 } from "./next-root";
 
 const ASSETS_DIR = fileURLToPath(new URL("../assets/init", import.meta.url));
@@ -249,13 +250,10 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
       }),
     );
 
-    const relocated: RelocatedNextRoot =
+    const plan: NextRootPlan =
       framework.name === "next"
-        ? relocateNextRootFiles(root, nextSrcPrefix(root), options.force)
-        : { moved: [], layout: null };
-    for (const line of describeRelocation(relocated, nextSrcPrefix(root))) {
-      log(formatResult({ status: "ok", message: line }));
-    }
+        ? planNextRootFiles(root, nextSrcPrefix(root), options.force)
+        : { moved: [], layout: null, routes: [] };
 
     const written: string[] = [];
     const skipped: string[] = [];
@@ -276,11 +274,11 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
       written.push(file.target);
       log(formatResult({ status: "ok", message: `wrote ${file.target}` }));
       log(`    ${file.purpose}`);
-      if (relocated.layout && file.target.endsWith("/layout.tsx")) {
+      if (plan.layout && file.target.endsWith("/layout.tsx")) {
         patchCmssyLayout(
           root,
           file.target,
-          relocated.layout,
+          plan.layout,
           `${nextSrcPrefix(root)}app`,
         );
       }
@@ -319,6 +317,11 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
           message: `added ${added.join(", ")} to package.json`,
         }),
       );
+    }
+
+    relocateNextRootFiles(root, plan, written);
+    for (const line of describeRelocation(plan, nextSrcPrefix(root))) {
+      log(formatResult({ status: "ok", message: line }));
     }
 
     for (const note of [
