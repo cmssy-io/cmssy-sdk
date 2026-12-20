@@ -7,6 +7,8 @@ import { transform as transformV8 } from "./v8";
 import { transform as transformV9 } from "./v9";
 import { transform as transformV12 } from "./v12";
 import { transform as transformV15 } from "./v15";
+import { transform as transformV20 } from "./v20";
+import type { TransformResult } from "./v8";
 
 const TRANSFORMS = {
   v5: transformV5,
@@ -15,6 +17,7 @@ const TRANSFORMS = {
   v9: transformV9,
   v12: transformV12,
   v15: transformV15,
+  v20: transformV20,
 };
 type Version = keyof typeof TRANSFORMS;
 
@@ -25,6 +28,7 @@ const PREVIOUS_MAJOR: Record<Version, string> = {
   v9: "8.x",
   v12: "11.x",
   v15: "14.x",
+  v20: "19.x",
 };
 
 const MIGRATION_GUIDE: Record<Version, string> = {
@@ -34,6 +38,7 @@ const MIGRATION_GUIDE: Record<Version, string> = {
   v9: "https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/migrations/v8-to-v9.md",
   v12: "https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/migrations/v11-to-v12.md",
   v15: "https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/migrations/v14-to-v15.md",
+  v20: "https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/migrations/v19-to-v20.md",
 };
 
 const SKIP = new Set(["node_modules", "dist", "build", "out", "coverage"]);
@@ -62,7 +67,7 @@ async function main(): Promise<void> {
   const version = args[0] as Version;
   const transform = TRANSFORMS[version];
   if (!transform) {
-    console.error("usage: cmssy-codemod v5|v7|v8|v9|v12|v15 [path] [--dry]");
+    console.error("usage: cmssy-codemod v5|v7|v8|v9|v12|v15|v20 [path] [--dry]");
     process.exitCode = 1;
     return;
   }
@@ -79,15 +84,11 @@ async function main(): Promise<void> {
 
   for (const file of files) {
     const source = await readFile(file, "utf8");
-    const { code, changed, notes } = transform(source) as {
-      code: string;
-      changed: boolean;
-      notes?: string[];
-    };
+    const { code, changed, notes }: TransformResult = transform(source, file);
     if (notes && notes.length > 0) manual.push({ file, notes });
     if (!changed) continue;
     touched.push(file);
-    if (code.includes('from "@cmssy/core"')) needsCore = true;
+    if (/\bfrom\s*["']@cmssy\/core["']/.test(code)) needsCore = true;
     if (!dry) await writeFile(file, code);
   }
 
@@ -117,7 +118,7 @@ async function main(): Promise<void> {
 
   if (needsCore && !(await dependsOnCore(target))) {
     console.log(
-      "\nYour code now imports @cmssy/core, which you do not depend on yet:\n" +
+      `\nYour code ${dry ? "would import" : "now imports"} @cmssy/core, which you do not depend on yet:\n` +
         "  npm install @cmssy/core   (or pnpm add / yarn add)",
     );
   }
