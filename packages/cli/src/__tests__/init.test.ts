@@ -1,4 +1,6 @@
 import {
+  accessSync,
+  constants,
   existsSync,
   unlinkSync,
   symlinkSync,
@@ -20,7 +22,11 @@ import { cliTag, runInit, type InitDeps } from "../init";
 
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
-  return { ...fs, renameSync: vi.fn(fs.renameSync) };
+  return {
+    ...fs,
+    accessSync: vi.fn(fs.accessSync),
+    renameSync: vi.fn(fs.renameSync),
+  };
 });
 
 const CLI_VERSION = (
@@ -415,6 +421,69 @@ describe("runInit", () => {
     rmdirSync(join(cwd,"eslint.config.mjs"));
     expect(runInit({moveRoot:true},deps)).toBe(0);
   });
+
+  it.each(["directory", "symlink to a directory"])(
+    "rejects a scaffold %s before writing files or relocating roots",
+    (kind) => {
+      const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+      mkdirSync(join(cwd, "app"));
+      writeFileSync(join(cwd, "app/page.tsx"), "current");
+      const target = join(cwd, "cmssy.config.ts");
+      if (kind === "directory") mkdirSync(target);
+      else symlinkSync("app", target);
+      expect(runInit({}, deps)).toBe(1);
+      expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current");
+      expect(existsSync(join(cwd, ".env.example"))).toBe(false);
+      expect(existsSync(join(cwd, ".cmssy-backup"))).toBe(false);
+    },
+  );
+
+  it("checks writability only for the selected ESLint config that needs patching", async () => {
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    const target = join(cwd, "eslint.config.js");
+    const original = "export default [];\n";
+    writeFileSync(target, original);
+    mkdirSync(join(cwd, "eslint.config.mjs"));
+    vi.mocked(accessSync).mockImplementation((path, mode) => {
+      if (path === target && ((mode ?? 0) & constants.W_OK) !== 0)
+        throw new Error("read-only");
+      fs.accessSync(path, mode);
+    });
+    try {
+      expect(runInit({}, deps)).toBe(1);
+      expect(readFileSync(target, "utf8")).toBe(original);
+      expect(existsSync(join(cwd, "app/[[...path]]/page.tsx"))).toBe(false);
+      writeFileSync(target, 'import cmssy from "@cmssy/eslint-plugin";\n');
+      expect(runInit({}, deps)).toBe(0);
+    } finally {
+      vi.mocked(accessSync).mockReset().mockImplementation(fs.accessSync);
+    }
+  });
+
+  it.each(["create", "patch"])(
+    "does not %s ESLint config when scaffolding fails",
+    (action) => {
+      const { deps, cwd } = makeApp({
+        dependencies: { next: "^16.0.0" },
+        devDependencies: { eslint: "^9" },
+      });
+      const target = join(cwd, "eslint.config.mjs");
+      const original = "export default [];\n";
+      if (action === "patch") writeFileSync(target, original);
+      deps.log = (line) => {
+        if (line.includes("wrote .env.example"))
+          writeFileSync(join(cwd, "services"), "blocked");
+      };
+      expect(runInit({}, deps)).toBe(1);
+      if (action === "patch")
+        expect(readFileSync(target, "utf8")).toBe(original);
+      else expect(existsSync(target)).toBe(false);
+      expect(
+        readPkg(cwd).devDependencies?.["@cmssy/eslint-plugin"],
+      ).toBeUndefined();
+    },
+  );
 
   it("skips symlinked scaffold files without writing through them", () => {
     const {cwd,deps}=makeApp({dependencies:{astro:"^5.0.0"}});

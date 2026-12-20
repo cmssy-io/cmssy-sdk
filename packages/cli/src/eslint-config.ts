@@ -1,4 +1,11 @@
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import type { PreflightResult } from "@cmssy/core/preflight";
@@ -264,6 +271,7 @@ export function wireEslintConfig(
   root: string,
   pkg: PackageManifest,
   asset: string,
+  mode: "check" | "write" = "write",
 ): EslintWiring {
   const flat = findFile(root, FLAT_CONFIGS);
   const legacy = findFile(root, LEGACY_CONFIGS);
@@ -297,7 +305,12 @@ export function wireEslintConfig(
   }
 
   if (!flat) {
-    copyFileSync(asset, join(root, ESLINT_CONFIG_FILE));
+    if (mode === "check") {
+      accessSync(asset, constants.R_OK);
+      accessSync(root, constants.W_OK);
+    } else {
+      copyFileSync(asset, join(root, ESLINT_CONFIG_FILE));
+    }
     return { written: ESLINT_CONFIG_FILE, dependency: true, notes: [] };
   }
 
@@ -333,6 +346,7 @@ export function wireEslintConfig(
     };
   }
 
-  writeFileSync(join(root, flat), patched);
+  if (mode === "check") accessSync(join(root, flat), constants.W_OK);
+  else writeFileSync(join(root, flat), patched);
   return { patched: flat, dependency: true, notes: [] };
 }

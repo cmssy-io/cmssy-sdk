@@ -37,7 +37,7 @@ const TTL_MS = 60_000;
 interface WorkspaceSlot {
   revision: number;
   value?: { id: string; expires: number; revision: number };
-  pending?: Promise<string>;
+  pending?: { revision: number; promise: Promise<string> };
 }
 const workspaceIdCache = new Map<string, WorkspaceSlot>();
 
@@ -60,10 +60,12 @@ export function beginWorkspaceIdLookup(config: CmssyClientConfig) {
   const revision = ++slot.revision;
   return {
     slot,
+    revision,
     commit(id: string) {
       // Only successful lookups supersede previous requests.
       if (!slot.value || revision > slot.value.revision) {
         slot.value = { id, revision, expires: Date.now() + TTL_MS };
+        if (slot.pending && slot.pending.revision < revision) delete slot.pending;
       }
     },
   };
@@ -78,17 +80,17 @@ export async function cachedWorkspaceId(
   if (existing?.value && existing.value.expires > Date.now())
     return existing.value.id;
   // Never attach another caller to a transport controlled by an AbortSignal.
-  if (!options.signal && existing?.pending) return existing.pending;
-  const { slot, commit } = beginWorkspaceIdLookup(config);
+  if (!options.signal && existing?.pending) return existing.pending.promise;
+  const { slot, revision, commit } = beginWorkspaceIdLookup(config);
   const fresh = resolveWorkspaceId(config, options);
-  if (!options.signal) slot.pending = fresh;
+  if (!options.signal) slot.pending = { revision, promise: fresh };
   try {
     const id = await fresh;
     options.signal?.throwIfAborted();
     commit(id);
     return id;
   } finally {
-    if (slot.pending === fresh) delete slot.pending;
+    if (slot.pending?.promise === fresh) delete slot.pending;
   }
 }
 
