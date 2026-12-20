@@ -20,31 +20,31 @@ function paint(node: Element | null, switching?: ReadonlySet<Element>): Paint {
   let current: Element | null = node;
   while (current) {
     const style = getComputedStyle(current);
-    if (style.display === "none") return NOT_LAID_OUT;
     const own = Number.parseFloat(style.opacity);
-    // Estimate a settled transition only for a visually affected element.
-    // An ARIA-only toggle on a visible element does not change its weight.
-    if (switching?.has(current) && (style.visibility === "hidden" || own < 1)) {
-      if (current.getAttribute("aria-hidden") === "true") return NOT_LAID_OUT;
+    const hidden = current.getAttribute("aria-hidden") === "true";
+    // Visibility is inherited. A decorative image can be hidden solely
+    // because an unmarked ancestor never became visible.
+    const hiddenHere =
+      style.visibility === "hidden" &&
+      (!current.matches(MEDIA) ||
+        ((current instanceof HTMLElement || current instanceof SVGElement) &&
+          current.style.visibility === "hidden") ||
+        !current.parentElement ||
+        getComputedStyle(current.parentElement).visibility !== "hidden");
+    const concealed = hiddenHere || own <= TRANSPARENT;
+    // Only the incoming panel can recover before CSS catches up.
+    // Always retain the constraints imposed by its ancestors.
+    if (
+      switching?.has(current) &&
+      !hidden &&
+      (concealed || style.display === "none")
+    ) {
       opacity = 1;
       current = current.parentElement;
       continue;
     }
+    if (style.display === "none" || (hidden && concealed)) return NOT_LAID_OUT;
     if (style.visibility === "hidden") opacity = 0;
-    // A hidden panel may still occupy space to keep tabs or slides the
-    // same height. ARIA alone says nothing about visual presentation.
-    if (current.getAttribute("aria-hidden") === "true") {
-      // Visibility is inherited. An ancestor stuck in its initial state
-      // can hide a perfectly ordinary decorative SVG.
-      const hiddenHere =
-        style.visibility === "hidden" &&
-        (!current.matches(MEDIA) ||
-          ((current instanceof HTMLElement || current instanceof SVGElement) &&
-            current.style.visibility === "hidden") ||
-          !current.parentElement ||
-          getComputedStyle(current.parentElement).visibility !== "hidden");
-      if (hiddenHere || own <= TRANSPARENT) return NOT_LAID_OUT;
-    }
     if (Number.isFinite(own)) opacity *= own;
     if (current === document.documentElement) break;
     current = current.parentElement;
