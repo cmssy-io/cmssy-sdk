@@ -24,6 +24,7 @@ export function useInvisibleBlocks(
     const observed = new WeakSet<Element>();
     const inView = new WeakSet<Element>();
     const suspects = new WeakSet<Element>();
+    const deferred = new WeakSet<Element>();
     const invisible = new Map<string, InvisibleBlock>();
     let reported = "";
 
@@ -54,6 +55,7 @@ export function useInvisibleBlocks(
       if (!el.isConnected || !blockId || !blockType) return;
       const paint = blockPaint(el);
       if (paint === "painted") {
+        deferred.delete(el);
         suspects.delete(el);
         invisible.delete(blockId);
         flush();
@@ -80,6 +82,7 @@ export function useInvisibleBlocks(
               clearTimeout(pending);
               timers.delete(entry.target);
             }
+            deferred.delete(entry.target);
             inView.delete(entry.target);
             suspects.delete(entry.target);
             continue;
@@ -115,13 +118,16 @@ export function useInvisibleBlocks(
       for (const el of changed) {
         if (timers.has(el)) {
           if (!suspects.has(el)) continue;
-          // Keep the original deadline only when the block still fails
-          // even if the switching panels were fully visible.
-          if (
-            blockPaint(el) !== "painted" &&
-            blockPaint(el, switching) !== "painted"
-          )
-            continue;
+          // A real recovery always ends the suspicion. Allow only one
+          // speculative extension until a real sample paints or we leave
+          // the viewport, so a repeating transition cannot starve the check.
+          if (blockPaint(el) === "painted") {
+            deferred.delete(el);
+          } else {
+            if (deferred.has(el) || blockPaint(el, switching) !== "painted")
+              continue;
+            deferred.add(el);
+          }
           clearTimeout(timers.get(el));
         }
         suspects.delete(el);
@@ -150,6 +156,7 @@ export function useInvisibleBlocks(
         if (reported || suspects.has(el)) {
           const paint = blockPaint(el);
           if (paint === "painted") {
+            deferred.delete(el);
             suspects.delete(el);
             invisible.delete(blockId);
           } else if (reported) {

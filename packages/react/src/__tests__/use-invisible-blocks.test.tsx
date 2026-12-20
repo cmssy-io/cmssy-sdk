@@ -396,6 +396,34 @@ describe("useInvisibleBlocks", () => {
     ]);
   });
 
+  it("bounds speculative delays from repeatedly opening hidden tooltips", async () => {
+    const block = blockMarkup("opacity:0");
+    block.firstElementChild!.innerHTML = "<p>A</p><p>B</p><p>C</p>";
+    const tip = document.createElement("span");
+    tip.textContent = "Tip";
+    tip.style.display = "none";
+    tip.setAttribute("aria-hidden", "true");
+    block.appendChild(tip);
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    for (let i = 0; i < 4; i++) {
+      act(() => vi.advanceTimersByTime(2700));
+      await act(async () => {
+        tip.removeAttribute("aria-hidden");
+      });
+      tip.style.display = "block";
+      act(() => vi.advanceTimersByTime(300));
+      tip.style.display = "none";
+      await act(async () => {
+        tip.setAttribute("aria-hidden", "true");
+      });
+    }
+    expect(report).toHaveBeenLastCalledWith([
+      { blockId: "b1", blockType: "hero", reason: "transparent" },
+    ]);
+  });
+
   it("does not postpone diagnosis while decorative ARIA changes repeat", async () => {
     const block = blockMarkup("opacity:0");
     const icon = document.createElement("i");
