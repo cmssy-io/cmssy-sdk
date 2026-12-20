@@ -100,6 +100,6 @@ merchant's. See [Reverse charge and VAT exemptions](docs/auth/member-auth.md#rev
   `pages.getById` for published blocks. Its navigation needs translation maps
   and batches of 100, so it uses a typed `public.page.byType` document.
 
-Keep the CLI and runtime packages on the same release. The v20 beta uses
-the `next` tag. See [migration steps](docs/migrations/v19-to-v20.md) for
-exact beta and stable versions.
+Keep the CLI and runtime packages on the same release. The
+[migration guide](docs/migrations/v19-to-v20.md) shows the required import
+changes and how to preview them with the codemod.
