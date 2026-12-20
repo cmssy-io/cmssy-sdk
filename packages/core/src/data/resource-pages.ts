@@ -87,6 +87,11 @@ type PageOptions<T, K extends keyof T & string> = RequestOptions & {
         sort?: PageSort | FieldSort<SortKey<T[K]>>;
       }
   );
+// A parent alone may contain unrelated page types, even when only one
+// page schema was generated. Narrow custom fields only for an explicit type.
+type Fields<T, K extends keyof T> = [K] extends [never]
+  ? Record<string, unknown>
+  : Partial<DataOf<T[K]>>;
 export interface PageItem<F = Record<string, unknown>> extends Omit<
   Row,
   "displayName" | "seoTitle" | "seoDescription"
@@ -145,9 +150,9 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       }),
     );
   }
-  async function list<K extends keyof T & string>(
+  async function list<K extends keyof T & string = never>(
     options: PageOptions<T, K>,
-  ): Promise<ListResult<PageItem<Partial<DataOf<T[K]>>>>> {
+  ): Promise<ListResult<PageItem<Fields<T, K>>>> {
     const { parent, type, offset = 0, search, filter } = options;
     if (!parent && !type)
       throw new TypeError("cmssy: pages.list requires a parent or type");
@@ -211,13 +216,13 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       ),
       fields: Object.fromEntries(
         row.customFields.map((f) => [f.fieldKey, f.value]),
-      ) as Partial<DataOf<T[K]>>,
+      ) as Fields<T, K>,
     }));
     return nextPage({ ...result, items, nextCursor: null }, () =>
       list<K>({ ...options, offset: offset + items.length }),
     );
   }
-  function all<K extends keyof T & string>(options: PageOptions<T, K>) {
+  function all<K extends keyof T & string = never>(options: PageOptions<T, K>) {
     return iterate(() => list<K>(options));
   }
   return { get, getById, list, iterate: all, published };

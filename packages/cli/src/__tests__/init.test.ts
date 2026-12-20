@@ -431,7 +431,7 @@ describe("runInit", () => {
       const target = join(cwd, "cmssy.config.ts");
       if (kind === "directory") mkdirSync(target);
       else symlinkSync("app", target);
-      expect(runInit({}, deps)).toBe(1);
+      expect(runInit({ moveRoot:true }, deps)).toBe(1);
       expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current");
       expect(existsSync(join(cwd, ".env.example"))).toBe(false);
       expect(existsSync(join(cwd, ".cmssy-backup"))).toBe(false);

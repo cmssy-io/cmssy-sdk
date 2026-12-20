@@ -282,6 +282,11 @@ async function consumer() {
   const rawAsText: string | undefined = product?.data.related?.[0]?.data.title;
   const pages = await cms.pages.list({ type: "case-study", filter: { featured: true } });
   const industry: string | undefined = pages.items[0]?.fields.industry;
+  const mixed = await cms.pages.list({ parent: "/blog" });
+  // @ts-expect-error a parent can include unrelated page types
+  const unchecked: string | undefined = mixed.items[0]?.fields.industry;
+  // @ts-expect-error page sort has exactly one field, including built-ins
+  cms.pages.list({type:"case-study",sort:{industry:"desc",order:"asc"}});
   // @ts-expect-error no known models in an empty workspace
   createClient<EmptyModels>(config).records.list("foo");
   // @ts-expect-error no fields on an empty model

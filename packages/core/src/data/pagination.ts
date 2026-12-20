@@ -16,7 +16,7 @@ export function deliverySort(
     entries.length !== 1 ||
     !first ||
     !first[0] ||
-    (first[1]!=="asc" && first[1]!=="desc")
+    (first[1] !== "asc" && first[1] !== "desc")
   )
     throw new TypeError("cmssy: sort needs a single field and direction");
   return `${first[0]}_${first[1]}`;
