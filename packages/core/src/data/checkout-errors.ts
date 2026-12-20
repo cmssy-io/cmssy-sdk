@@ -1,4 +1,5 @@
 import { cartCurrencyReasonValues } from "@cmssy/types";
+import { isCmssyError } from "./delivery-runtime";
 import { CmssyGraphqlError } from "./http";
 import {
   priceWithheldReasonValues,
@@ -38,11 +39,17 @@ export interface CmssyQuantityRuleViolation {
 const REASONS: ReadonlySet<string> = new Set(checkoutErrorReasonValues);
 const QUANTITY_REASONS: ReadonlySet<string> = new Set(quantityRuleReasonValues);
 
+// The resource client normalizes transport failures. The low-level GraphQL
+// client still throws CmssyGraphqlError directly.
+function graphqlEntries(error: unknown) {
+  const cause = isCmssyError(error) ? error.cause : error;
+  return cause instanceof CmssyGraphqlError ? cause.errors : [];
+}
+
 export function checkoutErrorReason(
   error: unknown,
 ): CmssyCheckoutErrorReason | undefined {
-  if (!(error instanceof CmssyGraphqlError)) return undefined;
-  for (const entry of error.errors) {
+  for (const entry of graphqlEntries(error)) {
     const reason = entry.extensions?.reason;
     if (typeof reason === "string" && REASONS.has(reason)) {
       return reason as CmssyCheckoutErrorReason;
@@ -52,8 +59,7 @@ export function checkoutErrorReason(
 }
 
 export function checkoutErrorItemId(error: unknown): string | undefined {
-  if (!(error instanceof CmssyGraphqlError)) return undefined;
-  for (const entry of error.errors) {
+  for (const entry of graphqlEntries(error)) {
     const ext = entry.extensions;
     if (!ext || typeof ext.reason !== "string" || !REASONS.has(ext.reason)) {
       continue;
@@ -70,8 +76,7 @@ function isCount(value: unknown): value is number {
 export function quantityRuleViolation(
   error: unknown,
 ): CmssyQuantityRuleViolation | undefined {
-  if (!(error instanceof CmssyGraphqlError)) return undefined;
-  for (const entry of error.errors) {
+  for (const entry of graphqlEntries(error)) {
     const ext = entry.extensions;
     if (!ext || typeof ext.reason !== "string") continue;
     if (!QUANTITY_REASONS.has(ext.reason)) continue;
@@ -116,8 +121,7 @@ const WITHHELD_REASONS: ReadonlySet<string> = new Set(
 export function channelRefusal(
   error: unknown,
 ): CmssyChannelRefusal | undefined {
-  if (!(error instanceof CmssyGraphqlError)) return undefined;
-  for (const entry of error.errors) {
+  for (const entry of graphqlEntries(error)) {
     const ext = entry.extensions;
     if (!ext || typeof ext.channel !== "string") continue;
     if (typeof ext.reason === "string" && WITHHELD_REASONS.has(ext.reason)) {

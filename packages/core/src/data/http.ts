@@ -12,6 +12,7 @@ export class CmssyRequestError extends Error {
     status: number,
     retryAfterMs?: number,
     waitedMs?: number,
+    readonly requestId?: string,
   ) {
     super(message);
     this.name = "CmssyRequestError";
@@ -294,7 +295,11 @@ export class CmssyGraphqlError extends Error {
   readonly code: string | undefined;
   readonly reason: string | undefined;
 
-  constructor(message: string, errors: ReadonlyArray<CmssyGraphqlErrorEntry>) {
+  constructor(
+    message: string,
+    errors: ReadonlyArray<CmssyGraphqlErrorEntry>,
+    readonly requestId?: string,
+  ) {
     super(message);
     this.name = "CmssyGraphqlError";
     this.errors = errors;
@@ -371,6 +376,7 @@ export async function postGraphql<
       response.status,
       asked ?? undefined,
       waitedMs > 0 ? waitedMs : undefined,
+      response.headers?.get("x-request-id") ?? undefined,
     );
   }
 
@@ -380,6 +386,13 @@ export async function postGraphql<
   } catch {
     throw new Error(`cmssy: invalid JSON response from the ${options.label}`);
   }
+  if (
+    !json ||
+    typeof json !== "object" ||
+    (!json.data && !json.errors?.length)
+  ) {
+    throw new Error(`cmssy: missing data from the ${options.label}`);
+  }
   if (json.errors && json.errors.length > 0) {
     const message = json.errors
       .map((error) => error.message ?? "GraphQL error")
@@ -387,6 +400,7 @@ export async function postGraphql<
     throw new CmssyGraphqlError(
       `cmssy: ${options.label} error - ${message}`,
       json.errors,
+      response.headers?.get("x-request-id") ?? undefined,
     );
   }
   return json.data as Result;

@@ -1,0 +1,257 @@
+import { describe, expect, it } from "vitest";
+import {
+  createClient,
+  isCmssyError,
+  typedOperation,
+  type FetchLike,
+} from "../index";
+
+interface Models {
+  article: {
+    data: { title: string; author?: string };
+    filter: { title?: string };
+    sort: "title";
+    relations: { author: "person" };
+  };
+  person: {
+    data: { name: string };
+    filter: { name?: string };
+    sort: "name";
+    relations: {};
+  };
+}
+
+const config = { org: "acme", workspaceSlug: "blog" };
+function fixture() {
+  const calls: Array<{
+    url: string;
+    query: string;
+    variables: Record<string, unknown>;
+  }> = [];
+  const fetch: FetchLike = async (url, init) => {
+    const { query, variables } = JSON.parse(init.body);
+    calls.push({ url, query, variables });
+    const id = variables.after ? "2" : "1";
+    const item = { id, modelId: "posts", data: { title: variables.locale } };
+    const records = {
+      items: [item],
+      total: 2,
+      hasMore: id === "1",
+      nextCursor: id === "1" ? "after1" : null,
+    };
+    const byType = {
+      items: [
+        {
+          id,
+          displayName: { pl: "Tytuł", en: "Title" },
+          customFields: [{ fieldKey: "featured", value: true }],
+        },
+      ],
+      hasMore: false,
+      total: 1,
+    };
+    const data = {
+      public: {
+        siteConfig: {
+          workspaceId: "demo",
+          defaultLanguage: "en",
+          enabledLanguages: ["en", "pl"],
+        },
+        page: { byType },
+        model: {
+          records,
+          recordsByIds: [item],
+          definitions: [{ id: "posts", slug: "article" }],
+        },
+      },
+    };
+    return { ok: true, status: 200, json: async () => ({ data }) };
+  };
+  return {
+    calls,
+    cms: createClient<Models>({ ...config, fetch, locale: "en" }),
+  };
+}
+
+describe("delivery client", () => {
+  it("binds a workspace and keeps locale and preview on the derived client", async () => {
+    const { cms, calls } = fixture();
+    const draft = cms.with({
+      locale: "pl",
+      preview: true,
+      draftSecret: "preview",
+    });
+    const first = await draft.records.list("article", {
+      sort: { title: "asc" },
+      filter: { title: "hi" },
+    });
+    expect(first.items[0]?.data.title).toBe("pl");
+    expect((await first.next())?.items[0]?.id).toBe("2");
+    expect(
+      (await cms.records.findOne("article", { filter: { title: "test" } }))
+        ?.data.title,
+    ).toBe("en");
+    const reads = calls.filter((c) => c.query.includes("modelSlug:"));
+    expect(reads.map((c) => c.variables.previewSecret)).toEqual([
+      "preview",
+      "preview",
+      null,
+    ]);
+    expect(reads[1]?.variables).toMatchObject({
+      after: "after1",
+      sort: "title_asc",
+      workspaceId: "demo",
+    });
+    expect(reads[2]?.query).toMatch(/limit:\s*1\b/);
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(
+      Array(calls.length).fill("/public/acme/blog/graphql"),
+    );
+  });
+  it("iterates every cursor once and checks the requested model on an id read", async () => {
+    const { cms } = fixture();
+    const ids = [];
+    for await (const row of cms.records.iterate("article")) ids.push(row.id);
+    expect(ids).toEqual(["1", "2"]);
+    expect(await cms.records.get("person", "1")).toBeNull();
+    expect((await cms.records.get("article", "1"))?.data.title).toBe("en");
+  });
+  it("resolves page text and translates typed custom filters to delivery variables", async () => {
+    const { cms, calls } = fixture();
+    const result = await cms.pages.list({
+      type: "article",
+      filter: { featured: true },
+      locale: "pl",
+    });
+    expect(result.items[0]?.displayName).toBe("Tytuł");
+    expect(result.items[0]?.fields.featured).toBe(true);
+    expect(
+      calls.find((c) => c.query.includes("byType("))?.variables
+        .customFieldFilters,
+    ).toEqual([{ fieldKey: "featured", value: true }]);
+    expect(await result.next()).toBeNull();
+  });
+  it("never retries a form write, preserving the rate limit and request id", async () => {
+    let attempts = 0;
+    const cms = createClient({
+      ...config,
+      fetch: async () => {
+        attempts++;
+        return new Response("busy", {
+          status: 429,
+          headers: { "x-request-id": "req1" },
+        });
+      },
+    });
+    const e: unknown = await cms.forms
+      .submit("form", { name: "Ann" })
+      .catch((error) => error);
+    expect(attempts).toBe(1);
+    expect(isCmssyError(e, "RATE_LIMITED")).toBe(true);
+    expect(e).toMatchObject({ status: 429, requestId: "req1" });
+  });
+  it("supports typed GraphQL with a scoped variable", async () => {
+    const { cms, calls } = fixture();
+    const doc = typedOperation<
+      { public: { siteConfig: { workspaceId: string } } },
+      { workspaceSlug: string }
+    >(
+      "query Config($workspaceSlug:String!){public{siteConfig(workspaceSlug:$workspaceSlug){workspaceId}}}",
+    );
+    const data = await cms.graphql.query(doc, { workspaceSlug: "blog" });
+    expect(data.public.siteConfig.workspaceId).toBe("demo");
+    expect(calls).toHaveLength(1);
+  });
+  it("uses the workspace language across page reads and skips count for findOne", async () => {
+    const { cms, calls } = fixture();
+    await cms.pages.list({ parent: "blog" });
+    await cms.pages.list({ parent: "news" });
+    await cms.records.findOne("person");
+    expect(calls.filter((c) => c.query.includes("siteConfig("))).toHaveLength(
+      1,
+    );
+    expect(calls.at(-1)?.query).not.toMatch(/\btotal\b/);
+  });
+  it("honours cancellation even when a custom transport ignores its signal", async () => {
+    const controller = new AbortController();
+    const cms = createClient({
+      ...config,
+      fetch: async () => {
+        controller.abort();
+        return Response.json({
+          data: { public: { siteConfig: { workspaceId: "demo" } } },
+        });
+      },
+    });
+    await expect(
+      cms.site.settings({ signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+  it("does not turn a malformed payload into a retriable network error", async () => {
+    const cms = createClient({
+      ...config,
+      fetch: async () => Response.json({ data: {} }),
+    });
+    await expect(cms.site.settings()).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+      retryable: false,
+    });
+  });
+  it("preserves caller headers and binds workspace identity case insensitively", async () => {
+    const received: Record<string, string>[] = [];
+    const cms = createClient({
+      ...config,
+      headers: { "X-Trace": "one", "X-Workspace-Id": "other" },
+      fetch: async (_, init) => {
+        received.push(init.headers);
+        return Response.json({
+          data: { public: { siteConfig: { workspaceId: "demo" } } },
+        });
+      },
+    });
+    await cms
+      .with({ headers: { "X-Extra": "two" } })
+      .graphql.query(
+        "query Q($workspaceId:String!){public{model{definitions(workspaceId:$workspaceId){slug}}}}",
+      );
+    const headers = new Headers(received.at(-1));
+    expect(headers.get("x-workspace-id")).toBe("demo");
+    expect(headers.get("x-trace")).toBe("one");
+    expect(headers.get("x-extra")).toBe("two");
+  });
+  it("rejects invalid offset and built-in sort before any network call", async () => {
+    const { cms, calls } = fixture();
+    await expect(
+      cms.pages.list({ parent: "blog", offset: -1 }),
+    ).rejects.toThrow(/offset/);
+    await expect(
+      // @ts-expect-error built-in order has one direction
+      cms.pages.list({ type: "article", sort: { order: "desc" } }),
+    ).rejects.toThrow(/order/);
+    expect(calls).toHaveLength(0);
+  });
+  it("reports a missing cursor without silently replaying the first page", async () => {
+    const cms = createClient({
+      ...config,
+      fetch: async () =>
+        Response.json({
+          data: {
+            public: {
+              siteConfig: { workspaceId: "demo" },
+              model: {
+                records: {
+                  items: [{ id: "r" }],
+                  hasMore: true,
+                  nextCursor: null,
+                  total: 2,
+                },
+              },
+            },
+          },
+        }),
+    });
+    const page = await cms.records.list("articles");
+    await expect(page.next()).rejects.toMatchObject({
+      code: "PAGINATION_ERROR",
+    });
+  });
+});
