@@ -96,6 +96,7 @@ export function useInvisibleBlocks(
     // threshold. Recheck affected blocks without delaying pending checks.
     const visibility = new MutationObserver((changes) => {
       const changed = new Set<Element>();
+      const switching = new Set<Element>();
       for (const { target, oldValue } of changes) {
         if (!(target instanceof Element)) continue;
         if (
@@ -103,6 +104,7 @@ export function useInvisibleBlocks(
           (target.getAttribute("aria-hidden") === "true")
         )
           continue;
+        switching.add(target);
         for (const child of target.querySelectorAll("[data-block-id]")) {
           if (inView.has(child)) changed.add(child);
         }
@@ -112,9 +114,10 @@ export function useInvisibleBlocks(
       }
       for (const el of changed) {
         if (timers.has(el)) {
-          // A confirmation needs two consecutive failed measurements.
-          // Unrelated ARIA churn must not starve a genuinely hidden block.
-          if (!suspects.has(el) || blockPaint(el) !== "painted") continue;
+          // A fade may lag behind the ARIA change. Keep the existing
+          // confirmation only if the stable part still fails on its own.
+          if (!suspects.has(el) || blockPaint(el, switching) !== "painted")
+            continue;
           clearTimeout(timers.get(el));
         }
         suspects.delete(el);

@@ -97,6 +97,15 @@ describe("blockPaint", () => {
     expect(blockPaint(block)).toBe("painted");
   });
 
+  it("ignores an explicitly hidden image inside a hidden wrapper", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <div style="visibility:hidden"><img aria-hidden="true" style="visibility:hidden"></div>
+       </section>`,
+    );
+    expect(blockPaint(block)).toBe("painted");
+  });
+
   it("keeps an SVG in the measurement when a broken ancestor hides it", () => {
     const block = mount(
       `<section data-block-id="b1">

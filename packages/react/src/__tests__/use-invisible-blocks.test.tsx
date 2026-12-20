@@ -247,6 +247,33 @@ describe("useInvisibleBlocks", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
+  it("lets a reactivated panel settle when ARIA changes before the fade ends", async () => {
+    const block = blockMarkup("opacity:0");
+    const panel = document.createElement("div");
+    panel.setAttribute("role", "tabpanel");
+    block.firstElementChild!.before(panel);
+    panel.appendChild(block.lastElementChild!);
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(2000));
+    panel.style.opacity = "0.95";
+    await act(async () => {
+      panel.setAttribute("aria-hidden", "true");
+    });
+    act(() => vi.advanceTimersByTime(50));
+    panel.style.opacity = "0";
+    act(() => vi.advanceTimersByTime(2350));
+    panel.style.opacity = "1";
+    await act(async () => {
+      panel.removeAttribute("aria-hidden");
+    });
+    act(() => vi.advanceTimersByTime(300));
+    panel.querySelector("div")!.style.opacity = "1";
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it("does not postpone diagnosis while decorative ARIA changes repeat", async () => {
     const block = blockMarkup("opacity:0");
     const icon = document.createElement("i");

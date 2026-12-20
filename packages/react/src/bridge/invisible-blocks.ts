@@ -15,10 +15,11 @@ interface Paint {
 
 const NOT_LAID_OUT: Paint = { laidOut: false, opacity: 0 };
 
-function paint(node: Element | null): Paint {
+function paint(node: Element | null, switching?: ReadonlySet<Element>): Paint {
   let opacity = 1;
   let current: Element | null = node;
   while (current) {
+    if (switching?.has(current)) return NOT_LAID_OUT;
     const style = getComputedStyle(current);
     if (style.display === "none") return NOT_LAID_OUT;
     if (style.visibility === "hidden") opacity = 0;
@@ -31,6 +32,8 @@ function paint(node: Element | null): Paint {
       const hiddenHere =
         style.visibility === "hidden" &&
         (!current.matches(MEDIA) ||
+          ((current instanceof HTMLElement || current instanceof SVGElement) &&
+            current.style.visibility === "hidden") ||
           !current.parentElement ||
           getComputedStyle(current.parentElement).visibility !== "hidden");
       if (hiddenHere || own <= TRANSPARENT) return NOT_LAID_OUT;
@@ -72,8 +75,13 @@ function collectMedia(block: Element): Element[] {
   return media;
 }
 
-function laidOut(elements: Element[]): Paint[] {
-  return elements.map(paint).filter((state) => state.laidOut);
+function laidOut(
+  elements: Element[],
+  switching?: ReadonlySet<Element>,
+): Paint[] {
+  return elements
+    .map((el) => paint(el, switching))
+    .filter((state) => state.laidOut);
 }
 
 function textArea(el: Element): number {
@@ -90,9 +98,12 @@ function textArea(el: Element): number {
   return total;
 }
 
-function visibleCopyShare(copy: Element[]): number | null {
+function visibleCopyShare(
+  copy: Element[],
+  switching?: ReadonlySet<Element>,
+): number | null {
   const states = copy
-    .map((el) => ({ el, paint: paint(el) }))
+    .map((el) => ({ el, paint: paint(el, switching) }))
     .filter((state) => state.paint.laidOut)
     .map(({ el, paint }) => ({ paint, area: textArea(el) }));
   if (states.length === 0) return null;
@@ -111,15 +122,18 @@ function hasArea(block: Element): boolean {
 
 export type BlockPaint = "painted" | InvisibleReason;
 
-export function blockPaint(block: Element): BlockPaint {
+export function blockPaint(
+  block: Element,
+  switching?: ReadonlySet<Element>,
+): BlockPaint {
   if (block.childElementCount === 0 && !holdsText(block) && !hasArea(block)) {
-    return paint(block).laidOut ? "empty" : "painted";
+    return paint(block, switching).laidOut ? "empty" : "painted";
   }
-  const share = visibleCopyShare(collectCopy(block));
+  const share = visibleCopyShare(collectCopy(block), switching);
   if (share !== null) {
     return share >= VISIBLE_TEXT_FRACTION ? "painted" : "transparent";
   }
-  const media = laidOut(collectMedia(block));
+  const media = laidOut(collectMedia(block), switching);
   if (media.length === 0) return "painted";
   return media.some((state) => state.opacity > TRANSPARENT)
     ? "painted"
