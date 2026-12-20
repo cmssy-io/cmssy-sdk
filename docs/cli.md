@@ -15,11 +15,15 @@ and `.env.example`.
 ```bash
 npx create-next-app@latest my-site
 cd my-site
-npx @cmssy/cli@latest init
-cmssy init --dir ../my-site --force
+npx @cmssy/cli@next init
+npm install
 ```
 
 ## Running the CLI
+
+Use `npx @cmssy/cli@next` for the v20 beta and `npx @cmssy/cli@20.0.0`
+for stable v20. Use the same version for the runtime packages. Commands
+shown with `@latest` elsewhere in this guide target the stable channel.
 
 `npx @cmssy/cli@latest` always runs the current release - a bare
 `npx @cmssy/cli` can resolve to whatever version the npx cache holds, and an
@@ -60,12 +64,13 @@ then run `pnpm install` again.
    `.eslintrc`, a CommonJS config, no default export) is printed with the lines
    to paste. An app with no eslint at all gets the note, not a linter it did
    not ask for.
-5. On Next, moves the scaffold's `app/page.tsx` and `app/layout.tsx` to
-   `.cmssy-backup/` (they would shadow the catch-all and outrank the two cmssy
-   root layouts), then carries the old layout's global CSS imports (paths
-   rewritten) and its `metadata` export into BOTH cmssy root layouts. Fonts,
-   providers and anything else the old layout did are printed as yours to
-   port - to both layouts, or the editor preview renders without them.
+5. On Next, checks existing routes and backup destinations before writing.
+   The starter page and layout move to `.cmssy-backup/` after the wiring is
+   written. Custom roots require `--move-root`. An existing backup stops
+   relocation even with `--force`. Move it to a safe location first.
+   The CLI rewrites global CSS import paths and carries literal `metadata`
+   objects into both root layouts. Port dynamic metadata, providers and
+   fonts to both layouts by hand.
 6. Prints what else needs your attention: the `npx astro add react node` step
    (Astro), or an `app/routes.ts` or `app/root.tsx` it refused to overwrite
    (React Router).
@@ -75,8 +80,21 @@ then run `pnpm install` again.
    carry no comments of their own; that explanation is printed once, here, and
    the long version is [wiring](wiring.md).
 
-Flags: `--dir <path>` targets an app outside the working directory; `--force`
-overwrites existing wiring files.
+Use `--dir <path>` to target another app. `--force` overwrites existing
+wiring. Only use `--move-root` when the generated catch-all should take
+over `/`.
+
+## Check the installation
+
+```bash
+npx @cmssy/cli@next doctor
+```
+
+Run from the app directory. `doctor` checks that the declared SDK runtime
+packages are installed at matching versions, reads the organization and
+workspace from the environment, and contacts the delivery endpoint. It also
+checks `CMSSY_DRAFT_SECRET` when set. A failed check exits nonzero. The
+command leaves project files and workspace settings unchanged.
 
 ## What it writes
 
@@ -248,26 +266,38 @@ edit route keeps serving a 404, exactly as before.
 
 # `cmssy types` (@cmssy/cli)
 
-A model record comes over the wire as a JSON blob, so without this every read is
-`unknown` and every field access is a hand-written cast - `str(data.title)`,
-`data.specs as Specs`. The CMS already knows the shape. This makes it say so:
+Run the generator with `CMSSY_ORG_SLUG` and `CMSSY_WORKSPACE_SLUG` in the
+environment, `.env.local` or `.env`. By default it reads public model
+definitions and writes `cmssy/models.ts` and `cmssy/operations.graphql`.
+A new workspace with no visible models skips the models file.
 
 ```bash
-npx @cmssy/cli@latest types                  # cmssy/models.ts + cmssy/operations.graphql
-npx @cmssy/cli@latest types --out types/cms.ts
-npx @cmssy/cli@latest types --no-operations  # no codegen in this app
+npx @cmssy/cli@next types
+npx @cmssy/cli@next types --check
 ```
 
-It reads the workspace's model definitions over the **public** delivery path -
-the same `CMSSY_ORG_SLUG` / `CMSSY_WORKSPACE_SLUG` your app uses, loaded from
-`.env.local` / `.env` like `cmssy link` does. No API token, so it runs in CI.
+Import `Models` and pass it to `createClient<Models>` for typed record data,
+filters, sort keys and relation targets. The existing `CmssyModels` map
+and per-model interfaces remain available.
+
+For `PageTypes`, add `--include-pages`. Only the admin `pageType.list` query
+needs a token with `PAGE_TYPES_VIEW`. Supply it with `CMSSY_API_TOKEN` or
+`--token`. Use the same flags when checking generated files in CI.
+
+```bash
+npx @cmssy/cli@next types --include-pages
+npx @cmssy/cli@next types --include-pages --check
+```
+
+See [typed catalog reads](reference/client.md#generate-types-for-a-catalog)
+for `createClient<Models, PageTypes>` and the limits of schema inference.
 
 Flags: `--out <path>` moves the models file; `--operations-out <path>` moves the
 operations file; `--no-operations` skips it entirely; `--check` writes nothing and
 exits non-zero when either file is out of date; `--org <slug>` and
 `--workspace <slug>` override what the env files say.
 
-For a `product` model it writes:
+The legacy shape for a `product` model looks like this.
 
 ```ts
 export interface ProductData {
@@ -300,12 +330,11 @@ the build blames `@cmssy/core`.
 What the mapping preserves, and what a hand-written type usually loses:
 
 - **Required** fields are non-optional; everything else is `?`.
-- **Localized** fields are `CmssyLocalized`
-  (`Record<string, string> | string | null`), which is what the API actually
-  returns once a workspace has two languages - the single most common source of
-  `[object Object]` on a page.
-- **select / radio / multiselect** become the union of the configured options,
-  so a typo in a filter is a compile error.
+- `CmssyModels` preserves `CmssyLocalized` for translated values. The new
+  `Models` map describes localized record text as strings on direct reads
+  and allows language maps on populated records.
+- **select / radio / multiselect** preserve the configured choices. Select
+  and radio equality filters check the value against those choices.
 - **relation** is typed as the record id(s) it stores, with the target model
   named in the doc comment.
 - **object** and **repeater** fields are inlined, nested fields and all.

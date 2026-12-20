@@ -229,12 +229,105 @@ describe("generateModelTypes", () => {
 });
 
 describe("generated output compiles against the real @cmssy/core", () => {
+  it("emits lintable empty contracts and fields", () => {
+    const models=[{slug:"empty",fields:[]}];
+    const code = generate(models);
+    expect(code).not.toContain(": {};");
+    expect(code).toContain("relations: Record<never, never>");
+    expect(generate([])).not.toMatch(/interface \w+ \{\s*\}/);
+  });
+
   it("resolves every imported name to a type the package actually exports", () => {
     const dir = mkdtempSync(join(tmpdir(), "cmssy-model-types-"));
     const file = join(dir, "models.ts");
+    const types = generateModelTypes([
+      {
+        ...product,
+        productRoles: { price: "price" },
+        fields: [
+          ...product.fields,
+          { key: "warehouseUnits", type: "number" },
+          { key: "retired", type: "relation", relationTo: "model:former" },
+        ],
+      },
+      { slug: "category", fields: [{ key: "rank", type: "number" }] },
+      { slug: "empty", fields: [] },
+      { slug: "private", fields: [{ key: "secret", type: "text", hidden: true }] },
+    ], {
+      workspace: "acme",
+      pages: [{ slug: "case-study", fields: [
+        { key: "industry", type: "text" },
+        { key: "featured", type: "boolean" },
+      ] }],
+    });
+    writeFileSync(join(dir, "empty.ts"), generate([]));
     writeFileSync(
       file,
-      `${generateModelTypes([product], { workspace: "acme" })}
+      `${types}
+import { createClient } from "@cmssy/core";
+import type { Models as EmptyModels } from "./empty";
+
+const config = { org: "acme", workspaceSlug: "shop" };
+const cms = createClient<Models, PageTypes>(config);
+async function consumer() {
+  const product = await cms.records.findOne("product", {
+    filter: { unit: "kg" },
+    sort: { price: "asc" },
+    populate: ["category", "related"],
+  });
+  const title: string | undefined = product?.data.title;
+  const rank: number | undefined = product?.data.category?.data.rank;
+  const related: CmssyLocalized | undefined = product?.data.related?.[0]?.data.title;
+  // @ts-expect-error populated records retain raw translations
+  const rawAsText: string | undefined = product?.data.related?.[0]?.data.title;
+  const pages = await cms.pages.list({ type: "case-study", filter: { featured: true } });
+  const industry: string | undefined = pages.items[0]?.fields.industry;
+  // @ts-expect-error no known models in an empty workspace
+  createClient<EmptyModels>(config).records.list("foo");
+  // @ts-expect-error no fields on an empty model
+  (await cms.records.findOne("empty"))?.data.fake;
+  // @ts-expect-error unknown filter on empty model
+  cms.records.list("empty", { filter: { fake: 1 } });
+  // @ts-expect-error unknown model slug
+  cms.records.list("prodcut");
+  // @ts-expect-error localized values cannot be sorted
+  cms.records.list("product", { sort: { title: "asc" } });
+  // @ts-expect-error relation target absent from delivery
+  cms.records.list("product", { populate: ["retired"] });
+  // @ts-expect-error invalid custom field filter
+  cms.pages.list({ type: "case-study", filter: { featured: "yes" } });
+}
+const _empty: EmptyData = {};
+const _private: PrivateData = {};
+declare const row: Models["product"]["data"];
+const _title: string = row.title;
+const _typedProduct: Models["product"]["filter"] = { price: 5, unit: "kg", category: "a" };
+const _category: Models["product"]["relations"]["category"] = "category";
+const _sort: Models["category"]["sort"] = "rank";
+const _productSort: Models["product"]["sort"] = "price";
+const _filterPage: PageTypes["case-study"]["filter"] = { industry: "auto", featured: true };
+// @ts-expect-error empty models stay strict even after population
+type Unexpected = Models["empty"]["populatedData"]["fake"];
+// @ts-expect-error unknown model
+type BadSlug = Models["prodcut"];
+// @ts-expect-error prices are numbers
+const _badPrice: Models["product"]["filter"] = { price: "cheap" };
+// @ts-expect-error select values form a closed union
+const _badUnit: Models["product"]["filter"] = { unit: "bags" };
+// @ts-expect-error stored media does not support equality filters
+const _mediaFilter: Models["product"]["filter"] = { image: "id" };
+// @ts-expect-error products may use a custom inventory field
+const _inventory: Models["product"]["sort"] = "warehouseUnits";
+// @ts-expect-error localized values cannot be sorted
+const _localizedSort: Models["product"]["sort"] = "title";
+// @ts-expect-error relations cannot be sorted
+const _relationSort: Models["product"]["sort"] = "category";
+// @ts-expect-error no known target to resolve
+type Retired = Models["product"]["relations"]["retired"];
+// @ts-expect-error hidden fields stay out of public data
+type Private = Models["private"]["data"]["secret"];
+// @ts-expect-error page-specific filter
+const _badPage: PageTypes["case-study"]["filter"] = { featured: "yes" };
 const _media: CmssyMedia = {
   id: "m1",
   url: null,
@@ -267,7 +360,7 @@ void _record;
       module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler,
       baseUrl: resolve(__dirname, "../../../.."),
-      paths: { "@cmssy/core": ["packages/core/src/index.ts"] },
+      paths: { "@cmssy/core": ["packages/core/dist/index.d.ts"] },
     });
 
     const root = resolve(__dirname, "../../../..").replace(/\\/g, "/");

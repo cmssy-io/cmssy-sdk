@@ -71,6 +71,7 @@ function jsonResponse(body: unknown): Response {
 
 interface Recorded {
   url: string;
+  headers: Headers;
   body: { query: string; variables: Record<string, unknown> };
 }
 
@@ -78,6 +79,7 @@ function makeDeps(
   overrides: {
     env?: Record<string, string | undefined>;
     siteConfig?: unknown;
+    pages?: unknown;
     definitions?: unknown | ((variables: Record<string, unknown>) => unknown);
     status?: number;
     errorBody?: unknown;
@@ -97,7 +99,8 @@ function makeDeps(
     log: (line) => lines.push(line),
     fetch: (async (url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body)) as Recorded["body"];
-      calls.push({ url: String(url), body });
+      calls.push({ url: String(url), body, headers: new Headers(init.headers) });
+      if (body.query.includes("CliPageTypes")) return jsonResponse(overrides.pages);
       if (overrides.throttle && throttled < overrides.throttle.answers) {
         throttled += 1;
         return new Response("", {
@@ -138,6 +141,57 @@ function makeDeps(
 }
 
 describe("runTypes", () => {
+  it("only sends admin credentials to pageType.list and checks page drift without writes", async () => {
+    const pages = [{ slug: "blog", fields: [
+      { key: "author", type: "text" },
+      { key: "internal", type: "text", hidden: true },
+      { key: "credential", type: "password" },
+      { key: "owner", type: "relation", relationTo: "users" },
+    ] }];
+    const { deps, calls, cwd } = makeDeps({
+      pages: { data: { pageType: { list: pages } } },
+      definitions: { data: { public: { model: { definitions: [] } } } },
+    });
+    deps.env.CMSSY_API_TOKEN = "admin-token";
+    deps.env.CMSSY_API_URL = "https://local.example/graphql";
+    const options = { includePages: true, noOperations: true };
+    expect(await runTypes(options, deps)).toBe(0);
+    const admin = calls.find(({ body }) => body.query.includes("CliPageTypes"));
+    expect(admin?.url).toBe("https://local.example/graphql");
+    expect(admin?.headers.get("authorization")).toBe("Bearer admin-token");
+    expect(admin?.headers.get("x-workspace-id")).toBe("ws_1");
+    expect(calls.filter(item => item.headers.has("authorization"))).toEqual([admin]);
+    const path = join(cwd, "cmssy/models.ts");
+    const result = readFileSync(path, "utf8");
+    expect(result).toContain("export interface PageTypes");
+    expect(result).toContain("author?: string");
+    expect(result).not.toMatch(/internal|credential|owner|admin-token/);
+    expect(await runTypes({ ...options, check: true }, deps)).toBe(0);
+
+    pages[0]!.fields.push({ key: "date", type: "date" });
+    expect(await runTypes({ ...options, check: true }, deps)).toBe(1);
+    expect(readFileSync(path, "utf8")).toBe(result);
+  });
+
+  it("fails --include-pages before writing when no admin token was supplied", async () => {
+    const { deps, cwd, lines } = makeDeps();
+    expect(await runTypes({ includePages: true }, deps)).toBe(1);
+    expect(lines.join("\n")).toContain("CMSSY_API_TOKEN");
+    expect(existsSync(join(cwd, "cmssy"))).toBe(false);
+  });
+
+  it("reports missing page type permissions and preserves the generated models", async () => {
+    const { deps, cwd, lines } = makeDeps({
+      pages: { errors: [{ message: "Unauthorized", extensions: { code: "FORBIDDEN" } }] },
+    });
+    expect(await runTypes({ noOperations: true }, deps)).toBe(0);
+    const path = join(cwd, "cmssy/models.ts");
+    const before = readFileSync(path, "utf8");
+    expect(await runTypes({ includePages: true, token: "admin-token", noOperations: true }, deps)).toBe(1);
+    expect(lines.join("\n")).toContain("PAGE_TYPES_VIEW");
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
   it("repeats what the delivery API refused with, instead of blaming the slugs", async () => {
     const { deps, lines } = makeDeps({
       status: 400,
@@ -709,6 +763,22 @@ describe("runTypes", () => {
       expect(code).toBe(0);
       expect(lines.join("\n")).not.toContain("does not export");
     });
+  });
+
+  it("flags stale types after the last visible model is removed", async () => {
+    const models = [...MODELS];
+    const { deps, cwd } = makeDeps({
+      definitions: { data: { public: { model: { definitions: models } } } },
+    });
+    const output = join(cwd, "cmssy/models.ts");
+    expect(await runTypes({ noOperations: true }, deps)).toBe(0);
+    const before = readFileSync(output, "utf8");
+    models.length = 0;
+    expect(await runTypes({ check: true, noOperations: true }, deps)).toBe(1);
+    expect(readFileSync(output, "utf8")).toBe(before);
+    expect(await runTypes({ noOperations: true }, deps)).toBe(0);
+    expect(readFileSync(output, "utf8")).toContain("export type Models = Record<never, never>;");
+    expect(await runTypes({ check: true, noOperations: true }, deps)).toBe(0);
   });
 
   it("says so when the workspace has no models yet", async () => {

@@ -27,6 +27,7 @@ export interface ModelDefinition {
   name?: string | null;
   description?: string | null;
   displayField?: string | null;
+  productRoles?: { price: string } | null;
   fields: ModelFieldDefinition[];
 }
 
@@ -172,8 +173,84 @@ function objectType(
   language: string | undefined,
 ): string {
   const body = members(fields, depth, language);
-  if (!body.length) return "Record<string, unknown>";
+  if (!body.length) {
+    return depth === 0 ? "{ [key: string]: unknown }" : "Record<string, unknown>";
+  }
   return ["{", ...body, `${INDENT.repeat(depth)}}`].join("\n");
+}
+
+const PRIVATE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const COMPARABLE = new Set(["number", "boolean", "select", "radio"]);
+const PUBLIC_COLLECTIONS = new Set(["pages", "media_assets", "forms"]);
+
+// Model values are already localized by delivery. Page custom fields still
+// arrive as language maps. Admin page schemas can also include private fields.
+function deliveryFields(
+  fields: ModelFieldDefinition[],
+  page: boolean,
+  slugs: ReadonlySet<string>,
+): ModelFieldDefinition[] {
+  return fields.flatMap((field) => {
+    if (field.hidden || field.type === "password" || PRIVATE_KEYS.has(field.key)) return [];
+    const relation = field.type === "relation" || (field.type === "list" && field.itemType === "relation");
+    if (relation) {
+      const target = field.relationTo ?? "";
+      if (target.startsWith("model:")) {
+        if (!slugs.has(target.slice(6))) return [];
+      } else if (page && !PUBLIC_COLLECTIONS.has(target)) {
+        return [];
+      }
+    }
+    return [{
+      ...field,
+      localized: page && field.localized,
+      fields: field.fields && deliveryFields(field.fields, page, slugs),
+      itemFields: field.itemFields && deliveryFields(field.itemFields, page, slugs),
+    }];
+  });
+}
+
+function contract(
+  model: ModelDefinition,
+  page: boolean,
+  slugs: ReadonlySet<string>,
+  language: string | undefined,
+): string {
+  const slug = JSON.stringify(model.slug);
+  const fields = deliveryFields(model.fields, page, slugs);
+  const filters = page ? [] : ["status?: string;"];
+  const sorts = new Set(page ? ["order", "publishedAt"] : ["createdAt", "updatedAt", "status"]);
+  const relations: string[] = [];
+  const localized = new Set(model.fields.filter(field => field.localized).map(field => field.key));
+  for (const field of fields) {
+    const key = propertyKey(field.key);
+    if (!page && field.key === "status") continue;
+    if (field.type === "relation" || field.itemType === "relation") {
+      const target = field.relationTo;
+      if (target?.startsWith("model:")) {
+        filters.push(`${key}?: string;`);
+        if (!page) relations.push(`${key}: ${JSON.stringify(target.slice(6))};`);
+      }
+      continue;
+    }
+    if (!TEXTUAL.has(field.type) && !COMPARABLE.has(field.type)) continue;
+    // The delivery SDL omits the inventory role. Any other numeric product
+    // field could be the rewritten stock quantity, which rejects filters/sorts.
+    if (field.type === "number" && model.productRoles && field.key !== model.productRoles.price) continue;
+    if (page && field.localized) continue;
+    filters.push(`${key}?: ${scalarType(field)};`);
+    if (!localized.has(field.key)) sorts.add(field.key);
+  }
+
+  return [
+    `  ${propertyKey(model.slug)}: {`,
+    `    data: ${fields.length ? objectType(fields, 2, language) : "Record<never, never>"};`,
+    ...(!page ? [`    populatedData: Pick<CmssyModels[${slug}], keyof Models[${slug}]["data"]>;`] : []),
+    `    filter: ${filters.length ? `{ ${filters.join(" ")} }` : "Record<string, never>"};`,
+    `    sort: ${[...sorts].map((key) => JSON.stringify(key)).join(" | ")};`,
+    `    relations: ${relations.length ? `{ ${relations.join(" ")} }` : "Record<never, never>"};`,
+    "  };",
+  ].join("\n");
 }
 
 const PREAMBLE = `import type {
@@ -203,6 +280,7 @@ export function preambleImports(): string[] {
 export interface GenerateOptions {
   workspace: string;
   command?: string;
+  pages?: ModelDefinition[];
   /** Language the doc comments are written in; the workspace's default. */
   language?: string;
 }
@@ -257,7 +335,7 @@ export function generateModelTypes(
   blocks.push(
     "",
     "/** Every model in the workspace, by slug. */",
-    ["export interface CmssyModels {", ...mapEntries, "}"].join("\n"),
+    mapEntries.length ? ["export interface CmssyModels {", ...mapEntries, "}"].join("\n") : "export type CmssyModels = Record<never, never>;",
     "",
     "export type CmssyModelSlug = keyof CmssyModels;",
     "",
@@ -271,5 +349,22 @@ export function generateModelTypes(
     "",
   );
 
+  const slugs = new Set(sorted.map((model) => model.slug));
+  blocks.push(
+    "/** Pass to createClient<Models>() for typed delivery reads. */",
+    ...(sorted.length ? ["export interface Models {",
+    ...sorted.map((model) => contract(model, false, slugs, options.language)),
+    "}"] : ["export type Models = Record<never, never>;"]),
+    "",
+  );
+  if (options.pages) {
+    const pages = [...options.pages].sort((a, b) => a.slug.localeCompare(b.slug));
+    blocks.push(
+      ...(pages.length ? ["export interface PageTypes {",
+      ...pages.map((page) => contract(page, true, slugs, options.language)),
+      "}"] : ["export type PageTypes = Record<never, never>;"]),
+      "",
+    );
+  }
   return blocks.join("\n");
 }

@@ -1,3 +1,5 @@
+import type { ModelDefinition } from "./model-types";
+
 export const DEFAULT_ADMIN_API_URL = "https://api.cmssy.io/graphql";
 
 export interface DeniedHint {
@@ -303,4 +305,37 @@ export async function fetchBlockManifestImpact(
     denied: NEEDS_MANIFEST_WRITE_HINT,
   });
   return data.blockManifest.impact;
+}
+
+
+export const PROPERTY_FIELD_SELECTION = `
+  key label description type required localized multiple hidden
+  options { value label }
+  relationTo relationType fields itemType itemFields
+`;
+
+export const PAGE_TYPES_QUERY = `query CliPageTypes {
+  pageType {
+    list {
+      slug
+      fields { ${PROPERTY_FIELD_SELECTION} }
+    }
+  }
+}`;
+
+export async function fetchPageTypes(
+  options: AdminRequestOptions & { workspaceId: string },
+): Promise<ModelDefinition[]> {
+  const data = await adminGraphql<{ pageType: { list: ModelDefinition[] } }>(
+    PAGE_TYPES_QUERY,
+    {},
+    {
+      ...options,
+      denied: {
+        message: "cannot read page types in this workspace",
+        fix: "use a token with PAGE_TYPES_VIEW or omit --include-pages",
+      },
+    },
+  );
+  return data.pageType.list;
 }

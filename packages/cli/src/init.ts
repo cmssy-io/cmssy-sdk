@@ -42,6 +42,7 @@ const CLI_PACKAGE_JSON = fileURLToPath(
 export interface InitOptions {
   dir?: string;
   force?: boolean;
+  moveRoot?: boolean;
 }
 
 export interface InitDeps {
@@ -88,6 +89,10 @@ export function cliVersion(): string {
   return pkg.version;
 }
 
+export function cliTag(version = cliVersion()): "next" | "latest" {
+  return version.includes("-") ? "next" : "latest";
+}
+
 function sortedEntries(
   entries: Record<string, string>,
 ): Record<string, string> {
@@ -108,7 +113,7 @@ function addDependencies(
   // An exact React SDK pin cannot satisfy a newer adapter's peer range.
   // All adapters ship in lockstep. Keep missing runtime packages on that pin.
   const react = present["@cmssy/react"];
-  const runtime = react && /^19\.\d+\.\d+$/.test(react) ? react : range;
+  const runtime = react && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(react) ? react : range;
   const missing: Record<string, string> = Object.fromEntries(
     framework.dependencies.filter(absent).map((name) => [name, runtime]),
   );
@@ -251,7 +256,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
 
     const relocated: RelocatedNextRoot =
       framework.name === "next"
-        ? relocateNextRootFiles(root, nextSrcPrefix(root))
+        ? relocateNextRootFiles(root, nextSrcPrefix(root), options)
         : { moved: [], layout: null };
     for (const line of describeRelocation(relocated, nextSrcPrefix(root))) {
       log(formatResult({ status: "ok", message: line }));
@@ -340,7 +345,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
     log("Next steps:");
     let step = 1;
     if (added.length > 0) log(`  ${step++}. ${detectInstallCommand(root)}`);
-    log(`  ${step++}. npx @cmssy/cli@latest link --token cs_...`);
+    log(`  ${step++}. npx @cmssy/cli@${cliTag()} link --token cs_...`);
     const registry = frameworkFiles(framework, root).find((file) =>
       file.target.endsWith("cmssy/blocks.ts"),
     );

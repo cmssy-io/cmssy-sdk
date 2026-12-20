@@ -1,15 +1,16 @@
 import { Kind, parse } from "graphql";
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync, closeSync, constants, fstatSync, ftruncateSync, openSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  chmodSync, closeSync, constants, existsSync, fstatSync, ftruncateSync, openSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
 
 import { DEFAULT_CMSSY_API_URL, createRetryingFetch } from "@cmssy/core";
 
-import { CliError } from "./admin-client";
-import { cliVersion } from "./init";
+import { CliError, fetchPageTypes, PROPERTY_FIELD_SELECTION } from "./admin-client";
+import { installedPackage } from "./framework";
+import { cliTag, cliVersion } from "./init";
 import { loadEnvFiles } from "./env-load";
 import {
   generateModelTypes,
@@ -39,25 +40,8 @@ export const DEFINITIONS_QUERY = `query CliModelDefinitions($workspaceId: String
         name
         description
         displayField
-        fields {
-          key
-          label
-          description
-          type
-          required
-          localized
-          multiple
-          hidden
-          options {
-            value
-            label
-          }
-          relationTo
-          relationType
-          fields
-          itemType
-          itemFields
-        }
+        productRoles { price }
+        fields { ${PROPERTY_FIELD_SELECTION} }
       }
     }
   }
@@ -68,6 +52,8 @@ export interface TypesOptions {
   org?: string;
   workspace?: string;
   check?: boolean;
+  includePages?: boolean;
+  token?: string;
   operationsOut?: string;
   noOperations?: boolean;
 }
@@ -148,18 +134,6 @@ async function request<T>(
   return body.data;
 }
 
-function ancestors(from: string): string[] {
-  const chain: string[] = [];
-  let dir = resolvePath(from);
-  for (let steps = dir.split(/[\\/]/).length + 1; steps > 0; steps -= 1) {
-    chain.push(dir);
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return chain;
-}
-
 function exportedNames(declarations: string): Set<string> {
   const source = declarations
     .replace(/\/\*[\s\S]*?\*\//g, " ")
@@ -185,35 +159,19 @@ function exportedNames(declarations: string): Set<string> {
   return found;
 }
 
-interface CoreManifest {
-  version?: string;
-  types?: string;
-}
-
 function coreShapeGap(
   cwd: string,
 ): { version: string; missing: string[] } | null {
   const names = preambleImports();
   if (names.length === 0) return null;
 
-  let manifest: CoreManifest | null = null;
-  let manifestPath = "";
-  for (const dir of ancestors(cwd)) {
-    const candidate = resolvePath(dir, "node_modules/@cmssy/core/package.json");
-    try {
-      manifest = JSON.parse(readFileSync(candidate, "utf8")) as CoreManifest;
-      manifestPath = candidate;
-      break;
-    } catch {
-      manifest = null;
-    }
-  }
+  const manifest = installedPackage(cwd, "@cmssy/core");
   if (!manifest) return null;
 
   let declarations: string;
   try {
     declarations = readFileSync(
-      resolvePath(dirname(manifestPath), manifest.types ?? "dist/index.d.ts"),
+      resolvePath(manifest.dir, manifest.types ?? "dist/index.d.ts"),
       "utf8",
     );
   } catch {
@@ -573,6 +531,13 @@ export async function runTypes(
 ): Promise<number> {
   try {
     loadEnvFiles(deps.cwd, deps.env);
+    const token = options.token?.trim() || deps.env.CMSSY_API_TOKEN?.trim();
+    if (options.includePages && !token) {
+      throw new CliError(
+        "--include-pages needs a token with PAGE_TYPES_VIEW",
+        "set CMSSY_API_TOKEN or pass --token",
+      );
+    }
     const operations = resolvePath(deps.cwd, options.operationsOut?.trim() || DEFAULT_OPERATIONS_OUT);
     const operationsStatus = options.noOperations ? 0 : await syncOperations(options, deps, operations);
     const requested = resolvePath(deps.cwd, options.out?.trim() || DEFAULT_OUT);
@@ -601,7 +566,16 @@ export async function runTypes(
 
     const models = await readDefinitions(deps, endpoint, workspaceId);
 
-    if (models.length === 0) {
+    const pages = options.includePages && token
+      ? await fetchPageTypes({
+          token,
+          workspaceId,
+          apiUrl: deps.env.CMSSY_API_URL,
+          fetch: deps.fetch,
+        })
+      : undefined;
+
+    if (models.length === 0 && !pages && !existsSync(outPath)) {
       deps.log(
         `cmssy: the "${workspace}" workspace has no models yet - nothing to generate`,
       );
@@ -613,8 +587,11 @@ export async function runTypes(
     }
     const inside = relative(deps.cwd, requested);
     const shown = inside && !inside.startsWith("..") ? inside : requested;
+    const command = pages ? "types --include-pages" : "types";
     const source = generateModelTypes(models, {
       workspace,
+      command: `npx @cmssy/cli@${cliTag()} ${command}`,
+      pages,
       language: site.public.siteConfig?.defaultLanguage,
     });
 
@@ -652,14 +629,14 @@ export async function runTypes(
     if (options.check) {
       deps.log(
         previous === null
-          ? `cmssy: ${shown} is missing - run \`cmssy types\` and commit it`
+          ? `cmssy: ${shown} is missing - run \`cmssy ${command}\` and commit it`
           : `cmssy: ${shown} is out of date with the "${workspace}" workspace`,
       );
       if (previous !== null) {
         for (const line of describeDrift(previous, source))
           deps.log(`  ${line}`);
       }
-      deps.log("  run `cmssy types` and commit the result");
+      deps.log(`  run \`cmssy ${command}\` and commit the result`);
       return 1;
     }
 
@@ -673,7 +650,7 @@ export async function runTypes(
     deps.log(
       `cmssy: wrote ${shown} - ${models.length} model${
         models.length === 1 ? "" : "s"
-      }, ${fieldCount} field${fieldCount === 1 ? "" : "s"}`,
+      }, ${fieldCount} field${fieldCount === 1 ? "" : "s"}${pages ? `, ${pages.length} page types` : ""}`,
     );
     deps.log(`  ${models.map((model) => model.slug).join(", ")}`);
     return operationsStatus;
