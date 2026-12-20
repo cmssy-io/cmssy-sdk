@@ -386,6 +386,29 @@ describe("clients built from the same config share the workspace id (CMS-1618)",
     expect(siteConfigCalls()).toBe(3);
   });
 
+  it("does not share cancellation of a cold lookup across callers", async () => {
+    const first = new AbortController();
+    const second = new AbortController();
+    const client = createCmssyClient(config);
+    const fetch: FetchLike = async (_, { signal }) => {
+      await Promise.resolve();
+      signal?.throwIfAborted();
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { public: { siteConfig: { workspaceId: "w7" } } } }),
+      };
+    };
+    const a = client.resolveWorkspaceId({ fetch, signal: first.signal });
+    const b = client.resolveWorkspaceId({ fetch, signal: second.signal });
+    first.abort();
+    const [cancelled, live] = await Promise.allSettled([a, b]);
+    expect(cancelled).toMatchObject({ status: "rejected", reason: { name: "AbortError" } });
+    expect(live).toEqual({ status: "fulfilled", value: "w7" });
+    await expect(client.resolveWorkspaceId({ fetch, signal: first.signal }))
+      .rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("does not remember a failed resolution", async () => {
     let attempts = 0;
     const fetch: FetchLike = async () => {

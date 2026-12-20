@@ -172,7 +172,9 @@ function objectType(
   language: string | undefined,
 ): string {
   const body = members(fields, depth, language);
-  if (!body.length) return "Record<string, unknown>";
+  if (!body.length) {
+    return depth === 0 ? "{ [key: string]: unknown }" : "Record<string, unknown>";
+  }
   return ["{", ...body, `${INDENT.repeat(depth)}}`].join("\n");
 }
 

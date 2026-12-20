@@ -251,7 +251,7 @@ export function runInit(options: InitOptions, deps: InitDeps): number {
 
     const relocated: RelocatedNextRoot =
       framework.name === "next"
-        ? relocateNextRootFiles(root, nextSrcPrefix(root))
+        ? relocateNextRootFiles(root, nextSrcPrefix(root), options.force)
         : { moved: [], layout: null };
     for (const line of describeRelocation(relocated, nextSrcPrefix(root))) {
       log(formatResult({ status: "ok", message: line }));

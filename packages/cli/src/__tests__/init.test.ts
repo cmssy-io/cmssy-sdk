@@ -276,6 +276,73 @@ describe("runInit", () => {
     expect(lines.join("\n")).toContain("pnpm install");
   });
 
+  it.each([false, true])("protects every original if the last backup exists (force=%s)", (force) => {
+    const { deps, cwd, lines } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app"));
+    mkdirSync(join(cwd, ".cmssy-backup/app"), { recursive: true });
+    writeFileSync(join(cwd, "app/page.tsx"), "current page");
+    writeFileSync(join(cwd, "app/layout.tsx"), "current layout");
+    writeFileSync(join(cwd, ".cmssy-backup/app/layout.tsx"), "first layout");
+
+    expect(runInit({ force }, deps)).toBe(1);
+    expect(lines.join("\n")).toContain(".cmssy-backup/app/layout.tsx");
+    expect(readFileSync(join(cwd, ".cmssy-backup/app/layout.tsx"), "utf8")).toBe("first layout");
+    expect(readFileSync(join(cwd, "app/layout.tsx"), "utf8")).toBe("current layout");
+    expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current page");
+    expect(existsSync(join(cwd, ".cmssy-backup/app/page.tsx"))).toBe(false);
+    expect(existsSync(join(cwd, "cmssy.config.ts"))).toBe(false);
+  });
+
+  it.each([
+    "app/[[...path]]/page.tsx",
+    "app/[[...path]]/layout.tsx",
+    "app/cmssy-edit/[[...path]]/page.tsx",
+    "app/cmssy-edit/[[...path]]/layout.tsx",
+  ])("leaves the root intact when init would skip %s", (file) => {
+    const { deps, cwd, lines } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, file, ".."), { recursive: true });
+    writeFileSync(join(cwd, file), "existing route");
+    writeFileSync(join(cwd, "app/page.tsx"), "custom page");
+    writeFileSync(join(cwd, "app/layout.tsx"), "custom layout");
+
+    expect(runInit({}, deps)).toBe(1);
+    expect(lines.join("\n")).toContain(file);
+    expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("custom page");
+    expect(readFileSync(join(cwd, "app/layout.tsx"), "utf8")).toBe("custom layout");
+    expect(readFileSync(join(cwd, file), "utf8")).toBe("existing route");
+    expect(existsSync(join(cwd, ".cmssy-backup"))).toBe(false);
+  });
+
+  it("rejects a directory at a route target before moving originals even with --force", () => {
+    const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app/[[...path]]/page.tsx"), { recursive: true });
+    writeFileSync(join(cwd, "app/page.tsx"), "current page");
+
+    expect(runInit({ force: true }, deps)).toBe(1);
+    expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current page");
+    expect(existsSync(join(cwd, ".cmssy-backup"))).toBe(false);
+  });
+
+  it("keeps dynamic metadata in the backup and carries only CSS", () => {
+    const { deps, cwd, lines } = makeApp({ dependencies: { next: "^16.0.0" } });
+    mkdirSync(join(cwd, "app"));
+    const source = [
+      'import "./globals.css";',
+      'import { site } from "./config";',
+      "export const metadata = { title: site.name };",
+    ].join("\n");
+    writeFileSync(join(cwd, "app/layout.tsx"), source);
+
+    expect(runInit({}, deps)).toBe(0);
+    for (const dir of ["app", "app/cmssy-edit"]) {
+      const layout = readFileSync(join(cwd, dir, "[[...path]]/layout.tsx"), "utf8");
+      expect(layout).toContain("globals.css");
+      expect(layout).not.toContain("export const metadata");
+    }
+    expect(lines.join("\n")).toContain("metadata was skipped");
+    expect(readFileSync(join(cwd, ".cmssy-backup/app/layout.tsx"), "utf8")).toBe(source);
+  });
+
   it("moves a conflicting app/page.tsx aside so the cmssy catch-all serves /", () => {
     const { deps, cwd, lines } = makeApp({
       dependencies: { next: "^16.0.0" },

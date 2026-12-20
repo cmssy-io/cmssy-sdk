@@ -6,6 +6,16 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 19.46.3
+
+- Layouts can degrade on a 429 or 503 across built core entries. Cancelling
+  a cold workspace lookup no longer cancels other readers.
+- React uses one preview secret for page, layouts and block data. Existing Astro
+  SSR routes should pass `prerendered: false` to `loadCmssyPage` for interactive
+  retries. Newly generated routes already do this.
+- Next init stops before replacing a backup and flags metadata that needs
+  manual porting. Regenerate types for models with zero visible fields.
+
 ## 19.46.2
 
 **No migration required.** The editor preview now ignores intentionally

@@ -33,35 +33,58 @@ export async function resolveWorkspaceId(
 }
 
 const MAX_ENTRIES = 64;
-const workspaceIdCache = new Map<string, Promise<string>>();
+const TTL_MS = 60_000;
+const workspaceIdCache = new Map<string, { id: string; expires: number }>();
+const pending = new Map<string, Promise<string>>();
 
 function cacheKey(config: CmssyClientConfig): string {
   return `${resolveApiUrl(config.apiUrl)}::${config.org}::${config.workspaceSlug}`;
 }
 
-export function cachedWorkspaceId(
+export async function cachedWorkspaceId(
   config: CmssyClientConfig,
   options: GraphqlRequestOptions = {},
 ): Promise<string> {
+  options.signal?.throwIfAborted();
   const key = cacheKey(config);
   const existing = workspaceIdCache.get(key);
-  if (existing) return existing;
-  const fresh = resolveWorkspaceId(config, options).catch((err: unknown) => {
-    workspaceIdCache.delete(key);
-    throw err;
-  });
-  if (workspaceIdCache.size >= MAX_ENTRIES) workspaceIdCache.clear();
-  workspaceIdCache.set(key, fresh);
-  return fresh;
+  if (existing && existing.expires > Date.now()) return existing.id;
+
+  // A caller may cancel only its own request. Share completed IDs, but never
+  // attach another caller to a transport controlled by an AbortSignal.
+  if (options.signal) {
+    const id = await resolveWorkspaceId(config, options);
+    options.signal.throwIfAborted();
+    primeWorkspaceId(config, id);
+    return id;
+  }
+  const lookup = pending.get(key);
+  if (lookup) return lookup;
+  const fresh = resolveWorkspaceId(config, options);
+  if (pending.size < MAX_ENTRIES) pending.set(key, fresh);
+  try {
+    const id = await fresh;
+    if (pending.get(key) === fresh) primeWorkspaceId(config, id);
+    return id;
+  } finally {
+    if (pending.get(key) === fresh) pending.delete(key);
+  }
 }
 
 export function primeWorkspaceId(
   config: CmssyClientConfig,
   workspaceId: string,
 ): void {
-  workspaceIdCache.set(cacheKey(config), Promise.resolve(workspaceId));
+  const key = cacheKey(config);
+  workspaceIdCache.delete(key);
+  if (workspaceIdCache.size >= MAX_ENTRIES) {
+    const oldest = workspaceIdCache.keys().next().value;
+    if (oldest !== undefined) workspaceIdCache.delete(oldest);
+  }
+  workspaceIdCache.set(key, { id: workspaceId, expires: Date.now() + TTL_MS });
 }
 
 export function clearWorkspaceIdCache(): void {
+  pending.clear();
   workspaceIdCache.clear();
 }

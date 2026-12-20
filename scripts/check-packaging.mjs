@@ -16,6 +16,23 @@ const packages = readdirSync(join(ROOT, "packages")).filter((name) => {
 
 const failed = [];
 
+// A layout is fetched by /internal and classified by the root entry. Testing
+// source modules alone misses constructors duplicated by the package build.
+for (const mode of ["import", "require"]) {
+  const script = `
+    const { CmssyRequestError, isTransientRequestError } = ${mode === "import" ? "await import" : "require"}("@cmssy/core");
+    const { fetchLayouts } = ${mode === "import" ? "await import" : "require"}("@cmssy/core/internal");
+    fetchLayouts({ org: "demo", workspaceSlug: "shop" }, "/", {
+      retry: false, fetch: async () => new Response("busy", { status: 503 })
+    }).then(() => { throw Error("503 resolved"); }, error => {
+      if (!(error instanceof CmssyRequestError) || !isTransientRequestError(error)) throw error;
+    });
+  `;
+  if (!run(process.execPath, [`--input-type=${mode === "import" ? "module" : "commonjs"}`, "-e", script], join(ROOT, "packages/core"))) {
+    failed.push(`@cmssy/core: error identity across ${mode} entries`);
+  }
+}
+
 function run(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, stdio: "inherit" });
   return result.status === 0;

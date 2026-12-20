@@ -162,6 +162,40 @@ describe("loadCmssyRoute (CMS-1874)", () => {
     });
   });
 
+  it.each([
+    { options: { previewSecret: "override" }, expected: "override" },
+    {
+      options: { previewSecret: " override ", isPreview: true },
+      expected: "override",
+    },
+    { options: { previewSecret: "  ", isPreview: true }, expected: undefined },
+  ])(
+    "shares one preview mode across the entire route for $options",
+    async ({ options, expected }) => {
+      setup();
+
+      await loadCmssyRoute(CONFIG, { blocks: [], ...options });
+
+      expect(
+        fetchPage.mock.calls[0]?.[2].previewSecret,
+        "The page must use the normalized override",
+      ).toBe(expected);
+      expect(
+        fetchLayouts.mock.calls[0]?.[2].previewSecret,
+        "The layouts must use the same draft as the page",
+      ).toBe(expected);
+      const context = { previewSecret: expected, isPreview: Boolean(expected) };
+      expect(
+        resolveEditorBlockData.mock.calls[0]?.[0],
+        "Page loaders must see the same preview state",
+      ).toMatchObject(context);
+      expect(
+        resolveEditorLayoutBlockData.mock.calls.map(([args]) => args),
+        "Every layout region must use the same preview context",
+      ).toMatchObject([context, context]);
+    },
+  );
+
   it("resolves block relations with the preview secret, so unpublished records show in a preview", async () => {
     setup();
 
