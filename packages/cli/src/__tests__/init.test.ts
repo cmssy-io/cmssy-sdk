@@ -438,6 +438,23 @@ describe("runInit", () => {
     },
   );
 
+  it("rejects dangling ESLint destinations before writing routes and supports retry", () => {
+    const { cwd, deps } = makeApp({
+      dependencies: { next: "^16.0.0" },
+      devDependencies: { eslint: "^9" },
+    });
+    const target = join(cwd, "eslint.config.mjs");
+    symlinkSync("missing/config.mjs", target);
+    mkdirSync(join(cwd, "app"));
+    writeFileSync(join(cwd, "app/page.tsx"), "current");
+    expect(runInit({}, deps)).toBe(1);
+    expect(existsSync(join(cwd, "app/[[...path]]/page.tsx"))).toBe(false);
+    expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current");
+    unlinkSync(target);
+    expect(runInit({}, deps)).toBe(0);
+    expect(readFileSync(target, "utf8")).toContain("@cmssy/eslint-plugin");
+  });
+
   it("checks writability only for the selected ESLint config that needs patching", async () => {
     const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
     const { deps, cwd } = makeApp({ dependencies: { next: "^16.0.0" } });
