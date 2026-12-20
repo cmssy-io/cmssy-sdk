@@ -22,6 +22,7 @@ export function useInvisibleBlocks(
 
     const timers = new Map<Element, ReturnType<typeof setTimeout>>();
     const observed = new WeakSet<Element>();
+    const inView = new WeakSet<Element>();
     const suspects = new WeakSet<Element>();
     const invisible = new Map<string, InvisibleBlock>();
     let reported = "";
@@ -50,7 +51,7 @@ export function useInvisibleBlocks(
     const judge = (el: Element) => {
       const blockId = el.getAttribute("data-block-id");
       const blockType = el.getAttribute("data-block-type");
-      if (!blockId || !blockType) return;
+      if (!el.isConnected || !blockId || !blockType) return;
       const paint = blockPaint(el);
       if (paint === "painted") {
         suspects.delete(el);
@@ -79,15 +80,44 @@ export function useInvisibleBlocks(
               clearTimeout(pending);
               timers.delete(entry.target);
             }
+            inView.delete(entry.target);
             suspects.delete(entry.target);
             continue;
           }
+          inView.add(entry.target);
           if (pending) continue;
           schedule(entry.target, DWELL_MS);
         }
       },
       { threshold: VISIBLE_FRACTION },
     );
+
+    // Equal-height tabs can switch without crossing an intersection
+    // threshold. Give the newly active panel its own settling period.
+    const visibility = new MutationObserver((changes) => {
+      const changed = new Set<Element>();
+      for (const { target, oldValue } of changes) {
+        if (!(target instanceof Element)) continue;
+        if (
+          (oldValue === "true") ===
+          (target.getAttribute("aria-hidden") === "true")
+        )
+          continue;
+        for (let el: Element | null = target; el; el = el.parentElement) {
+          if (inView.has(el)) changed.add(el);
+        }
+      }
+      for (const el of changed) {
+        clearTimeout(timers.get(el));
+        suspects.delete(el);
+        schedule(el, DWELL_MS);
+      }
+    });
+    visibility.observe(document.documentElement, {
+      subtree: true,
+      attributeFilter: ["aria-hidden"],
+      attributeOldValue: true,
+    });
 
     const sweep = () => {
       const present = new Set<string>();
@@ -116,6 +146,7 @@ export function useInvisibleBlocks(
     const interval = setInterval(sweep, SWEEP_MS);
 
     return () => {
+      visibility.disconnect();
       observer.disconnect();
       for (const timer of timers.values()) clearTimeout(timer);
       clearInterval(interval);

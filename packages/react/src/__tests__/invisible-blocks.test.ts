@@ -70,6 +70,15 @@ describe("blockPaint", () => {
     expect(blockPaint(block)).toBe("transparent");
   });
 
+  it("keeps an SVG in the measurement when a broken ancestor hides it", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <div style="visibility:hidden"><svg aria-hidden="true"></svg></div>
+       </section>`,
+    );
+    expect(blockPaint(block)).toBe("transparent");
+  });
+
   it("does not mistake aria-hidden alone for visual hiding", () => {
     const block = mount(
       `<section data-block-id="b1">

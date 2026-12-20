@@ -25,11 +25,14 @@ function paint(node: Element | null): Paint {
     const own = Number.parseFloat(style.opacity);
     // A hidden panel may still occupy space to keep tabs or slides the
     // same height. ARIA alone says nothing about visual presentation.
-    if (
-      (style.visibility === "hidden" || own <= TRANSPARENT) &&
-      current.getAttribute("aria-hidden") === "true"
-    ) {
-      return NOT_LAID_OUT;
+    if (current.getAttribute("aria-hidden") === "true") {
+      // Visibility is inherited. An ancestor stuck in its initial state
+      // can hide a perfectly ordinary decorative SVG.
+      const hiddenHere =
+        style.visibility === "hidden" &&
+        (!current.parentElement ||
+          getComputedStyle(current.parentElement).visibility !== "hidden");
+      if (hiddenHere || own <= TRANSPARENT) return NOT_LAID_OUT;
     }
     if (Number.isFinite(own)) opacity *= own;
     if (current === document.documentElement) break;

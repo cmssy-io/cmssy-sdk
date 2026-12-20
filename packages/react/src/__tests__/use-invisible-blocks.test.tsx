@@ -90,7 +90,9 @@ describe("useInvisibleBlocks", () => {
     act(() => observer.enter(block));
     act(() => vi.advanceTimersByTime(SETTLED_MS));
 
-    expect(report).toHaveBeenCalledWith([{ blockId: "b1", blockType: "hero", reason: "transparent" }]);
+    expect(report).toHaveBeenCalledWith([
+      { blockId: "b1", blockType: "hero", reason: "transparent" },
+    ]);
   });
 
   it("reports a block that rendered nothing at all", () => {
@@ -108,7 +110,9 @@ describe("useInvisibleBlocks", () => {
     expect(
       report,
       "a block whose component returned null is the case the editor most needs to name",
-    ).toHaveBeenCalledWith([{ blockId: "b1", blockType: "product-grid", reason: "empty" }]);
+    ).toHaveBeenCalledWith([
+      { blockId: "b1", blockType: "product-grid", reason: "empty" },
+    ]);
   });
 
   it("re-reports an empty block as transparent once it renders unpainted copy", () => {
@@ -222,7 +226,7 @@ describe("useInvisibleBlocks", () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
-  it("withdraws a warning when the invisible panel becomes inactive", () => {
+  it("rechecks a reactivated panel without a viewport change", async () => {
     const block = blockMarkup("visibility:hidden");
     const panel = block.querySelector("div")!;
     panel.setAttribute("role", "tabpanel");
@@ -234,8 +238,31 @@ describe("useInvisibleBlocks", () => {
       { blockId: "b1", blockType: "hero", reason: "transparent" },
     ]);
 
-    panel.setAttribute("aria-hidden", "true");
+    await act(async () => {
+      panel.setAttribute("aria-hidden", "true");
+    });
     act(() => vi.advanceTimersByTime(2000));
+    expect(report).toHaveBeenLastCalledWith([]);
+
+    await act(async () => {
+      panel.setAttribute("aria-hidden", "false");
+    });
+    act(() => vi.advanceTimersByTime(SETTLED_MS - 1));
+    expect(report).toHaveBeenLastCalledWith([]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(report).toHaveBeenLastCalledWith([
+      { blockId: "b1", blockType: "hero", reason: "transparent" },
+    ]);
+
+    act(() => FakeIntersectionObserver.instances[0]!.leave(block));
+    await act(async () => {
+      panel.setAttribute("aria-hidden", "true");
+    });
+    act(() => vi.advanceTimersByTime(2000));
+    await act(async () => {
+      panel.setAttribute("aria-hidden", "false");
+    });
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
     expect(report).toHaveBeenLastCalledWith([]);
   });
 
