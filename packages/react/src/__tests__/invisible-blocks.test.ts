@@ -70,6 +70,19 @@ describe("blockPaint", () => {
     expect(blockPaint(block)).toBe("transparent");
   });
 
+  it("ignores an inactive panel even inside a hidden wrapper", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <h2>Visible</h2>
+         <div style="visibility:hidden">
+           <div role="tabpanel" aria-hidden="true" style="visibility:hidden"><p>Inactive</p></div>
+         </div>
+       </section>`,
+    );
+    size({ h2: [100, 20], p: [500, 20] });
+    expect(blockPaint(block)).toBe("painted");
+  });
+
   it("keeps an SVG in the measurement when a broken ancestor hides it", () => {
     const block = mount(
       `<section data-block-id="b1">

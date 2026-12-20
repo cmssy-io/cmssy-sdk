@@ -226,6 +226,45 @@ describe("useInvisibleBlocks", () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
+  it("does not postpone diagnosis while decorative ARIA changes repeat", async () => {
+    const block = blockMarkup("opacity:0");
+    const icon = document.createElement("i");
+    block.appendChild(icon);
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    for (let n = 0; n < 5; n++) {
+      act(() => vi.advanceTimersByTime(1000));
+      await act(async () => {
+        icon.setAttribute("aria-hidden", String(n % 2 === 0));
+      });
+    }
+    expect(report).toHaveBeenLastCalledWith([
+      { blockId: "b1", blockType: "hero", reason: "transparent" },
+    ]);
+  });
+
+  it("rechecks an in-view block inside a reactivated ancestor panel", async () => {
+    const block = blockMarkup("");
+    const panel = document.createElement("div");
+    panel.style.opacity = "0";
+    panel.setAttribute("aria-hidden", "true");
+    document.body.appendChild(panel);
+    panel.appendChild(block);
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(report).not.toHaveBeenCalled();
+    await act(async () => {
+      panel.removeAttribute("aria-hidden");
+    });
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(report).toHaveBeenLastCalledWith([
+      { blockId: "b1", blockType: "hero", reason: "transparent" },
+    ]);
+  });
+
   it("rechecks a reactivated panel without a viewport change", async () => {
     const block = blockMarkup("visibility:hidden");
     const panel = block.querySelector("div")!;

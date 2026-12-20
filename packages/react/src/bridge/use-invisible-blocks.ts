@@ -93,7 +93,7 @@ export function useInvisibleBlocks(
     );
 
     // Equal-height tabs can switch without crossing an intersection
-    // threshold. Give the newly active panel its own settling period.
+    // threshold. Recheck affected blocks without delaying pending checks.
     const visibility = new MutationObserver((changes) => {
       const changed = new Set<Element>();
       for (const { target, oldValue } of changes) {
@@ -103,12 +103,15 @@ export function useInvisibleBlocks(
           (target.getAttribute("aria-hidden") === "true")
         )
           continue;
+        for (const child of target.querySelectorAll("[data-block-id]")) {
+          if (inView.has(child)) changed.add(child);
+        }
         for (let el: Element | null = target; el; el = el.parentElement) {
           if (inView.has(el)) changed.add(el);
         }
       }
       for (const el of changed) {
-        clearTimeout(timers.get(el));
+        if (timers.has(el)) continue;
         suspects.delete(el);
         schedule(el, DWELL_MS);
       }

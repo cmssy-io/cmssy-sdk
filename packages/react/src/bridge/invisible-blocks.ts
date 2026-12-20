@@ -30,7 +30,11 @@ function paint(node: Element | null): Paint {
       // can hide a perfectly ordinary decorative SVG.
       const hiddenHere =
         style.visibility === "hidden" &&
-        (!current.parentElement ||
+        (current.getAttribute("role") === "tabpanel" ||
+          current.hasAttribute("inert") ||
+          (current instanceof HTMLElement &&
+            current.style.visibility === "hidden") ||
+          !current.parentElement ||
           getComputedStyle(current.parentElement).visibility !== "hidden");
       if (hiddenHere || own <= TRANSPARENT) return NOT_LAID_OUT;
     }
