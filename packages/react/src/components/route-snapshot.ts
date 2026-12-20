@@ -73,6 +73,7 @@ export async function resolveRouteSnapshot(
     enabledLocales: slot.enabledLocales,
     forms,
     isPreview,
+    markLoaderFailures: true,
     config: routeConfig,
     appContext,
     previewSecret: secret,

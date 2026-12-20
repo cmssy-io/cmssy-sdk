@@ -14,7 +14,7 @@ import {
 } from "../bridge/use-edit-bridge";
 import { useDragAgent } from "../bridge/use-drag-agent";
 import { useBlockLoaderData } from "../bridge/use-block-loader-data";
-import { buildBlockContext } from "@cmssy/core/internal";
+import { asBucket, buildBlockContext } from "@cmssy/core/internal";
 import { CmssyBlock } from "./cmssy-block";
 import { foldBlockContent } from "./fold-block-content";
 
@@ -162,8 +162,22 @@ function EditableBlocks({
             defaultLocale,
             patches[block.id],
           ),
+          style: { ...asBucket(block.style), ...patchesStyle[block.id] },
+          advanced: {
+            ...asBucket(block.advanced),
+            ...patchesAdvanced[block.id],
+          },
         })),
-    [renderBlocks, loaderMap, edit.loaderTypes, locale, defaultLocale, patches],
+    [
+      renderBlocks,
+      loaderMap,
+      edit.loaderTypes,
+      locale,
+      defaultLocale,
+      patches,
+      patchesStyle,
+      patchesAdvanced,
+    ],
   );
   const liveData = useBlockLoaderData({
     enabled: loaderBlocks.length > 0,

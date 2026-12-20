@@ -157,7 +157,11 @@ describe("edit bridge (blocks-driven)", () => {
     try {
       render(
         <CmssyEditablePage
-          page={{ ...page, slug: "/about" }}
+          page={{
+            ...page,
+            slug: "/about",
+            blocks: [{ ...page.blocks[0]!, advanced: { form: "contact" } }],
+          }}
           blocks={blocks}
           edit={{
             editorOrigin,
@@ -170,7 +174,14 @@ describe("edit bridge (blocks-driven)", () => {
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(JSON.parse(String(fetch.mock.calls[0]?.[1].body))).toMatchObject({
         page: { slug: "/about" },
-        blocks: [{ id: "b1", type: "hero", content: { heading: "Hello" } }],
+        blocks: [
+          {
+            id: "b1",
+            type: "hero",
+            content: { heading: "Hello" },
+            advanced: { form: "contact" },
+          },
+        ],
       });
     } finally {
       vi.unstubAllGlobals();
