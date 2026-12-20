@@ -19,12 +19,10 @@ function paint(node: Element | null, switching?: ReadonlySet<Element>): Paint {
   let opacity = 1;
   let current: Element | null = node;
   while (current) {
-    // During confirmation, give a switching panel its full weight as
-    // visible. It may have painted between samples, even if it is already
-    // fading out. An unrelated icon cannot outweigh a hidden headline.
+    // Check the expected settled state too. Only incoming panels can
+    // contribute, and they remain subject to their ancestors' styles.
     if (switching?.has(current)) {
-      // Only the switching subtree can recover. Its ancestors still
-      // constrain what can paint.
+      if (current.getAttribute("aria-hidden") === "true") return NOT_LAID_OUT;
       opacity = 1;
       current = current.parentElement;
       continue;

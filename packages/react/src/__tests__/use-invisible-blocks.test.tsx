@@ -308,6 +308,38 @@ describe("useInvisibleBlocks", () => {
     },
   );
 
+  it("excludes the outgoing panel when assessing a switch between samples", async () => {
+    const block = blockMarkup("");
+    block.innerHTML = `
+      <small style="opacity:0">Caption</small>
+      <section aria-hidden="true" style="opacity:0"><p>A</p><p>A</p></section>
+      <div style="opacity:0">
+        <section style="opacity:0"><p>B</p><p>B</p><p>B</p><p>B</p></section>
+      </div>`;
+    const [a, b] = Array.from(block.querySelectorAll("section"));
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(2100));
+    await act(async () => {
+      a!.removeAttribute("aria-hidden");
+      b!.setAttribute("aria-hidden", "true");
+    });
+    act(() => vi.advanceTimersByTime(200));
+    a!.style.opacity = "1";
+    act(() => vi.advanceTimersByTime(1600));
+    await act(async () => {
+      a!.style.opacity = "0";
+      a!.setAttribute("aria-hidden", "true");
+      b!.removeAttribute("aria-hidden");
+    });
+    act(() => vi.advanceTimersByTime(800));
+    b!.parentElement!.style.opacity = "1";
+    b!.style.opacity = "1";
+    act(() => vi.advanceTimersByTime(SETTLED_MS));
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it("keeps the original deadline when the gallery itself stays transparent", async () => {
     const block = blockMarkup("");
     block.style.opacity = "0";
