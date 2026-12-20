@@ -447,11 +447,11 @@ describe("runInit", () => {
     symlinkSync("missing/config.mjs", target);
     mkdirSync(join(cwd, "app"));
     writeFileSync(join(cwd, "app/page.tsx"), "current");
-    expect(runInit({}, deps)).toBe(1);
+    expect(runInit({ moveRoot: true }, deps)).toBe(1);
     expect(existsSync(join(cwd, "app/[[...path]]/page.tsx"))).toBe(false);
     expect(readFileSync(join(cwd, "app/page.tsx"), "utf8")).toBe("current");
     unlinkSync(target);
-    expect(runInit({}, deps)).toBe(0);
+    expect(runInit({ moveRoot: true }, deps)).toBe(0);
     expect(readFileSync(target, "utf8")).toContain("@cmssy/eslint-plugin");
   });
 
