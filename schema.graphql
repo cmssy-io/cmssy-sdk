@@ -1573,6 +1573,9 @@ type CatalogItem {
   available: Int
   createdAt: DateTime!
 
+  """The workspace currencies used for this catalog item version."""
+  currencies: WorkspaceCurrencies!
+
   """
   Record-level prices in additional currencies. The price is read only while the product has no variants; tiers also price variants without their own.
   """
@@ -1601,6 +1604,7 @@ type CatalogItem {
   tiers: [PriceTier!]!
   updatedAt: DateTime!
   variants: [CatalogVariantStock!]!
+  version: String!
 }
 
 type CatalogVariantSelection {
@@ -5631,6 +5635,7 @@ Partial record update as a JSON merge patch. Fields left out keep their stored v
 input PatchModelRecordInput {
   data: JSON!
   expectedPublished: Boolean
+  expectedVersion: String
   id: ID!
 }
 
@@ -6028,6 +6033,11 @@ input ProductBulkPatchInput {
   """
   adjustPrice: Float
   adjustStock: Int
+
+  """
+  Default currency shown when editing prices. A mismatch rejects the update.
+  """
+  expectedCurrency: String
 
   """
   Publish (true) or unpublish (false) the selection. An unpublished product is left out of every delivery read.
@@ -7844,6 +7854,8 @@ input SetOrderPipelineStageInput {
 }
 
 input SetProductCurrencyPricesInput {
+  expectedVersion: String
+
   """
   Replaces the record-level list; [] clears it. Each currency must be an additional currency.
   """
@@ -7857,6 +7869,8 @@ input SetProductCurrencyPricesInput {
 }
 
 input SetProductTiersInput {
+  expectedVersion: String
+
   """
   Order quantities must be a multiple of this (12 = buy in 12s). 1 removes the rule; omit to keep the current one. Variants inherit it.
   """
@@ -7866,6 +7880,7 @@ input SetProductTiersInput {
 }
 
 input SetProductVariantsInput {
+  expectedVersion: String
   recordId: ID!
   variants: [ProductVariantInput!]!
 }
@@ -8855,6 +8870,7 @@ enum UsageNextStepKind {
 }
 
 type User {
+  canRetryAdmission: Boolean
   createdAt: DateTime!
   email: String!
 
