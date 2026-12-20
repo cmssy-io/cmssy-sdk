@@ -22,7 +22,9 @@ export function useInvisibleBlocks(
 
     const timers = new Map<Element, ReturnType<typeof setTimeout>>();
     const observed = new WeakSet<Element>();
+    const inView = new WeakSet<Element>();
     const suspects = new WeakSet<Element>();
+    const deferred = new WeakSet<Element>();
     const invisible = new Map<string, InvisibleBlock>();
     let reported = "";
 
@@ -50,9 +52,10 @@ export function useInvisibleBlocks(
     const judge = (el: Element) => {
       const blockId = el.getAttribute("data-block-id");
       const blockType = el.getAttribute("data-block-type");
-      if (!blockId || !blockType) return;
+      if (!el.isConnected || !blockId || !blockType) return;
       const paint = blockPaint(el);
       if (paint === "painted") {
+        deferred.delete(el);
         suspects.delete(el);
         invisible.delete(blockId);
         flush();
@@ -79,15 +82,67 @@ export function useInvisibleBlocks(
               clearTimeout(pending);
               timers.delete(entry.target);
             }
+            deferred.delete(entry.target);
+            inView.delete(entry.target);
             suspects.delete(entry.target);
             continue;
           }
+          inView.add(entry.target);
           if (pending) continue;
           schedule(entry.target, DWELL_MS);
         }
       },
       { threshold: VISIBLE_FRACTION },
     );
+
+    // Equal-height tabs can switch without crossing an intersection
+    // threshold. Recheck affected blocks without delaying pending checks.
+    const visibility = new MutationObserver((changes) => {
+      const changed = new Set<Element>();
+      const switching = new Set<Element>();
+      for (const { target, oldValue } of changes) {
+        if (!(target instanceof Element)) continue;
+        if (
+          (oldValue === "true") ===
+          (target.getAttribute("aria-hidden") === "true")
+        )
+          continue;
+        switching.add(target);
+        for (const child of target.querySelectorAll("[data-block-id]")) {
+          if (inView.has(child)) changed.add(child);
+        }
+        for (let el: Element | null = target; el; el = el.parentElement) {
+          if (inView.has(el)) changed.add(el);
+        }
+      }
+      for (const el of changed) {
+        if (timers.has(el)) {
+          if (!suspects.has(el)) {
+            if (deferred.has(el) && blockPaint(el) === "painted")
+              deferred.delete(el);
+            continue;
+          }
+          // A real recovery always ends the suspicion. Allow only one
+          // speculative extension until a real sample paints or we leave
+          // the viewport, so a repeating transition cannot starve the check.
+          if (blockPaint(el) === "painted") {
+            deferred.delete(el);
+          } else {
+            if (deferred.has(el) || blockPaint(el, switching) !== "painted")
+              continue;
+            deferred.add(el);
+          }
+          clearTimeout(timers.get(el));
+        }
+        suspects.delete(el);
+        schedule(el, DWELL_MS);
+      }
+    });
+    visibility.observe(document.documentElement, {
+      subtree: true,
+      attributeFilter: ["aria-hidden"],
+      attributeOldValue: true,
+    });
 
     const sweep = () => {
       const present = new Set<string>();
@@ -100,10 +155,17 @@ export function useInvisibleBlocks(
         if (!blockId) continue;
         present.add(blockId);
         const reported = invisible.get(blockId);
-        if (reported) {
+        // CSS can finish a fade between ARIA changes. A successful
+        // sample breaks the confirmation even before the first report.
+        if (reported || suspects.has(el) || deferred.has(el)) {
           const paint = blockPaint(el);
-          if (paint === "painted") invisible.delete(blockId);
-          else invisible.set(blockId, { ...reported, reason: paint });
+          if (paint === "painted") {
+            deferred.delete(el);
+            suspects.delete(el);
+            invisible.delete(blockId);
+          } else if (reported) {
+            invisible.set(blockId, { ...reported, reason: paint });
+          }
         }
       }
       for (const blockId of [...invisible.keys()]) {
@@ -116,6 +178,7 @@ export function useInvisibleBlocks(
     const interval = setInterval(sweep, SWEEP_MS);
 
     return () => {
+      visibility.disconnect();
       observer.disconnect();
       for (const timer of timers.values()) clearTimeout(timer);
       clearInterval(interval);

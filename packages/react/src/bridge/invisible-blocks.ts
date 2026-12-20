@@ -10,24 +10,54 @@ const UNPAINTED_TEXT = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT"]);
 
 interface Paint {
   laidOut: boolean;
+  pendingLayout?: boolean;
   opacity: number;
 }
 
 const NOT_LAID_OUT: Paint = { laidOut: false, opacity: 0 };
 
-function paint(node: Element | null): Paint {
+function paint(node: Element | null, switching?: ReadonlySet<Element>): Paint {
   let opacity = 1;
+  let pendingLayout = false;
   let current: Element | null = node;
   while (current) {
     const style = getComputedStyle(current);
-    if (style.display === "none") return NOT_LAID_OUT;
-    if (style.visibility === "hidden") opacity = 0;
     const own = Number.parseFloat(style.opacity);
+    const hidden = current.getAttribute("aria-hidden") === "true";
+    // Estimate activation by lifting only the switching element's
+    // styles. Preserve independent opacity above and below it.
+    if (switching?.has(current) && !hidden) {
+      if (style.display === "none") pendingLayout = true;
+      current = current.parentElement;
+      continue;
+    }
+    if (style.display === "none") return NOT_LAID_OUT;
+    const invisible = style.visibility === "hidden";
+    const inherited =
+      invisible &&
+      current.parentElement &&
+      getComputedStyle(current.parentElement).visibility === "hidden" &&
+      !(
+        (current instanceof HTMLElement || current instanceof SVGElement) &&
+        current.style.visibility === "hidden"
+      );
+    // Decorative media may only inherit visibility from a broken wrapper.
+    if (
+      hidden &&
+      (own <= TRANSPARENT ||
+        (invisible && (!current.matches(MEDIA) || !inherited)))
+    )
+      return NOT_LAID_OUT;
+    if (invisible && !inherited) opacity = 0;
     if (Number.isFinite(own)) opacity *= own;
     if (current === document.documentElement) break;
     current = current.parentElement;
   }
-  return { laidOut: true, opacity: opacity <= TRANSPARENT ? 0 : opacity };
+  return {
+    laidOut: true,
+    pendingLayout,
+    opacity: opacity <= TRANSPARENT ? 0 : opacity,
+  };
 }
 
 export function effectiveOpacity(node: Element | null): number {
@@ -60,8 +90,13 @@ function collectMedia(block: Element): Element[] {
   return media;
 }
 
-function laidOut(elements: Element[]): Paint[] {
-  return elements.map(paint).filter((state) => state.laidOut);
+function laidOut(
+  elements: Element[],
+  switching?: ReadonlySet<Element>,
+): Paint[] {
+  return elements
+    .map((el) => paint(el, switching))
+    .filter((state) => state.laidOut);
 }
 
 function textArea(el: Element): number {
@@ -78,11 +113,23 @@ function textArea(el: Element): number {
   return total;
 }
 
-function visibleCopyShare(copy: Element[]): number | null {
+function visibleCopyShare(
+  copy: Element[],
+  switching?: ReadonlySet<Element>,
+): number | null {
   const states = copy
-    .map((el) => ({ paint: paint(el), area: textArea(el) }))
-    .filter((state) => state.paint.laidOut);
+    .map((el) => ({ el, paint: paint(el, switching) }))
+    .filter((state) => state.paint.laidOut)
+    .map(({ el, paint }) => ({ paint, area: textArea(el) }));
   if (states.length === 0) return null;
+  // There are no text rectangles until display:none is lifted. Defer
+  // confirmation until the next real measurement instead of guessing area.
+  if (
+    states.some(
+      ({ paint }) => paint.pendingLayout && paint.opacity > TRANSPARENT,
+    )
+  )
+    return 1;
   const total = states.reduce((sum, state) => sum + state.area, 0);
   const weight = (state: { area: number }) => (total > 0 ? state.area : 1);
   const visible = states
@@ -98,15 +145,18 @@ function hasArea(block: Element): boolean {
 
 export type BlockPaint = "painted" | InvisibleReason;
 
-export function blockPaint(block: Element): BlockPaint {
+export function blockPaint(
+  block: Element,
+  switching?: ReadonlySet<Element>,
+): BlockPaint {
   if (block.childElementCount === 0 && !holdsText(block) && !hasArea(block)) {
-    return "empty";
+    return paint(block, switching).laidOut ? "empty" : "painted";
   }
-  const share = visibleCopyShare(collectCopy(block));
+  const share = visibleCopyShare(collectCopy(block), switching);
   if (share !== null) {
     return share >= VISIBLE_TEXT_FRACTION ? "painted" : "transparent";
   }
-  const media = laidOut(collectMedia(block));
+  const media = laidOut(collectMedia(block), switching);
   if (media.length === 0) return "painted";
   return media.some((state) => state.opacity > TRANSPARENT)
     ? "painted"

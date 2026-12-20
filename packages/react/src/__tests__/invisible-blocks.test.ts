@@ -35,6 +35,141 @@ function size(sizes: Record<string, [number, number]>) {
 }
 
 describe("blockPaint", () => {
+  it("gives incoming text with no layout a chance to settle before confirming", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <small style="opacity:0">Caption</small>
+         <article style="display:none"><p>Incoming text</p></article>
+       </section>`,
+    );
+    size({ small: [100, 10] });
+    expect(blockPaint(block)).toBe("transparent");
+    expect(blockPaint(block, new Set([block.querySelector("article")!]))).toBe(
+      "painted",
+    );
+  });
+
+  it("keeps descendant opacity when estimating an incoming gallery panel", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <img style="opacity:0"><article style="display:none"><img style="opacity:0"></article>
+       </section>`,
+    );
+    expect(blockPaint(block, new Set([block.querySelector("article")!]))).toBe(
+      "transparent",
+    );
+  });
+
+  it("estimates incoming opacity independently of the unchanged parent", () => {
+    const block = mount(
+      `<section data-block-id="b1" style="opacity:0.2">
+         <img style="opacity:0.02">
+       </section>`,
+    );
+    expect(blockPaint(block)).toBe("transparent");
+    expect(blockPaint(block, new Set([block.querySelector("img")!]))).toBe(
+      "painted",
+    );
+  });
+
+  it("measures each selected tab without counting inactive panels kept for equal height", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <h2>Example</h2>
+         <div role="tabpanel"><code>Next</code></div>
+         <div role="tabpanel"><code>GraphQL</code></div>
+         <div role="tabpanel"><code>MCP</code></div>
+       </section>`,
+    );
+    size({ h2: [15, 20], code: [100, 20] });
+    const panels = block.querySelectorAll<HTMLElement>('[role="tabpanel"]');
+    for (const active of panels) {
+      for (const panel of panels) {
+        panel.setAttribute("aria-hidden", String(panel !== active));
+        panel.toggleAttribute("inert", panel !== active);
+        panel.style.visibility = panel === active ? "visible" : "hidden";
+      }
+      expect(blockPaint(block)).toBe("painted");
+      active.style.opacity = "0";
+      expect(blockPaint(block)).toBe("transparent");
+      active.style.opacity = "1";
+    }
+  });
+
+  it("ignores an intentionally hidden image but diagnoses a broken visible slide", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <div aria-hidden="true" style="opacity:0"><img src="slide.png"></div>
+       </section>`,
+    );
+    expect(blockPaint(block)).toBe("painted");
+    block.firstElementChild!.setAttribute("aria-hidden", "false");
+    expect(blockPaint(block)).toBe("transparent");
+  });
+
+  it("ignores an inactive panel even inside a hidden wrapper", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <h2>Visible</h2>
+         <div style="visibility:hidden">
+           <div role="tabpanel" aria-hidden="true" style="visibility:hidden"><p>Inactive</p></div>
+         </div>
+       </section>`,
+    );
+    size({ h2: [100, 20], p: [500, 20] });
+    expect(blockPaint(block)).toBe("painted");
+  });
+
+  it("ignores a nested inactive slide hidden by a stylesheet", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <style>.off { visibility: hidden }</style>
+         <h2>Visible</h2>
+         <div class="off">
+           <div class="off" aria-hidden="true"><p>Inactive</p></div>
+         </div>
+       </section>`,
+    );
+    size({ h2: [100, 20], p: [500, 20] });
+    expect(blockPaint(block)).toBe("painted");
+  });
+
+  it("ignores an explicitly hidden image inside a hidden wrapper", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <div style="visibility:hidden"><img aria-hidden="true" style="visibility:hidden"></div>
+       </section>`,
+    );
+    expect(blockPaint(block)).toBe("painted");
+  });
+
+  it("keeps an SVG in the measurement when a broken ancestor hides it", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <div style="visibility:hidden"><svg aria-hidden="true"></svg></div>
+       </section>`,
+    );
+    expect(blockPaint(block)).toBe("transparent");
+  });
+
+  it("does not mistake aria-hidden alone for visual hiding", () => {
+    const block = mount(
+      `<section data-block-id="b1">
+         <h1 aria-hidden="true">Visible heading</h1>
+         <p style="opacity:0">Hidden</p>
+       </section>`,
+    );
+    size({ h1: [900, 60], p: [90, 20] });
+    expect(blockPaint(block)).toBe("painted");
+  });
+
+  it("leaves an intentionally hidden empty wrapper out of diagnostics", () => {
+    const block = mount('<div data-block-id="b1" hidden></div>');
+    expect(blockPaint(block)).toBe("painted");
+    block.removeAttribute("hidden");
+    expect(blockPaint(block)).toBe("empty");
+  });
+
   it("calls a block invisible when its only text sits under a transparent wrapper", () => {
     const block = mount(
       `<div data-block-id="b1" data-block-type="hero">
@@ -287,13 +422,19 @@ describe("a block that rendered nothing", () => {
 
 describe("isAnimatingIn", () => {
   function withAnimations(animations: Animation[]): HTMLElement {
-    const block = mount(`<div data-block-id="b1" data-block-type="hero"></div>`);
-    (block as HTMLElement & { getAnimations: () => Animation[] }).getAnimations =
-      () => animations;
+    const block = mount(
+      `<div data-block-id="b1" data-block-type="hero"></div>`,
+    );
+    (
+      block as HTMLElement & { getAnimations: () => Animation[] }
+    ).getAnimations = () => animations;
     return block;
   }
 
-  function animation(endTime: number, playState: AnimationPlayState = "running") {
+  function animation(
+    endTime: number,
+    playState: AnimationPlayState = "running",
+  ) {
     return {
       playState,
       effect: { getComputedTiming: () => ({ endTime }) },
@@ -319,7 +460,9 @@ describe("isAnimatingIn", () => {
   });
 
   it("reads nothing as animating where the browser has no getAnimations", () => {
-    const block = mount(`<div data-block-id="b1" data-block-type="hero"></div>`);
+    const block = mount(
+      `<div data-block-id="b1" data-block-type="hero"></div>`,
+    );
     expect(isAnimatingIn(block)).toBe(false);
   });
 });
