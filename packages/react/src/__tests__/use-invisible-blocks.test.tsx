@@ -308,6 +308,23 @@ describe("useInvisibleBlocks", () => {
     },
   );
 
+  it("keeps the original deadline when the gallery itself stays transparent", async () => {
+    const block = blockMarkup("");
+    block.style.opacity = "0";
+    block.innerHTML = '<img aria-hidden="true"><img>';
+    const report = vi.fn();
+    render(<Probe report={report} />);
+    act(() => FakeIntersectionObserver.instances[0]!.enter(block));
+    act(() => vi.advanceTimersByTime(2000));
+    await act(async () => {
+      block.firstElementChild!.setAttribute("aria-hidden", "false");
+    });
+    act(() => vi.advanceTimersByTime(SETTLED_MS - 2000));
+    expect(report).toHaveBeenLastCalledWith([
+      { blockId: "b1", blockType: "hero", reason: "transparent" },
+    ]);
+  });
+
   it("does not postpone diagnosis while decorative ARIA changes repeat", async () => {
     const block = blockMarkup("opacity:0");
     const icon = document.createElement("i");

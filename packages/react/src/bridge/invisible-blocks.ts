@@ -22,7 +22,13 @@ function paint(node: Element | null, switching?: ReadonlySet<Element>): Paint {
     // During confirmation, give a switching panel its full weight as
     // visible. It may have painted between samples, even if it is already
     // fading out. An unrelated icon cannot outweigh a hidden headline.
-    if (switching?.has(current)) return { laidOut: true, opacity: 1 };
+    if (switching?.has(current)) {
+      // Only the switching subtree can recover. Its ancestors still
+      // constrain what can paint.
+      opacity = 1;
+      current = current.parentElement;
+      continue;
+    }
     const style = getComputedStyle(current);
     if (style.display === "none") return NOT_LAID_OUT;
     if (style.visibility === "hidden") opacity = 0;
