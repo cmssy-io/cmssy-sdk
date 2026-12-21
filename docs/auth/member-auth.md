@@ -590,9 +590,9 @@ rather than reinventing:
    mid-session, and a proxy that refreshes it and re-writes the cookie is the
    only place that sees every request. See
    [next-storefront's `proxy.ts`](https://github.com/cmssy-io/examples/blob/main/next-storefront/proxy.ts).
-3. **`retry` stays off for these calls.** `graphqlRequest` does not retry by
-   default precisely because it also carries mutations - a blind-retried
-   `register` creates two members.
+3. **Send registration once.** Since 20.1.1, `graphqlRequest` sends a mutation
+   once even when a read retry policy is configured. A lost response can
+   follow a successful registration. Check the outcome before submitting again.
 4. **A signed-out visitor is not an error.** A refused call answers
    `success: false` with a `code`. `INVALID_CREDENTIALS` from `refresh` means
    the session is over: render the logged-out state. On `NOT_SIGNED_IN` the

@@ -1,6 +1,6 @@
 import type { FetchLike, FetchLikeResponse } from "../content/content-client";
 import { CMSSY_USER_AGENT } from "../version";
-import { documentText, type CmssyOperationInput } from "./document";
+import { documentText, isGraphqlRead, type CmssyOperationInput } from "./document";
 
 export class CmssyRequestError extends Error {
   readonly status: number;
@@ -207,37 +207,68 @@ interface RetriedResponse {
   waitedMs: number;
 }
 
+// Native fetch accepts a URL or Request in addition to the SDK's string.
+// Share pacing by address while passing the original input to the transport.
+function fetchTarget(input: string | URL | Request, init?: RequestInit) {
+  const request = typeof input === "object" && "url" in input ? input : undefined;
+  return {
+    endpoint: request?.url ?? String(input),
+    method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
+    signal: init?.signal === undefined ? request?.signal : init.signal ?? undefined,
+  };
+}
+
+function throttleKey(address: string): string {
+  // Fragments never reach the server. Match native fetch's normalization
+  // of absolute URLs without imposing a base URL on custom transports.
+  try {
+    const url = new URL(address);
+    url.hash = "";
+    return url.href;
+  } catch {
+    return address;
+  }
+}
+
 async function fetchWithRetry(
   doFetch: FetchLike,
   url: string,
   init: Parameters<FetchLike>[1],
   retry: RetryOption | undefined,
   label: string,
+  document?: string,
 ): Promise<RetriedResponse> {
   const policy = resolveRetryPolicy(retry);
   if (policy === null) {
     return { response: await doFetch(url, init), waitedMs: 0 };
   }
 
+  const { endpoint, method, signal } = fetchTarget(url, init);
+  const allowRetry = document === undefined
+    ? canReplay(method, init?.body)
+    : isGraphqlRead(document);
   const paced = pacedBy(policy);
+  const key = paced ? throttleKey(endpoint) : endpoint;
   let waitedMs = 0;
   const send = async (): Promise<FetchLikeResponse> => {
     if (paced) {
       const hold = Math.min(
-        holdToWait(url, policy),
+        holdToWait(key, policy),
         Math.max(0, policy.maxTotalWaitMs - waitedMs),
       );
       if (hold > 0) {
-        await sleep(hold, init?.signal);
+        await sleep(hold, signal);
         waitedMs += hold;
       }
     }
     const sent = await doFetch(url, init);
-    if (paced) observeRateLimit(url, sent, policy);
+    if (paced) observeRateLimit(key, sent, policy);
     return sent;
   };
 
+  // A single attempt still observes and contributes to the endpoint budget.
   let response = await send();
+  if (!allowRetry) return { response, waitedMs };
   for (let attempt = 0; attempt < policy.maxRetries; attempt++) {
     if (response.ok || !policy.retryStatuses.includes(response.status)) {
       return { response, waitedMs };
@@ -262,11 +293,23 @@ async function fetchWithRetry(
     console.warn(
       `[cmssy] ${label} got ${response.status}, retrying in ${wait}ms (attempt ${attempt + 1}/${policy.maxRetries})`,
     );
-    await sleep(wait, init?.signal);
+    await sleep(wait, signal);
     waitedMs += wait;
     response = await send();
   }
   return { response, waitedMs };
+}
+
+// Do not consume a stream to classify a POST or replay an opaque body.
+function canReplay(method: string, payload: unknown): boolean {
+  if (method === "GET" || method === "HEAD") return true;
+  if (method !== "POST" || typeof payload !== "string") return false;
+  try {
+    const body = JSON.parse(payload);
+    return typeof body?.query === "string" && isGraphqlRead(body.query);
+  } catch {
+    return false;
+  }
 }
 
 export function createRetryingFetch<F extends FetchLike = FetchLike>(
@@ -338,6 +381,7 @@ export async function postGraphql<
     );
   }
 
+  const text = documentText(query);
   const { response, waitedMs } = await fetchWithRetry(
     doFetch,
     url,
@@ -348,11 +392,12 @@ export async function postGraphql<
         "user-agent": CMSSY_USER_AGENT,
         ...options.headers,
       },
-      body: JSON.stringify({ query: documentText(query), variables }),
+      body: JSON.stringify({ query: text, variables }),
       signal: options.signal,
     },
     options.retry,
     options.label,
+    text,
   );
 
   if (!response.ok) {

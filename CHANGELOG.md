@@ -6,6 +6,16 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.1.1
+
+Update the SDK packages together. No schema or generated type changes are required.
+GraphQL mutations now get one SDK attempt even with retries enabled on a legacy
+client or a wrapped fetch. After an uncertain cart write, reload the cart before
+deciding whether to submit again.
+
+If you use `createRetryingFetch` directly, it retries GET, HEAD and recognizable
+GraphQL query POSTs with a JSON string body. Other requests pass through once.
+
 ## 20.1.0
 
 Update the SDK packages together and rerun `cmssy types`. Existing IDs,

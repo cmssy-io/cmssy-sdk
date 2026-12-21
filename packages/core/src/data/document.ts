@@ -183,6 +183,41 @@ function printDocumentNode(node: AstNode): string {
   return definitions.map(printDefinition).join("\n\n");
 }
 
+// Inspect definition starts, not names inside a selection, argument, comment
+// or string. A caller can select any operation in a document by operationName.
+export function isGraphqlRead(text: string): boolean {
+  const tokens = /#[^\r\n]*|"""|"(?:\\[^\r\n]|[^"\\\r\n])*"|[_A-Za-z]\w*|[^\s,]/g;
+  let start = true;
+  let depth = 0;
+  let read = false;
+  let match;
+  while ((match = tokens.exec(text))) {
+    const token = match[0];
+    if (token.startsWith("#")) continue;
+    if (start) {
+      if (token === "query" || token === "{") read = true;
+      else if (token !== "fragment") return false;
+      start = false;
+    }
+    if (token === '"""') {
+      // Only an unescaped triple quote ends a GraphQL block string.
+      const quotes = /\\"""|"""/g;
+      quotes.lastIndex = tokens.lastIndex;
+      while (quotes.exec(text)?.[0] === '\\"""') continue;
+      if (!quotes.lastIndex) return false;
+      tokens.lastIndex = quotes.lastIndex;
+    } else if (token === '"') {
+      return false;
+    } else if (token === "{" || token === "(") {
+      depth++;
+    } else if (token === "}" || token === ")") {
+      if (--depth < 0) return false;
+      if (token === "}" && depth === 0) start = true;
+    }
+  }
+  return read && start;
+}
+
 export function documentText(document: unknown): string {
   if (typeof document === "string") return document;
   if (!document || typeof document !== "object") {

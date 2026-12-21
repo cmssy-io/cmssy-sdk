@@ -5,7 +5,7 @@ import {
   type FetchLike,
 } from "../content/content-client";
 import type { ScopedVariables } from "./client";
-import type { CmssyOperation } from "./document";
+import { isGraphqlRead, type CmssyOperation } from "./document";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
 import { CmssyGraphqlError, CmssyRequestError, type RetryOption } from "./http";
 import { SITE_CONFIG_QUERY, type CmssySiteConfig } from "./queries";
@@ -294,11 +294,7 @@ export function createRuntime(
     options: RequestOptions = {},
     write = false,
   ) {
-    // Retry only unambiguous single reads. Unknown operation shapes opt out.
-    const mutation =
-      write ||
-      !/^\s*(query\b|\{)/.test(document) ||
-      /\bmutation\b/.test(document);
+    const mutation = write || !isGraphqlRead(document);
     return read(
       async (transport) => {
         const scoped = { ...variables };
