@@ -1585,14 +1585,18 @@ type CartQuote {
   quantity: Int!
   recordId: String!
 
-  """Unit price times quantity, on the same basis as Cart.subtotal."""
-  subtotal: Int!
+  """
+  Unit price times quantity in exact integer minor units, on the same basis as Cart.subtotal.
+  """
+  subtotal: Float!
 
   """Minimum quantity of the applied break, or null at the base price."""
   tierMinQty: Int
 
-  """CartItem.unitPrice at this quantity, after volume breaks."""
-  unitPrice: Int!
+  """
+  Exact integer minor units per item at this quantity, after volume breaks.
+  """
+  unitPrice: Float!
   variantKey: String
   workspaceId: String!
 }
