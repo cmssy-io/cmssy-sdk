@@ -78,6 +78,15 @@ export async function resolveForms(
 
   const client = createCmssyClient(config);
   const forms: Record<string, CmssyFormDefinition> = {};
+  // Keep the entire page on one workspace even across cache expiry.
+  try {
+    request.workspaceId ??= await client.resolveWorkspaceId(request);
+  } catch (error) {
+    if (!request.signal?.aborted && typeof console !== "undefined") {
+      console.warn("[cmssy] failed to resolve workspace for forms", error);
+    }
+    return forms;
+  }
   for (let start = 0; start < ids.length; start += FORM_BATCH_SIZE) {
     if (request.signal?.aborted) break;
     const batch = ids.slice(start, start + FORM_BATCH_SIZE);
@@ -91,7 +100,7 @@ export async function resolveForms(
           );
           return [id, data.public.form.get] as const;
         } catch (err) {
-          if (typeof console !== "undefined") {
+          if (!request.signal?.aborted && typeof console !== "undefined") {
             console.warn(`[cmssy] failed to resolve form ${id}`, err);
           }
           return [id, null] as const;

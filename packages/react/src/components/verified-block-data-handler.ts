@@ -6,7 +6,11 @@ import {
   verifyCmssyEditToken,
 } from "@cmssy/core";
 import type { BlockDefinition } from "../registry";
-import { handleBlockDataRequest } from "./block-data-request";
+import {
+  handleBlockDataRequest,
+  type CmssyBlockDataRequest,
+  type ResolveBlockDataRequestOptions,
+} from "./block-data-request";
 
 export interface CmssyBlockDataHandlerOptions {
   forms?: Record<string, CmssyFormDefinition>;
@@ -32,7 +36,12 @@ export function createBlockDataHandler(
 
 export function verifiedBlockDataHandler(
   config: { draftSecret?: string },
-  options: Parameters<typeof handleBlockDataRequest>[1],
+  options:
+    | ResolveBlockDataRequestOptions
+    | ((
+        body: CmssyBlockDataRequest,
+        signal: AbortSignal,
+      ) => Promise<ResolveBlockDataRequestOptions>),
 ) {
   return async function handle(request: Request): Promise<Response> {
     if (!config.draftSecret) {
@@ -65,6 +74,11 @@ export function verifiedBlockDataHandler(
         { status: 403 },
       );
     }
-    return handleBlockDataRequest(body, options);
+    return handleBlockDataRequest(
+      body,
+      typeof options === "function"
+        ? (parsed) => options(parsed, request.signal)
+        : options,
+    );
   };
 }

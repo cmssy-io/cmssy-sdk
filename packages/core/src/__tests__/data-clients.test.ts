@@ -766,3 +766,30 @@ it("bounds concurrent form fetches without truncating the page", async () => {
   expect(peak).toBeGreaterThan(1);
   expect(peak).toBeLessThanOrEqual(8);
 });
+
+it("keeps the workspace pinned across form batches if its cache expires", async () => {
+  clearWorkspaceIdCache();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  const formIds = Array.from({ length: 9 }, (_, i) => String(i));
+  let lookups = 0;
+  const seen: string[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const id = JSON.parse(init.body).variables.formId;
+    if (id === undefined) {
+      lookups++;
+      return mockFetch({ data: { public: { siteConfig: { workspaceId: "ws"+lookups } } } })(url, init);
+    }
+    clock.mockReturnValue(62000);
+    seen.push(new Headers(init.headers).get("x-workspace-id") ?? "");
+    return mockFetch({ data: { public: { form: { get: { id } } } } })(url, init);
+  };
+  try {
+    const forms = await resolveForms(config, [], {}, "en", "en", { formIds, fetch });
+    expect(Object.keys(forms)).toEqual(formIds);
+    expect(lookups).toBe(1);
+    expect(seen).toEqual(formIds.map(() => "ws1"));
+  } finally {
+    clock.mockRestore();
+    clearWorkspaceIdCache();
+  }
+});
