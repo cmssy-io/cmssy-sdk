@@ -53,6 +53,9 @@ export function collectFormIds(
   return [...ids];
 }
 
+// A single block can reference many forms. Limit concurrent reads per page.
+const FORM_BATCH_SIZE = 8;
+
 export async function resolveForms(
   config: CmssyClientConfig,
   blocks: RawBlock[],
@@ -74,27 +77,31 @@ export async function resolveForms(
   if (ids.length === 0) return {};
 
   const client = createCmssyClient(config);
-  const entries = await Promise.all(
-    ids.map(async (id) => {
-      try {
-        const data = await client.queryScoped(
-          FORM_QUERY,
-          { formId: id },
-          request,
-        );
-        return [id, data.public.form.get] as const;
-      } catch (err) {
-        if (typeof console !== "undefined") {
-          console.warn(`[cmssy] failed to resolve form ${id}`, err);
-        }
-        return [id, null] as const;
-      }
-    }),
-  );
-
   const forms: Record<string, CmssyFormDefinition> = {};
-  for (const [id, def] of entries) {
-    if (def) forms[id] = def;
+  for (let start = 0; start < ids.length; start += FORM_BATCH_SIZE) {
+    if (request.signal?.aborted) break;
+    const batch = ids.slice(start, start + FORM_BATCH_SIZE);
+    const entries = await Promise.all(
+      batch.map(async (id) => {
+        try {
+          const data = await client.queryScoped(
+            FORM_QUERY,
+            { formId: id },
+            request,
+          );
+          return [id, data.public.form.get] as const;
+        } catch (err) {
+          if (typeof console !== "undefined") {
+            console.warn(`[cmssy] failed to resolve form ${id}`, err);
+          }
+          return [id, null] as const;
+        }
+      }),
+    );
+
+    for (const [id, def] of entries) {
+      if (def) forms[id] = def;
+    }
   }
   return forms;
 }

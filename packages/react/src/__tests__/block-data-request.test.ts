@@ -133,7 +133,6 @@ describe("parseBlockDataRequest", () => {
     { formIds: ["  "] },
     { formIds: [null] },
     { formIds: ["a".repeat(129)] },
-    { formIds: Array.from({ length: 51 }, (_, index) => String(index)) },
   ])("rejects malformed or oversized form references (%#)", ({ formIds }) => {
     expect(() => parseBlockDataRequest({ ...request, formIds })).toThrow(
       /form/i,

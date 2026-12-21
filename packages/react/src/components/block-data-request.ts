@@ -52,7 +52,6 @@ export interface ResolveBlockDataRequestOptions {
 }
 
 const MAX_BLOCKS = 50;
-const MAX_FORM_IDS = 50;
 const MAX_FORM_ID_LENGTH = 128;
 
 function parseFormIds(value: unknown): string[] {
@@ -70,9 +69,6 @@ function parseFormIds(value: unknown): string[] {
       throw new Error("cmssy: invalid form ID");
     }
     ids.add(id);
-    if (ids.size > MAX_FORM_IDS) {
-      throw new Error(`cmssy: too many form IDs (maximum ${MAX_FORM_IDS})`);
-    }
   }
   return [...ids];
 }
