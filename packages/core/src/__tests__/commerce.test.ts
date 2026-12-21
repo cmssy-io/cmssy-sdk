@@ -196,6 +196,44 @@ describe("commerce.products.catalog", () => {
 });
 
 describe("commerce.products", () => {
+  it.each(["getter", "proxy"])(
+    "preserves %s filters across record pages",
+    async (kind) => {
+      class Query {
+        get filter() {
+          return { name: "Latte" };
+        }
+        get limit() {
+          return 1;
+        }
+      }
+      const query =
+        kind === "getter"
+          ? new Query()
+          : { filter: new Proxy({ name: "Latte" }, {}), limit: 1 };
+      const { client, calls } = shop(() => ({
+        public: {
+          model: {
+            records: {
+              items: [{ id: "one" }],
+              total: 2,
+              hasMore: true,
+              nextCursor: "c1",
+            },
+          },
+        },
+      }));
+      const page = await client.records.list("coffee", query);
+      await page.next();
+      expect(calls.map((c) => [c.variables.filter, c.variables.limit])).toEqual(
+        [
+          [{ name: "Latte" }, 1],
+          [{ name: "Latte" }, 1],
+        ],
+      );
+    },
+  );
+
   it.each(["products", "records"])(
     "limits %s after short batches and stops on break",
     async (resource) => {

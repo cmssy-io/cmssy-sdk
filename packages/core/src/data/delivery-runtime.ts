@@ -109,7 +109,9 @@ export type WorkspaceIdentity = Readonly<{
   defaultLanguage: string;
   expires: number;
 }>;
-type PageScope = { identity?: Pick<WorkspaceIdentity, "id" | "defaultLanguage"> };
+type PageScope = {
+  identity?: Pick<WorkspaceIdentity, "id" | "defaultLanguage">;
+};
 const pageScope = Symbol("cmssy.pageScope");
 type DeliveryRequest = GraphqlRequestOptions & {
   [pageScope]?: PageScope;
@@ -129,13 +131,46 @@ export function bindList<O extends RequestOptions>(
   options: O,
 ): O {
   if ((options as BoundOptions)[pageScope]) return options;
-  const { signal: _signal, retry: _retry, ...query } = options;
-  return {
-    ...options,
-    ...runtime.bind(options),
-    ...structuredClone(query),
-    [pageScope]: {},
-  };
+  const bound: BoundOptions = runtime.bind(options);
+  bound[pageScope] = {};
+  if (bound.headers) bound.headers = { ...bound.headers };
+  // Pick only public query inputs. Object spread misses prototype getters.
+  // Nested filter values follow the same JSON semantics as the wire payload.
+  const keys = [
+    "limit",
+    "offset",
+    "after",
+    "pagination",
+    "maxItems",
+    "locale",
+    "type",
+    "parent",
+    "filter",
+    "sort",
+    "search",
+    "populate",
+    "translations",
+    "modelSlug",
+    "channel",
+    "accessToken",
+    "sku",
+    "stockState",
+    "stockStates",
+    "priceMin",
+    "priceMax",
+    "scope",
+    "facet",
+  ];
+  for (const key of keys) {
+    if (!(key in options)) continue;
+    const value: unknown = Reflect.get(options, key);
+    const json =
+      value && typeof value === "object" ? JSON.stringify(value) : undefined;
+    Object.assign(bound, {
+      [key]: json === undefined ? value : JSON.parse(json),
+    });
+  }
+  return bound as O;
 }
 type ReadOperation<T> = (
   options: DeliveryRequest,
