@@ -80,11 +80,13 @@ export function siteBlockData<M, P>(
   client: Client<M, P>,
 ) {
   const draftSecret = config.draftSecret?.trim();
-  return verifiedBlockDataHandler({ draftSecret }, async (request) => {
+  return verifiedBlockDataHandler({ draftSecret }, async (request, signal) => {
+    signal.throwIfAborted();
     const { locale, defaultLocale, page } = request;
-    const cms = client.with({ locale, preview: true });
+    const cms = client.with({ locale, preview: true, signal });
     const blocks = siteBlocks(options, cms);
     const requestOptions = {
+      signal,
       retry: options.retry ?? ("interactive" as const),
       fetch: uncachedFetch(options.fetch),
     };
@@ -111,6 +113,7 @@ export function siteBlockData<M, P>(
       ),
       resolveContext(),
     ]);
+    signal.throwIfAborted();
     return {
       config,
       blocks,

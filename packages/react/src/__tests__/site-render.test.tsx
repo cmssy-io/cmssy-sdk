@@ -176,6 +176,46 @@ describe("site rendering", () => {
     });
   });
 
+  it("stops a superseded editor refresh during the first batch of forms", async () => {
+    const { options } = fixture();
+    const controller = new AbortController();
+    const loader = vi.fn(() => ({}));
+    let reads = 0;
+    let cancelled = false;
+    const site = createSite({
+      ...options,
+      loaders: { normal: loader },
+      fetch: async (url, init) => {
+        if (JSON.parse(init.body).variables.formId) {
+          reads++;
+          controller.abort();
+          cancelled = init.signal?.aborted === true;
+        }
+        return options.fetch(url, init);
+      },
+    });
+    const token = await mintCmssyEditToken("local", { page: "/about" });
+    const promise = site.blockData(
+      new Request("https://site.test/api/cmssy/block-data", {
+        method: "POST",
+        signal: controller.signal,
+        headers: { [CMSSY_EDIT_TOKEN_HEADER]: token },
+        body: JSON.stringify({
+          page: { slug: "/about" },
+          locale: "en",
+          defaultLocale: "en",
+          blocks: [{ id: "b1", type: "normal", content: {} }],
+          formIds: Array.from({ length: 52 }, (_, i) => "input" + i),
+        }),
+      }),
+    );
+    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+    expect(cancelled).toBe(true);
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThanOrEqual(8);
+    expect(loader).not.toHaveBeenCalled();
+  });
+
   it("refreshes one loader with 52 neighboring forms", async () => {
     const { options } = fixture();
     const site = createSite({
