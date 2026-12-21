@@ -109,12 +109,91 @@ export type WorkspaceIdentity = Readonly<{
   defaultLanguage: string;
   expires: number;
 }>;
+type PageScope = {
+  identity?: Pick<WorkspaceIdentity, "id" | "defaultLanguage">;
+};
+const pageScope = Symbol("cmssy.pageScope");
 type DeliveryRequest = GraphqlRequestOptions & {
+  [pageScope]?: PageScope;
   shareIdentity: boolean;
   transport: FetchLike;
 };
 const pinnedFetch = Symbol("cmssy.fetch");
-type BoundOptions = RequestOptions & { [pinnedFetch]?: FetchLike };
+type BoundOptions = RequestOptions & {
+  [pinnedFetch]?: FetchLike;
+  [pageScope]?: PageScope;
+};
+
+// Use the actual variable name so custom toJSON(key) receives the same
+// key as it would in the GraphQL request, including omitted values.
+function wireValue(key: string, value: unknown): unknown {
+  const snapshot = JSON.parse(JSON.stringify({ [key]: value }));
+  return Object.hasOwn(snapshot, key) ? snapshot[key] : undefined;
+}
+
+function listValue(key: string, value: unknown, pages: boolean): unknown {
+  if (value === null || typeof value !== "object") return value;
+  // Page filters and sort objects are enumerated and validated by the SDK.
+  if (key === "sort" || (pages && key === "filter"))
+    return Object.fromEntries(Object.entries(value));
+  if (key === "populate") return [...(value as readonly string[])];
+  if (key === "filter" || key === "stockStates") return wireValue(key, value);
+  // These containers are flattened into separate GraphQL variables.
+  if (key === "scope" || key === "facet")
+    return {
+      field: Reflect.get(value, "field"),
+      values: wireValue(key + "Values", Reflect.get(value, "values")),
+      ...(key === "facet"
+        ? { labels: wireValue("facetLabels", Reflect.get(value, "labels")) }
+        : {}),
+    };
+  return value;
+}
+
+// Only a single page walk owns this binding. Keep signals and retry callbacks
+// live while taking a copy of the query, headers and buyer credentials.
+export function bindList<O extends RequestOptions>(
+  runtime: DeliveryRuntime,
+  options: O,
+  kind?: "pages",
+): O {
+  if ((options as BoundOptions)[pageScope]) return options;
+  const bound: BoundOptions = runtime.bind(options);
+  bound[pageScope] = {};
+  if (bound.headers) bound.headers = { ...bound.headers };
+  // Pick only public query inputs. Object spread misses prototype getters.
+  const keys = [
+    "limit",
+    "offset",
+    "after",
+    "pagination",
+    "maxItems",
+    "locale",
+    "type",
+    "parent",
+    "filter",
+    "sort",
+    "search",
+    "populate",
+    "translations",
+    "modelSlug",
+    "channel",
+    "accessToken",
+    "sku",
+    "stockState",
+    "stockStates",
+    "priceMin",
+    "priceMax",
+    "scope",
+    "facet",
+  ];
+  for (const key of keys) {
+    const value: unknown = Reflect.get(options, key);
+    if (value !== undefined)
+      Object.assign(bound, { [key]: listValue(key, value, kind === "pages") });
+  }
+  return bound as O;
+}
 type ReadOperation<T> = (
   options: DeliveryRequest,
   workspaceId: () => Promise<string>,
@@ -216,6 +295,7 @@ export function createRuntime(
     try {
       signal?.throwIfAborted();
       const request: DeliveryRequest = {
+        [pageScope]: options[pageScope],
         transport,
         shareIdentity: !signal && !noStore && !input.fetch,
         fetch,
@@ -271,6 +351,13 @@ export function createRuntime(
     return result;
   }
   async function identity(options: DeliveryRequest) {
+    const scope = options[pageScope];
+    if (scope?.identity) return scope.identity;
+    const site = await currentIdentity(options);
+    if (scope) scope.identity = site;
+    return site;
+  }
+  async function currentIdentity(options: DeliveryRequest) {
     if (
       workspace &&
       workspace.transport === options.transport &&

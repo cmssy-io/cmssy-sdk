@@ -15,7 +15,7 @@ and `.env.example`.
 ```bash
 npx create-next-app@latest my-site
 cd my-site
-npx @cmssy/cli@20.1.1 init --move-root
+npx @cmssy/cli@20.2.0 init --move-root
 npm install
 ```
 
@@ -25,7 +25,7 @@ so the generated routes can serve `/`.
 
 ## Running the CLI
 
-Use `npx @cmssy/cli@20.1.1` for v20. Use the same version for the runtime packages. Commands
+Use `npx @cmssy/cli@20.2.0` for v20. Use the same version for the runtime packages. Commands
 shown with `@latest` elsewhere in this guide target the stable channel.
 
 `npx @cmssy/cli@latest` always runs the current release - a bare
@@ -89,9 +89,9 @@ wiring. It never grants permission to move root files.
 ## Add routes to an existing app
 
 ```bash
-npx @cmssy/cli@20.1.1 routes --dry-run
-npx @cmssy/cli@20.1.1 routes
-npx @cmssy/cli@20.1.1 doctor --offline
+npx @cmssy/cli@20.2.0 routes --dry-run
+npx @cmssy/cli@20.2.0 routes
+npx @cmssy/cli@20.2.0 doctor --offline
 ```
 
 Run in your Next, Astro or React Router project after configuring the site
@@ -106,7 +106,7 @@ to `doctor` to compare the expected origin with the workspace setting.
 ## Check the installation
 
 ```bash
-npx @cmssy/cli@20.1.1 doctor
+npx @cmssy/cli@20.2.0 doctor
 ```
 
 Run from the app directory. `doctor` checks that the declared SDK runtime
@@ -293,8 +293,8 @@ definitions and writes `cmssy/models.ts` and `cmssy/operations.graphql`.
 A new workspace with no visible models skips the models file.
 
 ```bash
-npx @cmssy/cli@20.1.1 types
-npx @cmssy/cli@20.1.1 types --check
+npx @cmssy/cli@20.2.0 types
+npx @cmssy/cli@20.2.0 types --check
 ```
 
 Import `Models` and pass it to `createClient<Models>` for typed record data,
@@ -306,8 +306,8 @@ needs a token with `PAGE_TYPES_VIEW`. Supply it with `CMSSY_API_TOKEN` or
 `--token`. Use the same flags when checking generated files in CI.
 
 ```bash
-npx @cmssy/cli@20.1.1 types --include-pages
-npx @cmssy/cli@20.1.1 types --include-pages --check
+npx @cmssy/cli@20.2.0 types --include-pages
+npx @cmssy/cli@20.2.0 types --include-pages --check
 ```
 
 See [typed catalog reads](reference/client.md#generate-types-for-a-catalog)

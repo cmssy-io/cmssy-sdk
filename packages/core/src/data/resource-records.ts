@@ -1,5 +1,6 @@
 import { RECORDS_BY_IDS_QUERY, type RecordsByIdsResult, type RecordsByIdsVariables } from "./block-content";
 import {
+  bindList,
   CmssyError,
   type DeliveryRuntime,
   type RequestOptions,
@@ -17,6 +18,7 @@ import {
   nextCursor,
   nextPage,
   pageSize,
+  type IterationOptions,
   type ListResult,
   type Sort,
 } from "./pagination";
@@ -208,6 +210,7 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
     model: S,
     options: Options<Models[S], P, T> & Window = {},
   ): Promise<ListResult<Selected<Models, Models[S], P, T>>> {
+    options = bindList(runtime, options);
     const { after, offset } = options;
     const variables = {
       ...selectors<Models[S], P>(model, options),
@@ -253,8 +256,8 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
     S extends keyof Models & string,
     P extends RelationKey<Models[S]> = never,
     T extends RecordTranslations = "legacy",
-  >(model: S, options: Options<Models[S], P, T> & Window = {}) {
-    return iterate(() => list<S, P, T>(model, options));
+  >(model: S, options: Options<Models[S], P, T> & Window & IterationOptions = {}) {
+    return iterate(bindList(runtime,options), (window) => list<S, P, T>(model, window));
   }
   return { get, list, findOne, iterate: all };
 }

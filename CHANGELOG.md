@@ -6,6 +6,20 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.2.0
+
+Upgrade the runtime packages and CLI together. Existing v20 calls keep their
+defaults. Deploy the delivery schema first if you use `commerce.products.catalog`.
+Run `cmssy types --check` to verify your workspace model keys.
+
+- Set `maxItems` on page, record and product iterators to stop at a total budget.
+  `limit` still controls each request.
+- Set `maxItems` on `fetchAllCmssyPageSummaries` to reject incomplete sitemaps
+  with `PAGINATION_LIMIT_EXCEEDED`.
+- Use [catalog](docs/reference/client.md#show-one-shop-page) for one page
+  ordered by the buyer's price, with filters, facets and the next price change.
+  Keep `products.list` for direct record reads.
+
 ## 20.1.1
 
 Update the SDK packages together. No schema or generated type changes are required.

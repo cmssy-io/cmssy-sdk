@@ -8,6 +8,7 @@ import {
   isCmssyError,
   quantityRuleViolation,
   type FetchLike,
+  type CmssyCatalogOptions,
 } from "../index";
 
 interface Models {
@@ -15,7 +16,7 @@ interface Models {
     data: { name: string; price: number };
     filter: { name?: string };
     sort: "price";
-    relations: Record<never, never>;
+    relations: { category: "category"; brand: "brand" };
   };
 }
 
@@ -57,7 +58,377 @@ function shop(respond: (call: Call) => unknown) {
   };
 }
 
+describe("commerce.products.catalog", () => {
+  it("uses generated relation keys for scope and facets", () => {
+    type Options = CmssyCatalogOptions<Models, "coffee">;
+    expectTypeOf<NonNullable<Options["scope"]>["field"]>().toEqualTypeOf<
+      "category" | "brand"
+    >();
+    expectTypeOf<NonNullable<Options["facet"]>["field"]>().toEqualTypeOf<
+      "category" | "brand"
+    >();
+  });
+
+  it("stops a numbered listing at the offset boundary without another request", async () => {
+    const { client, calls } = shop(() => ({
+      public: {
+        pricing: {
+          catalog: {
+            items: [{ record: { id: "last" } }],
+            total: 10002,
+            hasMore: true,
+          },
+        },
+      },
+    }));
+    const last = await client.commerce.products.catalog({
+      modelSlug: "coffee",
+      offset: 10000,
+    });
+    await expect(last.next()).rejects.toMatchObject({
+      code: "PAGINATION_ERROR",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([true, false])(
+    "reads one ranked page and forwards its scope on next (member %s)",
+    async (member) => {
+      const { client, calls } = shop(({ variables }) => {
+        const offset = Number(variables.offset);
+        const catalog = {
+          items: [
+            {
+              record: { id: "p" + offset, data: { name: "Latte" } },
+              price: { price: 99 },
+            },
+          ],
+          total: 2,
+          hasMore: !offset,
+          nextChangeAt: "2030-01-01T00:00:00Z",
+          serverTime: 123,
+          facets: {
+            values: { b: 2 },
+            stock: { in: 2 },
+            ceiling: 100,
+            bins: Array(30).fill(0),
+          },
+        };
+        return member
+          ? { account: { catalog } }
+          : { public: { pricing: { catalog } } };
+      });
+      const first = await client.commerce.products.catalog({
+        modelSlug: "coffee",
+        filter: { name: "Latte" },
+        sort: "-price",
+        scope: { field: "category", values: ["x"] },
+        facet: { field: "brand", values: ["b"], labels: { b: "Brand" } },
+        accessToken: member ? "member" : undefined,
+        limit: 1,
+      });
+      expectTypeOf(first.items[0]!.record.data.name).toEqualTypeOf<string>();
+      const second = await first.next();
+      expect(second?.items[0]?.record.id).toBe("p1");
+      expect(second?.items[0]?.price?.price).toBe(99);
+      expect(second?.serverTime).toBe(123);
+      expect(await second?.next()).toBeNull();
+      expect(calls).toHaveLength(2);
+      for (const [offset, call] of calls.entries()) {
+        expect(call.variables).toMatchObject({
+          offset,
+          limit: 1,
+          workspaceId: "w1",
+          modelSlug: "coffee",
+          locale: "pl",
+          filter: { name: "Latte" },
+          channel: "retail",
+          sort: "-price",
+          scopeField: "category",
+          scopeValues: ["x"],
+          facetField: "brand",
+          facetValues: ["b"],
+        });
+        expect(call.headers.authorization).toBe(
+          member ? "Bearer member" : undefined,
+        );
+        if (member) expect(call.cache).toBe("no-store");
+        expect(call.query).not.toContain("recordsByIds");
+      }
+    },
+  );
+
+  it("retains the original buyer and facet when the caller edits the options", async () => {
+    const { client, calls } = shop(() => ({
+      account: {
+        catalog: { items: [{ record: { id: "p" } }], total: 2, hasMore: true },
+      },
+    }));
+    const mutable: CmssyCatalogOptions<Models> & {
+      facet: { field: "brand"; values: string[] };
+    } = {
+      modelSlug: "coffee",
+      accessToken: "one",
+      facet: { field: "brand", values: ["a"] },
+    };
+    const page = await client.commerce.products.catalog(mutable);
+    mutable.accessToken = "two";
+    mutable.facet.values[0] = "b";
+    await page.next();
+    expect(calls[1]?.headers.authorization).toBe("Bearer one");
+    expect(calls[1]?.variables.facetValues).toEqual(["a"]);
+  });
+
+  it("copies relation inputs by field before serializing", async () => {
+    class Scope {
+      get field() {
+        return "category" as const;
+      }
+      values = ["one"];
+      toJSON() {
+        return { categoryIds: this.values };
+      }
+    }
+    const scope = new Scope();
+    const { calls, client } = shop(() => ({
+      public: {
+        pricing: {
+          catalog: {
+            items: [{ record: { id: "p" } }],
+            total: 2,
+            hasMore: true,
+          },
+        },
+      },
+    }));
+    const page = await client.commerce.products.catalog({
+      modelSlug: "coffee",
+      scope,
+    });
+    scope.values[0] = "two";
+    await page.next();
+    expect(
+      calls.map((c) => [c.variables.scopeField, c.variables.scopeValues]),
+    ).toEqual([
+      ["category", ["one"]],
+      ["category", ["one"]],
+    ]);
+  });
+
+  it("keeps key-dependent filters and flattened facet variables across pages", async () => {
+    const { client, calls } = shop(() => ({
+      public: {
+        pricing: {
+          catalog: {
+            items: [{ record: { id: "p" } }],
+            total: 2,
+            hasMore: true,
+          },
+        },
+      },
+    }));
+    const filter = {
+      name: "Latte",
+      toJSON(key: string) {
+        return key === "filter" ? { name: this.name } : undefined;
+      },
+    };
+    const values = Object.assign(["brand-id"], {
+      toJSON(this: string[], key: string): string[] | undefined {
+        return key === "facetValues" ? [...this] : undefined;
+      },
+    });
+    const page = await client.commerce.products.catalog({
+      modelSlug: "coffee",
+      filter,
+      facet: { field: "brand", values },
+    });
+    filter.name = "Tea";
+    values[0] = "changed";
+    await page.next();
+    expect(
+      calls.map((c) => [c.variables.filter, c.variables.facetValues]),
+    ).toEqual([
+      [{ name: "Latte" }, ["brand-id"]],
+      [{ name: "Latte" }, ["brand-id"]],
+    ]);
+  });
+
+  it("copies selectors into the population snapshot before JSON encoding", async () => {
+    const { client, calls } = shop(() => ({
+      public: {
+        model: {
+          records: {
+            items: [{ id: "p" }],
+            total: 2,
+            hasMore: true,
+            nextCursor: "c1",
+          },
+        },
+      },
+    }));
+    const populate = Object.assign(["category" as const], {
+      toJSON: () => undefined,
+    });
+    const page = await client.records.list("coffee", { populate });
+    populate.pop();
+    await page.next();
+    expect(calls.map((c) => c.variables.populate)).toEqual([
+      ["category"],
+      ["category"],
+    ]);
+  });
+
+  it("never retains a mutable filter after undefined JSON", async () => {
+    const filter = {
+      name: "",
+      toJSON() {
+        return this.name ? { name: this.name } : undefined;
+      },
+    };
+    const { calls, client } = shop(() => ({
+      public: {
+        model: {
+          records: {
+            items: [{ id: "p" }],
+            total: 2,
+            hasMore: true,
+            nextCursor: "c1",
+          },
+        },
+      },
+    }));
+    const page = await client.records.list("coffee", { filter });
+    filter.name = "Latte";
+    await page.next();
+    expect(calls.map((c) => Object.hasOwn(c.variables, "filter"))).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it("keeps an empty preview local to the request", async () => {
+    const { calls, client } = shop(() => ({
+      public: { pricing: { catalog: { items: [], total: 0, hasMore: false } } },
+    }));
+    const result = await client
+      .with({ draftSecret: "draft", preview: true })
+      .commerce.products.catalog({ modelSlug: "coffee" });
+    expect(await result.next()).toBeNull();
+    expect(calls[0]?.variables).toMatchObject({
+      previewSecret: "draft",
+      limit: 20,
+    });
+    expect(calls[0]?.cache).toBe("no-store");
+  });
+});
+
 describe("commerce.products", () => {
+  it.each(["getter", "proxy"])(
+    "preserves %s filters across record pages",
+    async (kind) => {
+      class Query {
+        get filter() {
+          return { name: "Latte" };
+        }
+        get limit() {
+          return 1;
+        }
+      }
+      const query =
+        kind === "getter"
+          ? new Query()
+          : { filter: new Proxy({ name: "Latte" }, {}), limit: 1 };
+      const { client, calls } = shop(() => ({
+        public: {
+          model: {
+            records: {
+              items: [{ id: "one" }],
+              total: 2,
+              hasMore: true,
+              nextCursor: "c1",
+            },
+          },
+        },
+      }));
+      const page = await client.records.list("coffee", query);
+      await page.next();
+      expect(calls.map((c) => [c.variables.filter, c.variables.limit])).toEqual(
+        [
+          [{ name: "Latte" }, 1],
+          [{ name: "Latte" }, 1],
+        ],
+      );
+    },
+  );
+
+  it.each(["products", "records"])(
+    "limits %s after short batches and stops on break",
+    async (resource) => {
+      const { calls, client } = shop(({ variables }) => {
+        const start = Number(variables.after ?? 0);
+        if (start > 4) throw new Error("exceeded budget");
+        const size = Math.min(2, Number(variables.limit));
+        const items = Array.from({ length: size }, (_, i) => ({
+          id: String(start + i),
+        }));
+        return {
+          public: {
+            model: {
+              records: {
+                items,
+                total: 0,
+                hasMore: true,
+                nextCursor: String(start + size),
+              },
+            },
+          },
+        };
+      });
+      const walk = (maxItems: number) =>
+        resource === "products"
+          ? client.commerce.products.iterate({
+              modelSlug: "coffee",
+              limit: 3,
+              maxItems,
+            })
+          : client.records.iterate("coffee", { limit: 3, maxItems });
+      const ids: string[] = [];
+      for await (const item of walk(5)) ids.push(item.id);
+      expect(ids).toEqual(["0", "1", "2", "3", "4"]);
+      for await (const item of walk(4)) ids.push(item.id);
+      for await (const item of walk(1)) ids.push(item.id);
+      for await (const item of walk(50)) {
+        ids.push(item.id);
+        break;
+      }
+      expect(calls.map((c) => c.variables.limit)).toEqual([
+        3, 3, 1, 3, 2, 1, 3,
+      ]);
+    },
+  );
+
+  it("detects non-adjacent record cursor cycles", async () => {
+    const { client, calls } = shop(({ variables }) => ({
+      public: {
+        model: {
+          records: {
+            items: [{ id: "x" }],
+            total: 77,
+            hasMore: true,
+            nextCursor: variables.after === "a" ? "b" : "a",
+          },
+        },
+      },
+    }));
+    const rows = client.records.iterate("coffee", { after: "a" });
+    await rows.next();
+    await expect(rows.next()).rejects.toMatchObject({
+      code: "PAGINATION_ERROR",
+    });
+    expect(calls).toHaveLength(2);
+  });
+
   it("uses the model's filter, sort and cursor without fetching variants on catalogue pages", async () => {
     const { calls, client } = shop(({ variables }) => {
       const first = !variables.after;

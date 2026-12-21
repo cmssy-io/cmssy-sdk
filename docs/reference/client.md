@@ -54,8 +54,8 @@ Run [`cmssy types`](../cli.md#cmssy-types-cmssycli) with `CMSSY_ORG_SLUG` and
 a server-side `CMSSY_API_TOKEN` with `PAGE_TYPES_VIEW` in the same workspace.
 
 ```bash
-npx @cmssy/cli@20.1.1 types --include-pages
-npx @cmssy/cli@20.1.1 types --include-pages --check
+npx @cmssy/cli@20.2.0 types --include-pages
+npx @cmssy/cli@20.2.0 types --include-pages --check
 ```
 
 This example assumes a `product` model with a `slug`, translated `title`,
@@ -132,6 +132,84 @@ They default to offset for existing apps, so `nextCursor` can be `null` while
 100 for published summaries. For route-set verification while prerendering,
 keep [`fetchAllCmssyPageSummaries`](delivery-api.md#published-pages) with
 `verifyRoutes: true`.
+
+### Bound an iteration
+
+`limit` is the maximum size of a single response. `maxItems` is an optional
+positive safe integer for the whole iteration. With full batches the following
+read requests 50, 50 and 20 items. An early `break` avoids further requests.
+An empty result ends the loop. The server's `total` can change during the read.
+
+```ts
+for await (const product of shop.records.iterate("product", {
+  limit: 50,
+  maxItems: 120,
+  sort: { createdAt: "asc" },
+})) {
+  console.log(product.id);
+}
+```
+
+The same budget works on `shop.commerce.products.iterate({ modelSlug: "product",
+maxItems: 120 })` and `shop.pages.iterate({ parent: "/blog", pagination: "cursor",
+maxItems: 120 })`. Leaving it out follows the list to its end. For a complete
+export, stage the output until the read finishes. If you impose a hard cap on
+an export, use `list()` and `next()` and reject remaining `hasMore` before
+publishing. For [sitemaps](delivery-api.md#published-pages) use the complete
+read helper. A capped iterator can end successfully with more items available.
+
+### Show one shop page
+
+On a product model configured for the cart, request the visible page once.
+Keep the page and filters in the URL. Reset the page to 1 after a filter,
+language, channel or sort change.
+
+```ts
+export async function categoryPage(categoryId: string, page: number, q: string) {
+  const size = 20;
+  const result = await shop.commerce.products.catalog({
+    modelSlug: "product",
+    locale: "pl",
+    scope: { field: "category", values: [categoryId] },
+    search: q,
+    sort: "price",
+    limit: size,
+    offset: (page - 1) * size,
+  });
+  return {
+    items: result.items.map(({ record, price }) => ({
+      id: record.id,
+      title: record.data.title,
+      amount: price?.price ?? null,
+    })),
+    currency: result.currency,
+    total: result.total,
+    hasMore: result.hasMore,
+    nextChangeAt: result.nextChangeAt,
+    serverTime: result.serverTime,
+  };
+}
+```
+
+This example uses anonymous catalogue prices in minor units. For a configured
+`channel` or a signed-in buyer (`accessToken`), display
+`price?.priceAmount[result.displayMode]`. A withheld price is `null`.
+Keep member and preview results private. A scheduled price change sets an
+upper bound on cache lifetime. Subtract `serverTime` from
+`Date.parse(nextChangeAt)` and account for time spent fetching the result.
+
+The default order is `title`. Use `price` or `-price` for ascending or descending
+prices. Search matches title, SKU and supplied labels. A `scope` restricts the
+whole listing. A `facet` such as `{ field: "brand", values: [brandId],
+labels: { [brandId]: "SKF" } }` also returns counts for alternative values.
+Both fields must be readable single relations, with at most 250 IDs or labels.
+Use `stockStates` with `in`, `low` or `out` and inclusive `priceMin` /
+`priceMax` in minor units. Each group in `facets` excludes its own filter.
+
+`catalog()` returns 20 items by default, at most 50. Its `next()` uses
+offsets. A request past offset 10,000 fails with `PAGINATION_ERROR`. Ask the
+shopper to narrow the results. For a background job walking records in a
+stable order, use a [scalar cursor](delivery-api.md#custom-selections).
 
 ## Navigation and form errors
 
