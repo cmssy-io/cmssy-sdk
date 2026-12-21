@@ -48,7 +48,7 @@ export interface ResolveBlockDataRequestOptions {
   appContext?: Record<string, unknown>;
   workspaceId?: string;
   previewSecret?: string;
-  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry">;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry" | "signal">;
 }
 
 const MAX_BLOCKS = 50;

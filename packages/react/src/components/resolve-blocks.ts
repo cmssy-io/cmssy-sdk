@@ -24,7 +24,7 @@ export interface ResolveBlocksOptions {
   config?: CmssyClientConfig;
   workspaceId?: string;
   previewSecret?: string;
-  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry">;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry" | "signal">;
 }
 
 export async function resolveFoldedBlocks(
@@ -35,6 +35,8 @@ export async function resolveFoldedBlocks(
   context: CmssyBlockContext,
   options?: ResolveBlocksOptions,
 ): Promise<ResolvedBlock[]> {
+  const signal = options?.requestOptions?.signal;
+  signal?.throwIfAborted();
   const schemas = options?.schemas;
   if (schemas) {
     if (options?.config) {
@@ -49,6 +51,7 @@ export async function resolveFoldedBlocks(
         },
         options.previewSecret,
       );
+      signal?.throwIfAborted();
     }
     blocks.forEach((block, i) => {
       const schema = schemas[block.type];
@@ -56,8 +59,9 @@ export async function resolveFoldedBlocks(
     });
   }
 
-  return Promise.all(
+  const resolved = await Promise.all(
     blocks.map(async (block, i) => {
+      signal?.throwIfAborted();
       const content = contents[i]!;
       const loader = loaderMap[block.type];
       let data: unknown;
@@ -66,6 +70,7 @@ export async function resolveFoldedBlocks(
         try {
           data = await loader({ content, context });
         } catch (err) {
+          signal?.throwIfAborted();
           if (typeof console !== "undefined") {
             console.error(
               `[cmssy] loader for block "${block.type}" (${block.id}) failed`,
@@ -78,6 +83,8 @@ export async function resolveFoldedBlocks(
       return { content, data, error };
     }),
   );
+  signal?.throwIfAborted();
+  return resolved;
 }
 
 export async function resolveBlocks(
