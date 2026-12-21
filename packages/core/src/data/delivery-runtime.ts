@@ -108,8 +108,9 @@ export type WorkspaceIdentity = Readonly<{
   defaultLanguage: string;
   expires: number;
 }>;
+type DeliveryRequest = GraphqlRequestOptions & { shareIdentity: boolean };
 type ReadOperation<T> = (
-  options: GraphqlRequestOptions,
+  options: DeliveryRequest,
   workspaceId: () => Promise<string>,
 ) => Promise<T>;
 
@@ -164,6 +165,11 @@ export function createRuntime(
   // with a caller's signal, member context or failures.
   let workspace = initial;
   let revision = 0;
+  let pending: {
+    revision: number;
+    retry: RetryOption | undefined;
+    result: Promise<CmssySiteConfig | null>;
+  } | undefined;
   async function read<T>(
     operation: ReadOperation<T>,
     options: RequestOptions = {},
@@ -201,7 +207,8 @@ export function createRuntime(
     };
     try {
       signal?.throwIfAborted();
-      const request: GraphqlRequestOptions = {
+      const request: DeliveryRequest = {
+        shareIdentity: !signal && !noStore && !input.fetch,
         fetch,
         signal,
         retry: options.retry ?? input.retry ?? "interactive",
@@ -236,10 +243,22 @@ export function createRuntime(
         : undefined;
     return site;
   }
-  async function identity(options: GraphqlRequestOptions) {
+  function coldSettings(options: DeliveryRequest) {
+    const { retry } = options;
+    if (!options.shareIdentity || typeof retry === "object")
+      return configRead(options);
+    if (pending && pending.revision === revision && pending.retry === retry)
+      return pending.result;
+    const result = configRead(options).finally(() => {
+      if (pending?.result === result) pending = undefined;
+    });
+    pending = { revision, retry, result };
+    return result;
+  }
+  async function identity(options: DeliveryRequest) {
     if (workspace && workspace.expires > Date.now())
       return { id: workspace.id, defaultLanguage: workspace.defaultLanguage };
-    const site = await configRead(options);
+    const site = await coldSettings(options);
     if (!site?.workspaceId)
       throw new CmssyError("NOT_FOUND", "cmssy: workspace unavailable");
     return {
@@ -247,7 +266,7 @@ export function createRuntime(
       defaultLanguage: site.defaultLanguage ?? "en",
     };
   }
-  async function resolveId(options: GraphqlRequestOptions) {
+  async function resolveId(options: DeliveryRequest) {
     return (await identity(options)).id;
   }
   function request<T>(

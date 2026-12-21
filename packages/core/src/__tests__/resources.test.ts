@@ -74,6 +74,43 @@ function fixture() {
 }
 
 describe("delivery client", () => {
+  it("shares only compatible cold public lookups and clears a failed lookup", async () => {
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const { variables } = JSON.parse(String(init.body));
+      const data = variables.workspaceId
+        ? { page: { byType: { items: [], total: 0, hasMore: false } } }
+        : { siteConfig: { workspaceId: "demo" } };
+      return Response.json({ data: { public: data } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const cms = createClient(config);
+      const read = (parent: string) => cms.pages.list({ parent, retry: false });
+      fetch.mockRejectedValueOnce(new TypeError("offline"));
+      const results = await Promise.allSettled([read("/a"), read("/b")]);
+      expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await Promise.all([read("/a"), read("/b")]);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      for (const options of [
+        { signal: new AbortController().signal },
+        { headers: { "x-locale": "pl" } },
+        { retry: "build" as const },
+        { cache: "no-store" as const },
+      ]) {
+        fetch.mockClear();
+        const other = createClient(config);
+        await Promise.all([
+          other.pages.list({ parent: "/a" }),
+          other.pages.list({ parent: "/b", ...options }),
+        ]);
+        expect(fetch).toHaveBeenCalledTimes(4);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("resets workspace identity when reverting to global fetch", async () => {
     const requests: string[] = [];
     function transport(id: string): FetchLike {
