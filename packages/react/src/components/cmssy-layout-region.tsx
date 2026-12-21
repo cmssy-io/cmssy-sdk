@@ -66,6 +66,7 @@ export function CmssyLayoutRegion({
           blockMap={blockMap}
           locale={locale}
           defaultLocale={defaultLocale}
+          enabledLocales={enabledLocales}
           context={context}
           layoutRegion={region}
           editMode={editMode}

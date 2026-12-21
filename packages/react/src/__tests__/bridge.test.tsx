@@ -210,6 +210,48 @@ describe("edit bridge (blocks-driven)", () => {
     }
   });
 
+  it("uses the enabled regional locale for editor rendering and live loaders", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ data: {} }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const { container } = render(
+        <CmssyEditablePage
+          page={{
+            ...page,
+            slug: "/about",
+            blocks: [{
+              id: "b1",
+              type: "hero",
+              content: {
+                en: { heading: "Hello", sub: "World" },
+                "es-419": { heading: "Hola" },
+                ui: { theme: "dark" },
+              },
+            }],
+          }}
+          locale="es-419"
+          enabledLocales={["en", "es-419"]}
+          blocks={blocks}
+          edit={{ editorOrigin, loaderTypes: ["hero"] }}
+        />,
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(300));
+      const payload = JSON.parse(String(fetch.mock.calls[0]?.[1].body));
+      expect(parseBlockDataRequest(payload).blocks[0]?.content).toEqual({
+        heading: "Hola",
+        sub: "World",
+        ui: { theme: "dark" },
+      });
+      expect(container.textContent).toContain("Hola|World");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("renders blocks from the passed array", () => {
     const { container } = render(
       <CmssyEditablePage

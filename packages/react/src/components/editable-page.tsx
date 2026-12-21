@@ -158,6 +158,8 @@ function EditableBlocks({
         locale,
         defaultLocale,
         patches[block.id],
+        undefined,
+        enabledLocales,
       ),
       style: { ...asBucket(block.style), ...patchesStyle[block.id] },
       advanced: {
@@ -182,6 +184,7 @@ function EditableBlocks({
     edit.loaderTypes,
     locale,
     defaultLocale,
+    enabledLocales,
     patches,
     patchesStyle,
     patchesAdvanced,
@@ -214,6 +217,7 @@ function EditableBlocks({
           block={block}
           locale={locale}
           defaultLocale={defaultLocale}
+          enabledLocales={enabledLocales}
           patchedContent={patches[block.id]}
           patchedStyle={patchesStyle[block.id]}
           patchedAdvanced={patchesAdvanced[block.id]}

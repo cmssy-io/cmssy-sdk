@@ -7,9 +7,15 @@ export function foldBlockContent(
   defaultLocale: string,
   patchedContent?: Record<string, unknown>,
   resolvedContent?: Record<string, unknown>,
+  enabledLocales?: string[],
 ): Record<string, unknown> {
   const base = resolvedContent
     ? { ...resolvedContent }
-    : getBlockContentForLanguage(block.content, locale, defaultLocale);
+    : getBlockContentForLanguage(
+        block.content,
+        locale,
+        defaultLocale,
+        enabledLocales?.length ? enabledLocales : undefined,
+      );
   return patchedContent ? { ...base, ...patchedContent } : base;
 }

@@ -6,6 +6,12 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.0.1
+
+Update the SDK packages together. No code changes are required. The editor
+and live block loaders now use the same enabled locales as the server, so
+regional translations such as `es-419` survive a refresh.
+
 ## 20.0.0
 
 **Move three imports from React to Core.** React no longer re-exports

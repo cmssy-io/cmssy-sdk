@@ -14,6 +14,7 @@ export interface CmssyBlockProps {
   block: RawBlock;
   locale: string;
   defaultLocale: string;
+  enabledLocales?: string[];
   blockMap: BlockMap;
   patchedContent?: Record<string, unknown>;
   patchedStyle?: Record<string, unknown>;
@@ -31,6 +32,7 @@ export function CmssyBlock({
   block,
   locale,
   defaultLocale,
+  enabledLocales,
   blockMap,
   patchedContent,
   patchedStyle,
@@ -90,6 +92,7 @@ export function CmssyBlock({
     defaultLocale,
     patchedContent,
     resolvedContent,
+    enabledLocales,
   );
   if (schema) normalizeBlockContent(content, schema, resolvedContent);
   const style = patchedStyle
