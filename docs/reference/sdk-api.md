@@ -800,6 +800,17 @@ export function publicRequest<R, V>(document, variables) {
 It reads the env per call, never at module scope, so one module serves both
 phases. `NEXT_BUILD_PHASE` is the string it compares against.
 
+**Writes get one SDK attempt.** This includes mutations passed through
+`graphqlRequest`, `query` or `queryScoped` with a custom retry policy. A 503
+can arrive after the write succeeded. Reload the cart before repeating an
+addition. A transient error alone cannot tell you whether it was applied.
+Check that your own fetch implementation also avoids automatic write retries.
+
+`createRetryingFetch` retries GET, HEAD and GraphQL query POSTs with a JSON
+string body. Opaque bodies, batches and documents containing a mutation or
+subscription pass through once. Configure retries at one layer to avoid
+multiplying the number of attempts for reads.
+
 **A fetch that is not the SDK's gets the same budget.** `createRetryingFetch`
 from `@cmssy/core` wraps any `fetch`-shaped function with a retry option, so a
 tool that only takes a fetch - graphql-codegen's `customFetch` loading the

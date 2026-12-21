@@ -1,6 +1,6 @@
 import type { FetchLike, FetchLikeResponse } from "../content/content-client";
 import { CMSSY_USER_AGENT } from "../version";
-import { documentText, type CmssyOperationInput } from "./document";
+import { documentText, isGraphqlRead, type CmssyOperationInput } from "./document";
 
 export class CmssyRequestError extends Error {
   readonly status: number;
@@ -269,6 +269,25 @@ async function fetchWithRetry(
   return { response, waitedMs };
 }
 
+// Native fetch also accepts a Request and optional init. Do not consume a
+// stream to classify a POST or replay a body we cannot inspect.
+function canReplay(input: unknown, init?: Parameters<FetchLike>[1]): boolean {
+  const method = (
+    init?.method ??
+    (typeof input === "object" && input && "method" in input
+      ? String(input.method)
+      : "GET")
+  ).toUpperCase();
+  if (method === "GET" || method === "HEAD") return true;
+  if (method !== "POST" || typeof init?.body !== "string") return false;
+  try {
+    const body = JSON.parse(init.body);
+    return typeof body?.query === "string" && isGraphqlRead(body.query);
+  } catch {
+    return false;
+  }
+}
+
 export function createRetryingFetch<F extends FetchLike = FetchLike>(
   retry: RetryOption,
   doFetch?: F,
@@ -280,6 +299,7 @@ export function createRetryingFetch<F extends FetchLike = FetchLike>(
     if (typeof impl !== "function") {
       throw new Error("cmssy: no fetch implementation available - pass one");
     }
+    if (!retry || !canReplay(url, init)) return impl(url, init);
     return (await fetchWithRetry(impl, url, init, retry, label)).response;
   };
   return wrapped as F;
@@ -338,6 +358,7 @@ export async function postGraphql<
     );
   }
 
+  const text = documentText(query);
   const { response, waitedMs } = await fetchWithRetry(
     doFetch,
     url,
@@ -348,10 +369,10 @@ export async function postGraphql<
         "user-agent": CMSSY_USER_AGENT,
         ...options.headers,
       },
-      body: JSON.stringify({ query: documentText(query), variables }),
+      body: JSON.stringify({ query: text, variables }),
       signal: options.signal,
     },
-    options.retry,
+    isGraphqlRead(text) ? options.retry : false,
     options.label,
   );
 

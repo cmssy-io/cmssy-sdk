@@ -183,6 +183,16 @@ function printDocumentNode(node: AstNode): string {
   return definitions.map(printDefinition).join("\n\n");
 }
 
+// Only replay recognizable reads. A later operation in a mixed document
+// could be selected by operationName, so check the entire remaining text.
+export function isGraphqlRead(text: string): boolean {
+  const operation = text.replace(/^(?:[\s,]|#[^\r\n]*)*/, "");
+  return (
+    /^(?:query\b|\{|fragment\b[\s\S]*\bquery\b)/.test(operation) &&
+    !/\b(?:mutation|subscription)\b/.test(operation)
+  );
+}
+
 export function documentText(document: unknown): string {
   if (typeof document === "string") return document;
   if (!document || typeof document !== "object") {

@@ -9,9 +9,10 @@ import {
   postGraphql,
   resetCmssyBuildThrottle,
 } from "../data/http";
+import { createClient, createCmssyClient, typedOperation } from "../index";
 import { graphqlRequest } from "../data/graphql-request";
 import { CMSSY_CORE_VERSION } from "../version";
-import type { FetchLikeResponse } from "../content/content-client";
+import type { FetchLike, FetchLikeResponse } from "../content/content-client";
 
 const URL_ = "https://api.cmssy.io/graphql";
 
@@ -31,18 +32,119 @@ function res(
   };
 }
 
+const READ = "query Ping { ping }";
 const OK_BODY = { data: { ping: true } };
 
 afterEach(() => {
   resetCmssyBuildThrottle();
 });
 
+describe("GraphQL replay safety", () => {
+  const config = { org: "example", workspaceSlug: "demo", apiUrl: URL_ };
+  const write = "# cart\nmutation Add { cart { addItem { id } } }";
+  const retry = {
+    maxRetries: 1,
+    retryStatuses: [429, 503],
+    throttleBaseDelayMs: 0,
+    baseDelayMs: 0,
+  };
+
+  function unavailable(status: number) {
+    return vi
+      .fn()
+      .mockResolvedValueOnce(res(status, {}, { "Retry-After": "0" }))
+      .mockResolvedValueOnce(res(200, OK_BODY));
+  }
+
+  it.each([429, 503])(
+    "sends a write only once after %i at every entry point",
+    async (status) => {
+      const calls = [
+        (fetch: FetchLike) =>
+          postGraphql(URL_, write, {}, { fetch, retry, label: "cart" }),
+        (fetch: FetchLike) =>
+          graphqlRequest(config, typedOperation(write), {}, { fetch, retry }),
+        (fetch: FetchLike) =>
+          createCmssyClient(config).query(
+            write,
+            {},
+            { public: true, fetch, retry },
+          ),
+        (fetch: FetchLike) =>
+          createCmssyClient(config).queryScoped(
+            write,
+            {},
+            { workspaceId: "demo", fetch, retry },
+          ),
+        (fetch: FetchLike) =>
+          createClient({ ...config, fetch, retry }).graphql.mutate(write, {}),
+        (fetch: FetchLike) =>
+          createClient({ ...config, fetch, retry }).graphql.query(write, {}),
+        (fetch: FetchLike) =>
+          graphqlRequest(
+            config,
+            write,
+            {},
+            { fetch: createRetryingFetch(retry, fetch), retry: false },
+          ),
+      ];
+      for (const call of calls) {
+        const fetch = unavailable(status);
+        await expect(call(fetch)).rejects.toMatchObject({ status });
+        expect(fetch).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+
+  it.each([429, 503])("still retries reads after %i", async (status) => {
+    const read = "\uFEFF# read\n, { ping }";
+    for (const call of [
+      (fetch: FetchLike) =>
+        createCmssyClient(config).query(read, {}, { fetch, retry }),
+      (fetch: FetchLike) =>
+        createClient({ ...config, fetch, retry }).graphql.query(read, {}),
+    ]) {
+      const fetch = unavailable(status);
+      await expect(call(fetch)).resolves.toEqual(OK_BODY.data);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it.each([
+    {
+      method: "POST",
+      body: JSON.stringify({
+        query: READ + "\n" + write,
+        operationName: "Add",
+      }),
+    },
+    { method: "POST", body: JSON.stringify([{ query: write }]) },
+    { method: "POST", body: "unrecognized" },
+    { method: "DELETE", body: "" },
+  ])(
+    "passes through a potentially unsafe request ($method $body)",
+    async (init) => {
+      const fetch = unavailable(503);
+      const response = await createRetryingFetch(retry, fetch)(URL_, {
+        ...init,
+        headers: {},
+      });
+      expect(response.status).toBe(503);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
 describe("postGraphql headers", () => {
   it("identifies the SDK with a user-agent the platform can recognise", async () => {
     const doFetch = vi.fn().mockResolvedValue(res(200, OK_BODY));
-    await postGraphql(URL_, "q", {}, { fetch: doFetch, label: "test" });
-    const init = doFetch.mock.calls[0]?.[1] as { headers: Record<string, string> };
-    expect(init.headers["user-agent"]).toBe(`@cmssy/core/${CMSSY_CORE_VERSION}`);
+    await postGraphql(URL_, READ, {}, { fetch: doFetch, label: "test" });
+    const init = doFetch.mock.calls[0]?.[1] as {
+      headers: Record<string, string>;
+    };
+    expect(init.headers["user-agent"]).toBe(
+      `@cmssy/core/${CMSSY_CORE_VERSION}`,
+    );
     expect(init.headers["user-agent"]).toMatch(/^@cmssy\//);
     expect(init.headers["content-type"]).toBe("application/json");
   });
@@ -51,11 +153,13 @@ describe("postGraphql headers", () => {
     const doFetch = vi.fn().mockResolvedValue(res(200, OK_BODY));
     await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, label: "test", headers: { "user-agent": "mine/1" } },
     );
-    const init = doFetch.mock.calls[0]?.[1] as { headers: Record<string, string> };
+    const init = doFetch.mock.calls[0]?.[1] as {
+      headers: Record<string, string>;
+    };
     expect(init.headers["user-agent"]).toBe("mine/1");
   });
 });
@@ -79,7 +183,7 @@ describe("postGraphql retry", () => {
 
     const data = await postGraphql<typeof OK_BODY.data>(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -100,7 +204,7 @@ describe("postGraphql retry", () => {
 
     await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -119,7 +223,7 @@ describe("postGraphql retry", () => {
 
     const err = await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -143,7 +247,7 @@ describe("postGraphql retry", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -168,7 +272,7 @@ describe("postGraphql retry", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: {}, label: "page fetch" },
     );
@@ -189,7 +293,7 @@ describe("postGraphql retry", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: {}, label: "page fetch" },
     );
@@ -208,7 +312,7 @@ describe("postGraphql retry", () => {
 
     const err = await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: {}, label: "page fetch" },
     ).catch((e: unknown) => e);
@@ -229,7 +333,7 @@ describe("postGraphql retry", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: {}, label: "page fetch" },
     );
@@ -250,7 +354,7 @@ describe("postGraphql retry", () => {
 
     const err = await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -269,7 +373,7 @@ describe("postGraphql retry", () => {
 
     const err = await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -305,7 +409,7 @@ describe("postGraphql retry", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -332,7 +436,7 @@ describe("postGraphql retry", () => {
 
     const data = await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -364,7 +468,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: "build", label: "page fetch" },
     );
@@ -383,7 +487,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const err = await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: "interactive", label: "page fetch" },
     ).catch((e: unknown) => e);
@@ -400,7 +504,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -431,7 +535,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const first = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: transient, retry: "build", label: "page fetch" },
     );
@@ -447,7 +551,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const second = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: throttled, retry: "build", label: "page fetch" },
     );
@@ -467,7 +571,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: "build", label: "page fetch" },
     );
@@ -488,7 +592,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: "build", label: "page fetch" },
     );
@@ -509,7 +613,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: "interactive", label: "page fetch" },
     );
@@ -530,7 +634,7 @@ describe("retry modes (CMS-1463)", () => {
 
     await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: "build", label: "page fetch" },
     );
@@ -546,7 +650,7 @@ describe("retry modes (CMS-1463)", () => {
     await expect(
       postGraphql(
         URL_,
-        "q",
+        READ,
         {},
         {
           fetch: doFetch,
@@ -571,7 +675,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: "build", label: "page fetch" },
     );
@@ -593,7 +697,7 @@ describe("retry modes (CMS-1463)", () => {
 
     const pending = postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       { fetch: doFetch, retry: "build", label: "page fetch" },
     ).catch((e: unknown) => e);
@@ -620,7 +724,7 @@ describe("retry modes (CMS-1463)", () => {
     const doFetch = vi.fn().mockResolvedValue(res(500, {}));
     await postGraphql(
       URL_,
-      "q",
+      READ,
       {},
       {
         fetch: doFetch,
@@ -674,7 +778,7 @@ describe("what a caller may degrade on (CMS-2049)", () => {
 });
 
 describe("createRetryingFetch", () => {
-  const INIT = { method: "POST", headers: {}, body: "{}" };
+  const INIT = { method: "POST", headers: {}, body: JSON.stringify({ query: READ }) };
 
   beforeEach(() => {
     vi.spyOn(Math, "random").mockReturnValue(0);
@@ -740,7 +844,7 @@ describe("postGraphql GraphQL errors", () => {
         ],
       }),
     );
-    const failure = await postGraphql(URL_, "q", {}, {
+    const failure = await postGraphql(URL_, READ, {}, {
       fetch: doFetch,
       label: "order",
     }).then(
@@ -760,7 +864,7 @@ describe("postGraphql GraphQL errors", () => {
     const doFetch = vi
       .fn()
       .mockResolvedValue(res(200, { errors: [{ message: "nope" }] }));
-    const failure = await postGraphql(URL_, "q", {}, {
+    const failure = await postGraphql(URL_, READ, {}, {
       fetch: doFetch,
       label: "x",
     }).then(
@@ -790,7 +894,7 @@ describe("build throttle shared per endpoint (CMS-2268)", () => {
   });
 
   function call(url: string, doFetch: ReturnType<typeof vi.fn>, retry: "build" | "interactive" = "build") {
-    return postGraphql(url, "q", {}, { fetch: doFetch, label: "t", retry });
+    return postGraphql(url, READ, {}, { fetch: doFetch, label: "t", retry });
   }
 
   function firedAt(doFetch: ReturnType<typeof vi.fn>, times: number[]) {
@@ -965,11 +1069,11 @@ describe("build throttle shared per endpoint (CMS-2268)", () => {
       res(200, OK_BODY, { "X-RateLimit-Remaining": "1", "X-RateLimit-Reset": reset }),
     );
     const policy = { paceBelowRemaining: 6, maxTotalWaitMs: 500 };
-    await postGraphql(ENDPOINT, "q", {}, { fetch: low, label: "t", retry: policy });
+    await postGraphql(ENDPOINT, READ, {}, { fetch: low, label: "t", retry: policy });
     const times: number[] = [];
     const next = vi.fn();
     firedAt(next, times);
-    const pending = postGraphql(ENDPOINT, "q", {}, { fetch: next, label: "t", retry: policy });
+    const pending = postGraphql(ENDPOINT, READ, {}, { fetch: next, label: "t", retry: policy });
     await vi.advanceTimersByTimeAsync(500);
     await pending;
     expect(times).toEqual([500]);
@@ -981,11 +1085,11 @@ describe("build throttle shared per endpoint (CMS-2268)", () => {
       res(200, OK_BODY, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset }),
     );
     const policy = { maxRetries: 2 };
-    await postGraphql(ENDPOINT, "q", {}, { fetch: low, label: "t", retry: policy });
+    await postGraphql(ENDPOINT, READ, {}, { fetch: low, label: "t", retry: policy });
     const times: number[] = [];
     const next = vi.fn();
     firedAt(next, times);
-    await postGraphql(ENDPOINT, "q", {}, { fetch: next, label: "t", retry: policy });
+    await postGraphql(ENDPOINT, READ, {}, { fetch: next, label: "t", retry: policy });
     expect(times).toEqual([0]);
   });
 
