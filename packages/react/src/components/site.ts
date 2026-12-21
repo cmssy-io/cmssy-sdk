@@ -7,10 +7,8 @@ import {
   type RetryOption,
 } from "@cmssy/core";
 import {
-  fetchPage,
   isDevelopment,
   layoutRegionIds,
-  localesFromSiteConfig,
   splitLocaleFromPath,
 } from "@cmssy/core/internal";
 import { layoutSlotPage } from "./resolve-layout-slot";
@@ -119,36 +117,24 @@ export function createSite<Models = LooseSchema, Pages = LooseSchema>(
       fetch: preview || devToken ? uncachedFetch(fetch) : fetch,
     };
     const scoped = client.with({ ...transport, preview });
-    const [settings, override] = await Promise.all([
-      scoped.site.settings(),
+    const [languages, override] = await Promise.all([
+      scoped.site.locales(),
       request.locale ?? config.resolveLocale?.(),
     ]);
-    const languages = localesFromSiteConfig(settings);
     const route = splitLocaleFromPath(request.path, languages);
     const locale = override ?? options.locale ?? route.locale;
     const path = route.path ?? [];
     const cms = scoped.with({ locale });
-    const dev = devToken
-      ? { devPreview: true, devToken, workspaceId: settings?.workspaceId }
-      : undefined;
-    return { transport, locale, path, languages, preview, cms, dev };
+    return { transport, locale, path, languages, preview, cms };
   }
 
   async function load(request: SiteRequest = {}): Promise<CmssyRouteData> {
-    const { cms, preview, locale, path, languages, dev, transport } =
+    const { cms, preview, locale, path, languages, transport } =
       await context(request);
     const pageContext = layoutSlotPage("/" + path.join("/"));
     const previewSecret = preview ? config.draftSecret?.trim() : undefined;
-    if (dev && !dev.workspaceId)
-      throw new Error("cmssy: dev preview requires a workspace id");
     const [page, groups] = await Promise.all([
-      dev
-        ? fetchPage(config, pageContext.slug, {
-            ...transport,
-            ...dev,
-            previewSecret,
-          })
-        : cms.pages.get(pageContext.slug),
+      cms.pages.get(pageContext.slug),
       cms.layouts.get(pageContext.slug),
     ]);
     return resolveRouteSnapshot(

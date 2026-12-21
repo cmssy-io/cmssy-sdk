@@ -97,8 +97,8 @@ merchant's. See [Reverse charge and VAT exemptions](docs/auth/member-auth.md#rev
   checks channel pricing with `commerce.prices.public` and keeps member sessions
   in the app.
 - The cmssy website uses `forms.submit` for contact forms and
-  `pages.getById` for published blocks. Its navigation needs translation maps
-  and batches of 100, so it uses a typed `public.page.byType` document.
+  `pages.getById` for published blocks. Its navigation keeps translation maps
+  by reading a typed `public.page.byType` document in batches of up to 50.
 
 Keep the CLI and runtime packages on the same release. The
 [migration guide](docs/migrations/v19-to-v20.md) shows the required import

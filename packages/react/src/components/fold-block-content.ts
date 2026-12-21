@@ -13,3 +13,9 @@ export function foldBlockContent(
     : getBlockContentForLanguage(block.content, locale, defaultLocale);
   return patchedContent ? { ...base, ...patchedContent } : base;
 }
+
+// Editor refreshes carry already-localized content. Keep keys such as "ui"
+// inside the active locale when passing it to the stored-block form walker.
+export function formBlockFromFolded(block: RawBlock, locale: string): RawBlock {
+  return { ...block, content: { [locale]: block.content } };
+}

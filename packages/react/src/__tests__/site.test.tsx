@@ -128,6 +128,7 @@ describe("createSite", () => {
     );
     expect(html.match(/<strong>draft-pl-preview<\/strong>/g)).toHaveLength(2);
     expect(calls.filter((c) => c.variables.pageSlug)).toHaveLength(1);
+    expect(calls.filter((c) => c.query.includes("siteConfig("))).toHaveLength(1);
     expect(
       calls
         .filter(

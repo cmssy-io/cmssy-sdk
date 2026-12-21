@@ -115,9 +115,12 @@ function text(value: Text, locale: string | undefined, fallback: string) {
 export function createPages<T>(runtime: DeliveryRuntime) {
   function get(path: string, options: RequestOptions = {}) {
     return runtime.read(
-      (o) =>
+      async (o, workspaceId) =>
         fetchPage(runtime.config, path, {
           ...o,
+          devToken: runtime.devToken,
+          devPreview: Boolean(runtime.devToken),
+          workspaceId: runtime.devToken ? await workspaceId() : undefined,
           previewSecret: runtime.previewSecret,
         }),
       options,
