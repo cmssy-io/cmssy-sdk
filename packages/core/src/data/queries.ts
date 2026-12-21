@@ -125,11 +125,7 @@ export interface FormResult {
   public: { form: { get: CmssyFormDefinition | null } };
 }
 
-export const FORM_QUERY = typedOperation<FormResult, FormVariables>(
-  `query PublicForm($formId: ID!) {
-  public {
-    form {
-      get(formId: $formId) {
+const FORM_FIELDS = `
         id
         name
         slug
@@ -144,11 +140,42 @@ export const FORM_QUERY = typedOperation<FormResult, FormVariables>(
           actionType submitButtonLabel successMessage errorMessage
           redirectUrl requireLogin
         }
+`;
+
+export const FORM_QUERY = typedOperation<FormResult, FormVariables>(
+  `query PublicForm($formId: ID!) {
+  public {
+    form {
+      get(formId: $formId) {
+        ${FORM_FIELDS}
       }
     }
   }
 }`,
 );
+
+export const FORM_BY_SLUG_QUERY = typedOperation<
+  { public: { form: { getBySlug: CmssyFormDefinition | null } } },
+  { slug: string }
+>(`query PublicFormBySlug($slug: String!) {
+  public { form { getBySlug(slug: $slug) { ${FORM_FIELDS} } } }
+}`);
+
+export const FORM_ID_QUERY = typedOperation<
+  { public: { form: { getBySlug: { id: string } | null } } },
+  { slug: string }
+>(`query PublicFormId($slug: String!) {
+  public { form { getBySlug(slug: $slug) { id } } }
+}`);
+
+export interface CmssyFormFieldError {
+  fieldId: string;
+  name: string;
+  code: string;
+  message: string;
+}
+
+export type FormSelector = string | { slug: string };
 
 export interface SubmitFormVariables {
   formId: string;
@@ -156,7 +183,7 @@ export interface SubmitFormVariables {
 }
 
 export interface SubmitFormResult {
-  public: { form: { submit: CmssyFormSubmitResponse } };
+  public: { form: { submit: CmssyFormSubmitResponse & { fieldErrors: CmssyFormFieldError[] } } };
 }
 
 export const SUBMIT_FORM_MUTATION = typedOperation<
@@ -167,6 +194,7 @@ export const SUBMIT_FORM_MUTATION = typedOperation<
     form {
       submit(formId: $formId, input: $input) {
         success message submissionId redirectUrl
+        fieldErrors { fieldId name code message }
       }
     }
   }

@@ -280,6 +280,12 @@ async function consumer() {
   const related: CmssyLocalized | undefined = product?.data.related?.[0]?.data.title;
   // @ts-expect-error populated records retain raw translations
   const rawAsText: string | undefined = product?.data.related?.[0]?.data.title;
+  const raw = await cms.records.get("product", "id", { translations: "raw" });
+  const original: CmssyLocalized | undefined = raw?.data.title;
+  // @ts-expect-error a raw translation may be a map
+  const asString: string | undefined = raw?.data.title;
+  const local = await cms.records.findOne("product", { populate: ["related"], translations: "localized" });
+  const label: string | undefined = local?.data.related?.[0]?.data.title;
   const pages = await cms.pages.list({ type: "case-study", filter: { featured: true } });
   const industry: string | undefined = pages.items[0]?.fields.industry;
   const mixed = await cms.pages.list({ parent: "/blog" });

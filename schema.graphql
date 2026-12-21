@@ -465,6 +465,7 @@ type Announcement {
   linkUrl: String
   publishedAt: DateTime!
   scope: AnnouncementScope!
+  sdkVersion: String
   title: String!
   updatedAt: DateTime!
 }
@@ -500,6 +501,7 @@ type AnnouncementQueries {
 enum AnnouncementScope {
   organization
   platform
+  sdk
   workspace
 }
 
@@ -1031,6 +1033,7 @@ type BlockManifestImpact {
 
 type BlockManifestMutations {
   activate(hash: String!): BlockManifest!
+  reportIntegration(framework: String!, frameworkVersion: String, key: String!, manifestHash: String!, sdkVersion: String!): Boolean!
   save(allowLossy: Boolean, allowRemovals: Boolean, blocks: JSON!, expectedHash: String, onlyIfAbsent: Boolean, regions: JSON): BlockManifest!
 }
 
@@ -1044,6 +1047,7 @@ type BlockManifestProposal {
 type BlockManifestQueries {
   get: BlockManifest
   impact(blocks: JSON!, regions: JSON): BlockManifestImpact!
+  sdk: SdkOverview!
   usage(includeHistory: Boolean, types: [String!]): BlockUsageReport!
 }
 
@@ -1550,6 +1554,47 @@ type CartQueries {
   Get the active cart for the current session in this workspace. Returns an empty (non-persistent) cart if no session/cart exists.
   """
   get(channel: String, workspaceId: ID!): Cart!
+
+  """
+  Quote one published product at the requested total quantity for the current guest or member. Independent of any cart, discounts, shipping and checkout tax adjustments. Does not create a session or reserve stock.
+  """
+  quote(
+    channel: String
+
+    """
+    Require this currency. The channel or workspace sets the actual currency.
+    """
+    currency: String
+    quantity: Int!
+    recordId: ID!
+    variantSelections: JSON
+    workspaceId: ID!
+  ): CartQuote!
+}
+
+"""A single line at current cart prices, in minor currency units."""
+type CartQuote {
+  channel: String
+  currency: String!
+
+  """
+  True when pricing used the signed-in member's identity, even if no member discount applied.
+  """
+  memberPriceContext: Boolean!
+  pricesIncludeTax: Boolean!
+  quantity: Int!
+  recordId: String!
+
+  """Unit price times quantity, on the same basis as Cart.subtotal."""
+  subtotal: Int!
+
+  """Minimum quantity of the applied break, or null at the base price."""
+  tierMinQty: Int
+
+  """CartItem.unitPrice at this quantity, after volume breaks."""
+  unitPrice: Int!
+  variantKey: String
+  workspaceId: String!
 }
 
 type CartSeriesPoint {
@@ -2638,6 +2683,13 @@ type FormFieldDefinition {
   width: String!
 }
 
+type FormFieldError {
+  code: String!
+  fieldId: String!
+  message: String!
+  name: String!
+}
+
 input FormFieldInput {
   defaultValue: String
   fieldType: FormFieldType = text
@@ -2824,6 +2876,7 @@ enum FormSubmissionStatus {
 }
 
 type FormSubmitResponse {
+  fieldErrors: [FormFieldError!]!
   message: String!
   redirectUrl: String
   submissionId: String
@@ -6305,6 +6358,11 @@ type PropertyField {
   defaultValue: String
   description: JSON
   fields: JSON
+
+  """
+  Whether this field accepts a public.model.records filter for the current reader. Null outside public.model.definitions.
+  """
+  filterable: Boolean
   hidden: Boolean
   itemFields: JSON
   itemType: PropertyFieldType
@@ -6335,6 +6393,11 @@ type PropertyField {
   relationType: RelationType
   required: Boolean!
   schemaProperty: String
+
+  """
+  Whether this field accepts a public.model.records sort for the current reader. Null outside public.model.definitions.
+  """
+  sortable: Boolean
   type: PropertyFieldType!
 
   """Shown instead of the default message for any rule violation."""
@@ -6486,6 +6549,7 @@ type PublicFormMutations {
 
 type PublicFormQueries {
   get(formId: ID!): PublicForm
+  getBySlug(slug: String!): PublicForm
 }
 
 type PublicFormSettings {
@@ -6560,9 +6624,7 @@ type PublicModelQueries {
     filter: JSON
     limit: Int = 20
 
-    """
-    Language for translatable fields. Their values come back as plain strings, resolved for this language, falling back to the workspace's default language when a translation is missing.
-    """
+    """Language for resolved fields, falling back to the workspace default."""
     locale: String
     modelSlug: String!
 
@@ -6591,6 +6653,7 @@ type PublicModelQueries {
     Filter a product model by availability: "in", "low" or "out". Availability is onHand - reserved, the same rule the admin catalog and the stock badge use.
     """
     stockState: String
+    translations: RecordTranslationMode = LEGACY
     workspaceId: String!
   ): PublicModelRecordList!
 
@@ -6600,15 +6663,14 @@ type PublicModelQueries {
   recordsByIds(
     ids: [String!]!
 
-    """
-    Language for translatable fields. Their values come back as plain strings, resolved for this language, falling back to the workspace's default language when a translation is missing.
-    """
+    """Language for resolved fields, falling back to the workspace default."""
     locale: String
 
     """
     The workspace draft secret. With it, unpublished records are served too - for previewing a record before it goes live.
     """
     previewSecret: String
+    translations: RecordTranslationMode = LEGACY
     workspaceId: String!
   ): [PublicModelRecord!]!
 }
@@ -6889,6 +6951,10 @@ type PublicPageItem {
 
 type PublicPageQueries {
   byType(
+    """
+    Cursor from the previous page's nextCursor. The page starts after the row it names, in the same sort; it cannot be combined with a non-zero offset.
+    """
+    after: String
     customFieldFilters: [PageCustomFieldFilterInput!]
     customFieldSort: PageCustomFieldSortInput
     includeDrafts: Boolean = false
@@ -6899,7 +6965,9 @@ type PublicPageQueries {
     """
     locale: String
 
-    """Rows to skip. An offset above 10,000 is refused."""
+    """
+    Rows to skip. An offset above 10,000 is refused; page further with after and nextCursor.
+    """
     offset: Int = 0
     pageType: String
     parentSlug: String
@@ -6909,7 +6977,7 @@ type PublicPageQueries {
     workspaceId: String!
   ): PublicPagesListResult!
   get(devPreview: Boolean, previewSecret: String, slug: String!, workspaceSlug: String!): PublicPage
-  getById(pageId: ID!, workspaceSlug: String!): PublicPage
+  getById(devPreview: Boolean, pageId: ID!, previewSecret: String, workspaceSlug: String!): PublicPage
 
   """
   An opaque key naming the nearest page on the chain from the root to this page that carries layout data, and this page's relation to it, so pages that only inherit from the same page share one key. Null when the workspace is unknown or the page is missing or unpublished.
@@ -6948,6 +7016,7 @@ type PublicPageQueries {
 type PublicPagesListResult {
   hasMore: Boolean!
   items: [PublicPageItem!]!
+  nextCursor: String
   total: Int!
 }
 
@@ -7503,6 +7572,15 @@ type RecordRelationUsage {
 }
 
 """
+LEGACY resolves root fields only. LOCALIZED also resolves populated records using their own model. RAW returns stored language maps without fallback. Filters still use locale.
+"""
+enum RecordTranslationMode {
+  LEGACY
+  LOCALIZED
+  RAW
+}
+
+"""
 One place a record's id appears in a page's block content. A record stays deletable - the read path resolves a dangling reference to nothing.
 """
 type RecordUsage {
@@ -7880,6 +7958,27 @@ input SavePageInput {
   seoKeywords: [String!]
   seoTitle: JSON
   slug: String
+}
+
+type SdkIntegration {
+  framework: String!
+  frameworkVersion: String
+  key: String!
+  reportedAt: DateTime!
+  sdkVersion: String!
+  status: SdkStatus!
+}
+
+type SdkOverview {
+  integrations: [SdkIntegration!]!
+  recommendedSdkVersion: String!
+}
+
+enum SdkStatus {
+  current
+  outdated
+  stale
+  unknown
 }
 
 """SEO analysis result for a page"""
@@ -8277,6 +8376,17 @@ input SiteMemberRegisterInput {
   locale: String
   modelSlug: String!
   password: String!
+}
+
+input SiteNameChangeInput {
+  """
+  Name at the start of editing, or an empty string for a missing translation.
+  """
+  expectedValue: String!
+  language: String!
+
+  """An empty string removes this translation."""
+  value: String!
 }
 
 type SiteVerifications {
@@ -8824,6 +8934,11 @@ input UpdateSiteConfigInput {
   previewUrl: String
   publicSiteUrl: String
   siteName: JSON
+
+  """
+  Atomically update the specified enabled languages on an existing site. May be combined only with notFoundPageId. Stale values return VERSION_CONFLICT.
+  """
+  siteNameChanges: [SiteNameChangeInput!]
 }
 
 input UpdateWebhookEndpointInput {

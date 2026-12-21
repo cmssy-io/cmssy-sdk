@@ -74,6 +74,8 @@ export type {
   CmssyFormField,
   CmssyFormSettings,
   CmssyFormSubmitResponse,
+  CmssyFormFieldError,
+  FormSelector,
   SubmitFormInput,
 } from "./data/queries";
 export {
@@ -372,7 +374,8 @@ export {
   type RequestOptions,
 } from "./data/delivery-runtime";
 export type { ListResult } from "./data/pagination";
-export type { PageItem } from "./data/resource-pages";
+export type { RecordTranslations } from "./data/resource-records";
+export type { PageItem, PageTreeNode } from "./data/resource-pages";
 export type {
   CmssyCommerce,
   CmssyBuyerPricesOptions,
@@ -380,6 +383,8 @@ export type {
   CmssyCart,
   CmssyCartItem,
   CmssyCartAddItem,
+  CmssyCartQuoteInput,
+  CmssyCartQuote,
   CmssyCartUpdateItem,
   CmssyCheckoutInput,
   CmssyCheckoutOrder,

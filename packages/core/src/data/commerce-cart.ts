@@ -43,6 +43,26 @@ export interface CmssyCartAddItem {
   notes?: string | null;
 }
 
+export type CmssyCartQuoteInput = Omit<CmssyCartAddItem, "notes"> & {
+  /** Require this currency. The workspace or channel determines the actual currency. */
+  currency?: string;
+};
+
+/** One line in minor units, before cart discounts, shipping and checkout adjustments. */
+export interface CmssyCartQuote {
+  workspaceId: string;
+  channel: string | null;
+  recordId: string;
+  variantKey: string | null;
+  quantity: number;
+  currency: string;
+  unitPrice: number;
+  subtotal: number;
+  tierMinQty: number | null;
+  pricesIncludeTax: boolean;
+  memberPriceContext: boolean;
+}
+
 export type CmssyCartUpdateItem =
   | { quantity: number; notes?: string | null }
   | { quantity?: number; notes: string | null };
@@ -92,6 +112,18 @@ const CART_FIELDS = `
     snapshot { name sku imageUrl currency }
   }
 `;
+
+export const COMMERCE_CART_QUOTE_QUERY = typedOperation<
+  { cart: { quote: CmssyCartQuote } },
+  CartScope & CmssyCartQuoteInput
+>(`query CommerceCartQuote($workspaceId: ID!, $channel: String, $recordId: ID!, $quantity: Int!, $variantSelections: JSON, $currency: String) {
+  cart {
+    quote(workspaceId: $workspaceId, channel: $channel, recordId: $recordId, quantity: $quantity, variantSelections: $variantSelections, currency: $currency) {
+      workspaceId channel recordId variantKey quantity currency unitPrice subtotal
+      tierMinQty pricesIncludeTax memberPriceContext
+    }
+  }
+}`);
 
 export const COMMERCE_CART_QUERY = typedOperation<
   { cart: { get: CmssyCart } },
@@ -154,6 +186,18 @@ export function createCart(runtime: DeliveryRuntime) {
   }
 
   return {
+    async quote(
+      { recordId, quantity, variantSelections, currency }: CmssyCartQuoteInput,
+      options?: RequestOptions,
+    ) {
+      const result = await runtime.execute(
+        COMMERCE_CART_QUOTE_QUERY,
+        { recordId, quantity, variantSelections, currency },
+        { ...options, cache: "no-store" },
+      );
+      return result.cart.quote;
+    },
+
     async get(options?: RequestOptions) {
       const result = await runtime.execute(
         COMMERCE_CART_QUERY,

@@ -74,6 +74,48 @@ function fixture() {
 }
 
 describe("delivery client", () => {
+  it("uses explicit translation modes across reads and cursor continuations only on opt-in", async () => {
+    const { cms, calls } = fixture();
+    await cms.records.list("article");
+    const raw = await cms.records.list("article", { translations: "raw", populate: ["author"] });
+    await raw.next();
+    await cms.records.findOne("article", { translations: "localized", populate: ["author"] });
+    await cms.records.get("article", "1", { translations: "raw" });
+    const reads = calls.filter(c => /\brecords(ByIds)?\(/.test(c.query));
+    expect(reads.map(c => c.variables.translations)).toEqual([undefined, "RAW", "RAW", "LOCALIZED", "RAW"]);
+    expect(reads[0]?.query).not.toContain("translations:");
+    for (const {query} of reads.slice(1)) expect(query).toMatch(/translations:\s*\$translations/);
+  });
+
+  it("resolves form slugs explicitly and returns field errors on the single submission", async () => {
+    const slug = "a".repeat(24);
+    const calls: Array<{query: string; variables: Record<string, unknown>}> = [];
+    const fieldErrors = [{ fieldId: "f", name: "email", code: "REQUIRED", message: "Required" }];
+    const fetch: FetchLike = async (_, init) => {
+      const { query, variables } = JSON.parse(init.body);
+      calls.push({ query, variables });
+      const form = query.includes("getBySlug")
+        ? { getBySlug: { id: "resolved", slug } }
+        : { submit: { success: false, fieldErrors } };
+      return Response.json({ data: { public: { form } } });
+    };
+    const { forms } = createClient({ ...config, fetch });
+    expect((await forms.get({ slug }))?.id).toBe("resolved");
+    const submitted = await forms.submit({ slug }, { email: "" });
+    expect(submitted.fieldErrors).toEqual(fieldErrors);
+    expect(calls.map(c => c.variables)).toEqual([
+      { slug }, { slug }, { formId: "resolved", input: { data: { email: "" } } },
+    ]);
+    expect(calls[2]?.query).toContain("fieldErrors");
+  });
+
+  it("does not submit an unpublished or unknown form slug", async () => {
+    const fetch = vi.fn(async () => Response.json({ data: { public: { form: { getBySlug: null } } } }));
+    const { forms } = createClient({ ...config, fetch });
+    await expect(forms.submit({ slug: "missing" }, {})).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("shares only compatible cold public lookups and clears a failed lookup", async () => {
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {
       const { variables } = JSON.parse(String(init.body));

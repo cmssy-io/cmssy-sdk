@@ -21,6 +21,8 @@ export type {
   CmssyCart,
   CmssyCartItem,
   CmssyCartAddItem,
+  CmssyCartQuoteInput,
+  CmssyCartQuote,
   CmssyCartUpdateItem,
   CmssyCheckoutInput,
   CmssyCheckoutOrder,

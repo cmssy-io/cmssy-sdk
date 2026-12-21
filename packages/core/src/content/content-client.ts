@@ -100,19 +100,16 @@ export interface PublicPageDevVariables extends PublicPageVariables {
   devPreview?: boolean | null;
 }
 
+interface DeliveryPage {
+  id: string;
+  slug?: string | null;
+  pageType?: string | null;
+  blocks?: RawBlock[] | null;
+  publishedBlocks?: RawBlock[] | null;
+  devPreviewApplied?: boolean | null;
+}
 export interface PublicPageResult {
-  public?: {
-    page?: {
-      get?: {
-        id: string;
-        slug?: string | null;
-        pageType?: string | null;
-        blocks?: RawBlock[] | null;
-        publishedBlocks?: RawBlock[] | null;
-        devPreviewApplied?: boolean | null;
-      } | null;
-    } | null;
-  } | null;
+  public?: { page?: { get?: DeliveryPage | null } | null } | null;
 }
 
 export const PUBLIC_PAGE_QUERY = typedOperation<
@@ -156,17 +153,26 @@ export interface PublicPageByIdVariables {
 }
 
 export interface PublicPageByIdResult {
-  public?: {
-    page?: {
-      getById?: {
-        id: string;
-        slug?: string | null;
-        pageType?: string | null;
-        publishedBlocks?: RawBlock[] | null;
-      } | null;
-    } | null;
-  } | null;
+  public?: { page?: { getById?: DeliveryPage | null } | null } | null;
 }
+
+export const PUBLIC_PAGE_BY_ID_PREVIEW_QUERY = typedOperation<
+  PublicPageByIdResult,
+  PublicPageByIdVariables & { previewSecret?: string | null; devPreview: boolean }
+>(`query PublicPageByIdPreview($workspaceSlug: String!, $pageId: ID!, $previewSecret: String, $devPreview: Boolean!) {
+  public {
+    page {
+      getById(workspaceSlug: $workspaceSlug, pageId: $pageId, previewSecret: $previewSecret, devPreview: $devPreview) {
+        id
+        slug
+        pageType
+        devPreviewApplied
+        blocks { id type content style advanced }
+        publishedBlocks { id type content style advanced }
+      }
+    }
+  }
+}`);
 
 export const PUBLIC_PAGE_BY_ID_QUERY = typedOperation<
   PublicPageByIdResult,
@@ -337,12 +343,11 @@ export function resetDevPreviewRefusalWarnings(): void {
   devPreviewRefusalsWarned.clear();
 }
 
-export async function fetchPage(
+function pageRequest(
   config: CmssyClientConfig,
-  path: string | string[] | undefined,
-  options: FetchPageOptions = {},
-): Promise<CmssyPageData | null> {
-  const slug = normalizeSlug(path);
+  options: FetchPageOptions,
+  label: string,
+) {
   const trimmedSecret = options.previewSecret?.trim();
   const previewSecret = trimmedSecret ? trimmedSecret : null;
   const devToken = options.devToken?.trim();
@@ -360,8 +365,38 @@ export async function fetchPage(
     signal: options.signal,
     headers,
     retry: options.retry ?? "build",
-    label: "page fetch",
+    label,
   } as const;
+  return { previewSecret, devPreview, requestOptions };
+}
+
+function deliveredPage(
+  config: CmssyClientConfig,
+  page: DeliveryPage | null | undefined,
+  { previewSecret, devPreview }: ReturnType<typeof pageRequest>,
+  fallbackSlug?: string,
+): CmssyPageData | null {
+  if (!page) return null;
+  const devApplied = devPreview && page.devPreviewApplied === true;
+  if (devPreview && !devApplied) warnDevPreviewRefused(config);
+  const draft = previewSecret !== null || devApplied;
+  const slug = page.slug ?? fallbackSlug;
+  return {
+    id: page.id,
+    blocks: (draft ? page.blocks : page.publishedBlocks) ?? [],
+    ...(slug ? { slug } : {}),
+    pageType: page.pageType ?? null,
+  };
+}
+
+export async function fetchPage(
+  config: CmssyClientConfig,
+  path: string | string[] | undefined,
+  options: FetchPageOptions = {},
+): Promise<CmssyPageData | null> {
+  const slug = normalizeSlug(path);
+  const request = pageRequest(config, options, "page fetch");
+  const { previewSecret, devPreview, requestOptions } = request;
   const url = resolvePublicUrl(config);
   const data = devPreview
     ? await postGraphql(
@@ -381,45 +416,33 @@ export async function fetchPage(
         { workspaceSlug: config.workspaceSlug, slug, previewSecret },
         requestOptions,
       );
-  const page = data?.public?.page?.get;
-  if (!page) return null;
-  const devApplied = devPreview && page.devPreviewApplied === true;
-  if (devPreview && !devApplied) warnDevPreviewRefused(config);
-  const draft = previewSecret !== null || devApplied;
-  const blocks = (draft ? page.blocks : page.publishedBlocks) ?? [];
-  return {
-    id: page.id,
-    blocks,
-    slug: page.slug ?? slug,
-    pageType: page.pageType ?? null,
-  };
+  return deliveredPage(config, data?.public?.page?.get, request, slug);
 }
 
 export async function fetchPageById(
   config: CmssyClientConfig,
   pageId: string,
-  options: Pick<FetchPageOptions, "fetch" | "signal" | "retry"> = {},
+  options: FetchPageOptions = {},
 ): Promise<CmssyPageData | null> {
-  const data = await postGraphql(
-    resolvePublicUrl(config),
-    PUBLIC_PAGE_BY_ID_QUERY,
-    { workspaceSlug: config.workspaceSlug, pageId },
-    {
-      fetch: options.fetch,
-      signal: options.signal,
-      headers: deliveryTokenHeaders(config),
-      retry: options.retry ?? "build",
-      label: "page-by-id fetch",
-    },
-  );
-  const page = data?.public?.page?.getById;
-  if (!page) return null;
-  return {
-    id: page.id,
-    blocks: page.publishedBlocks ?? [],
-    ...(page.slug ? { slug: page.slug } : {}),
-    pageType: page.pageType ?? null,
-  };
+  const request = pageRequest(config, options, "page-by-id fetch");
+  const { previewSecret, devPreview, requestOptions } = request;
+  const variables = { workspaceSlug: config.workspaceSlug, pageId };
+  const url = resolvePublicUrl(config);
+  const data =
+    previewSecret || devPreview
+      ? await postGraphql(
+          url,
+          PUBLIC_PAGE_BY_ID_PREVIEW_QUERY,
+          { ...variables, previewSecret, devPreview },
+          requestOptions,
+        )
+      : await postGraphql(
+          url,
+          PUBLIC_PAGE_BY_ID_QUERY,
+          variables,
+          requestOptions,
+        );
+  return deliveredPage(config, data?.public?.page?.getById, request);
 }
 
 export async function fetchPageMeta(
