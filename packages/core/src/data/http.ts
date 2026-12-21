@@ -221,11 +221,12 @@ function fetchTarget(input: string | URL | Request, init?: RequestInit) {
 function throttleKey(address: string): string {
   // Fragments never reach the server. Match native fetch's normalization
   // of absolute URLs without imposing a base URL on custom transports.
-  const key = address.split("#", 1)[0] ?? address;
   try {
-    return new URL(key).href;
+    const url = new URL(address);
+    url.hash = "";
+    return url.href;
   } catch {
-    return key;
+    return address;
   }
 }
 

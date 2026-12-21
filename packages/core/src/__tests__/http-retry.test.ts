@@ -1042,6 +1042,24 @@ describe("build throttle shared per endpoint (CMS-2268)", () => {
     expect(fetch.mock.calls[3]?.[0]).toBe(alias);
   });
 
+  it("keeps a space before a fragment as part of the endpoint path", async () => {
+    const low = vi.fn().mockResolvedValue(
+      res(200, OK_BODY, {
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": String((NOW + 30_000) / 1000),
+      }),
+    );
+    await call(ENDPOINT + " #ignored", low);
+    const fetch = vi.fn().mockResolvedValue(res(200, OK_BODY));
+    const normal = call(ENDPOINT, fetch);
+    const encoded = call(ENDPOINT + "%20", fetch);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toBe(ENDPOINT);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await Promise.all([normal, encoded]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("honors the native Request signal while waiting before a write", async () => {
     const low = vi.fn().mockResolvedValue(
       res(200, OK_BODY, {
