@@ -24,13 +24,16 @@ export function collectFormIds(
   schemas: BlockSchemaMap,
   locale: string,
   defaultLocale: string,
+  folded = false,
 ): string[] {
   const ids = new Set<string>();
   for (const block of blocks) {
     const schema = schemas[block.type];
     if (!schema) continue;
     const values: Record<BlockBucket, Record<string, unknown>> = {
-      content: getBlockContentForLanguage(block.content, locale, defaultLocale),
+      content: folded
+        ? asBucket(block.content)
+        : getBlockContentForLanguage(block.content, locale, defaultLocale),
       style: asBucket(block.style),
       advanced: asBucket(block.advanced),
     };
@@ -56,9 +59,18 @@ export async function resolveForms(
   schemas: BlockSchemaMap,
   locale: string,
   defaultLocale: string,
-  options?: QueryScopedOptions,
+  options: QueryScopedOptions & {
+    folded?: boolean;
+    formIds?: readonly string[];
+  } = {},
 ): Promise<Record<string, CmssyFormDefinition>> {
-  const ids = collectFormIds(blocks, schemas, locale, defaultLocale);
+  const { folded, formIds = [], ...request } = options;
+  const ids = [
+    ...new Set([
+      ...collectFormIds(blocks, schemas, locale, defaultLocale, folded),
+      ...formIds,
+    ]),
+  ];
   if (ids.length === 0) return {};
 
   const client = createCmssyClient(config);
@@ -68,7 +80,7 @@ export async function resolveForms(
         const data = await client.queryScoped(
           FORM_QUERY,
           { formId: id },
-          options,
+          request,
         );
         return [id, data.public.form.get] as const;
       } catch (err) {

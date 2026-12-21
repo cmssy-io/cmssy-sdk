@@ -14,6 +14,7 @@ export interface UseBlockLoaderDataOptions {
   url?: string;
   token?: string;
   blocks: CmssyBlockDataRequestBlock[];
+  formIds?: string[];
   locale: string;
   defaultLocale: string;
   enabledLocales?: string[];
@@ -25,6 +26,7 @@ export function useBlockLoaderData({
   url = CMSSY_BLOCK_DATA_PATH,
   token,
   blocks,
+  formIds,
   locale,
   defaultLocale,
   enabledLocales,
@@ -35,6 +37,7 @@ export function useBlockLoaderData({
   const request = enabled
     ? JSON.stringify({
         blocks,
+        formIds: formIds?.length ? formIds : undefined,
         locale,
         defaultLocale,
         enabledLocales,

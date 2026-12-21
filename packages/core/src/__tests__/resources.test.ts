@@ -74,6 +74,38 @@ function fixture() {
 }
 
 describe("delivery client", () => {
+  it("resets workspace identity when reverting to global fetch", async () => {
+    const requests: string[] = [];
+    function transport(id: string): FetchLike {
+      return async (_, init) => {
+        const { variables } = JSON.parse(init.body);
+        requests.push(id + ":" + (variables.workspaceId ?? "config"));
+        const data = {
+          public: {
+            siteConfig: { workspaceId: id },
+            page: { byType: { items: [], total: 0, hasMore: false } },
+          },
+        };
+        return { ok: true, status: 200, json: async () => ({ data }) };
+      };
+    }
+    vi.stubGlobal("fetch", transport("live"));
+    try {
+      const cms = createClient({ ...config, fetch: transport("staging") });
+      await cms.site.settings();
+      await cms.with({ fetch: undefined }).pages.list({ parent: "blog" });
+      await cms.with({ locale: "pl" }).pages.list({ parent: "blog" });
+      expect(requests).toEqual([
+        "staging:config",
+        "live:config",
+        "live:live",
+        "staging:staging",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(["development", "production", "browser"])(
     "scopes the dev overlay to server page reads (%s)",
     async (mode) => {
