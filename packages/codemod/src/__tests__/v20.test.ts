@@ -7,6 +7,21 @@ import { describe, expect, it } from "vitest";
 import { transform } from "../v20";
 
 describe("v20 import migration", () => {
+  it("skips dangling links, cycles and linked directories with source extensions", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cmssy-stale-"));
+    try {
+      const file = join(dir, "entry.mts");
+      await writeFile(file, 'import { typedOperation } from "@cmssy/react"');
+      const loop = join(dir, "loop.ts");
+      await symlink(loop, loop, "file");
+      await symlink(join(dir, "gone"), join(dir, "gone.cts"), "file");
+      await symlink(dir, join(dir, "folder.ts"), "dir");
+      expect(await sourceFiles(dir, "v20")).toEqual([file]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("includes a symlink to a shared source file in earlier migrations and v20", async () => {
     const dir = await mkdtemp(join(tmpdir(), "cmssy-links-"));
     try {
