@@ -160,9 +160,27 @@ describe("edit bridge (blocks-driven)", () => {
           page={{
             ...page,
             slug: "/about",
-            blocks: [{ ...page.blocks[0]!, advanced: { form: "contact" } }],
+            blocks: [
+              { ...page.blocks[0]!, advanced: { form: "contact" } },
+              {
+                id: "b2",
+                type: "form",
+                content: { en: { ui: { formId: "f1" } } },
+              },
+              { id: "b3", type: "plain", content: {} },
+            ],
           }}
-          blocks={blocks}
+          blocks={[
+            ...blocks,
+            defineBlock({
+              type: "form",
+              props: {
+                ui: fields.object({ itemSchema: { formId: fields.form() } }),
+              },
+              component: () => null,
+            }),
+            defineBlock({ type: "plain", props: {}, component: () => null }),
+          ]}
           edit={{
             editorOrigin,
             loaderTypes: ["hero"],
@@ -181,6 +199,7 @@ describe("edit bridge (blocks-driven)", () => {
             content: { heading: "Hello" },
             advanced: { form: "contact" },
           },
+          { id: "b2", type: "form", content: { ui: { formId: "f1" } } },
         ],
       });
     } finally {

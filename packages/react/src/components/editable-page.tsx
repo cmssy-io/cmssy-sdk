@@ -14,9 +14,9 @@ import {
 } from "../bridge/use-edit-bridge";
 import { useDragAgent } from "../bridge/use-drag-agent";
 import { useBlockLoaderData } from "../bridge/use-block-loader-data";
-import { asBucket, buildBlockContext } from "@cmssy/core/internal";
+import { asBucket, buildBlockContext, collectFormIds } from "@cmssy/core/internal";
 import { CmssyBlock } from "./cmssy-block";
-import { foldBlockContent } from "./fold-block-content";
+import { foldBlockContent, formBlockFromFolded } from "./fold-block-content";
 
 export interface CmssyEditablePageProps {
   page: CmssyPageData | null;
@@ -145,40 +145,49 @@ function EditableBlocks({
   }, [page.blocks, inserted, order, removed]);
 
   const loaderMap = useMemo(() => buildLoaderMap(blocks), [blocks]);
-  const loaderBlocks = useMemo(
-    () =>
-      renderBlocks
-        .filter(
-          (block) =>
-            Object.hasOwn(loaderMap, block.type) ||
-            edit.loaderTypes?.includes(block.type),
-        )
-        .map((block) => ({
-          id: block.id,
-          type: block.type,
-          content: foldBlockContent(
-            block,
+  const loaderBlocks = useMemo(() => {
+    const hasLoader = (block: RawBlock) =>
+      Object.hasOwn(loaderMap, block.type) ||
+      edit.loaderTypes?.includes(block.type);
+    if (!renderBlocks.some(hasLoader)) return [];
+    const schemas = bridgeConfig.schemas ?? {};
+    return renderBlocks
+      .map((block) => ({
+        id: block.id,
+        type: block.type,
+        content: foldBlockContent(
+          block,
+          locale,
+          defaultLocale,
+          patches[block.id],
+        ),
+        style: { ...asBucket(block.style), ...patchesStyle[block.id] },
+        advanced: {
+          ...asBucket(block.advanced),
+          ...patchesAdvanced[block.id],
+        },
+      }))
+      .filter(
+        (block) =>
+          hasLoader(block) ||
+          collectFormIds(
+            [formBlockFromFolded(block, locale)],
+            schemas,
             locale,
             defaultLocale,
-            patches[block.id],
-          ),
-          style: { ...asBucket(block.style), ...patchesStyle[block.id] },
-          advanced: {
-            ...asBucket(block.advanced),
-            ...patchesAdvanced[block.id],
-          },
-        })),
-    [
-      renderBlocks,
-      loaderMap,
-      edit.loaderTypes,
-      locale,
-      defaultLocale,
-      patches,
-      patchesStyle,
-      patchesAdvanced,
-    ],
-  );
+          ).length > 0,
+      );
+  }, [
+    renderBlocks,
+    loaderMap,
+    bridgeConfig.schemas,
+    edit.loaderTypes,
+    locale,
+    defaultLocale,
+    patches,
+    patchesStyle,
+    patchesAdvanced,
+  ]);
   const liveData = useBlockLoaderData({
     enabled: loaderBlocks.length > 0,
     ...(edit.blockDataUrl ? { url: edit.blockDataUrl } : {}),

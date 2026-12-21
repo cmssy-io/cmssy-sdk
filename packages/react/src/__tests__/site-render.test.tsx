@@ -29,7 +29,7 @@ function fixture() {
     const contact = {
       id: "b1",
       type: "contact",
-      content: { en: { formId: "one" } },
+      content: { en: { ui: { formId: "one" } } },
       advanced: { confirm: "two" },
       order: 1,
       isActive: true,
@@ -74,7 +74,7 @@ function fixture() {
     defineBlock({
       type: "contact",
       props: {
-        formId: fields.form(),
+        ui: fields.object({ itemSchema: { formId: fields.form() } }),
         confirm: fields.form({ tab: "advanced" }),
       },
       component: failedComponent,
@@ -127,19 +127,23 @@ describe("site rendering", () => {
     );
   });
 
-  it("refreshes form references from unsaved content and advanced fields in the current locale", async () => {
+  it("resolves folded two-letter keys and neighboring forms without changing loader content", async () => {
     const { options } = fixture();
     const site = createSite({
       ...options,
       loaders: {
-        contact: ({ context }) =>
-          Object.values(context?.forms ?? {})
+        normal: ({ context, content }) => ({
+          forms: Object.values(context?.forms ?? {})
             .map((form) => form.name)
             .sort(),
+          ui: content.ui,
+        }),
       },
     });
     const draft = await site.load({ path: ["pl", "about"], preview: true });
-    expect(draft.blockData.b1).toEqual(["Form one", "Form two"]);
+    expect(draft.blockData.ok).toMatchObject({
+      forms: ["Form one", "Form two"],
+    });
     const token = await mintCmssyEditToken("local", { page: "/about" });
     const response = await site.blockData(
       new Request("https://site.test/api/cmssy/block-data", {
@@ -153,15 +157,18 @@ describe("site rendering", () => {
             {
               id: "b1",
               type: "contact",
-              content: { formId: "three" },
+              content: { ui: { formId: "three" } },
               advanced: { confirm: "four" },
             },
+            { id: "ok", type: "normal", content: { ui: { text: "Hello" } } },
           ],
         }),
       }),
     );
     expect(await response.json()).toEqual({
-      data: { b1: ["Form four", "Form three"] },
+      data: {
+        ok: { forms: ["Form four", "Form three"], ui: { text: "Hello" } },
+      },
       errors: {},
     });
   });
@@ -196,6 +203,24 @@ describe("site rendering", () => {
       expect(JSON.stringify(route)).not.toContain("cs_developer");
     },
   );
+
+  it("returns the route overlay to page loaders and independent reads", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const { options } = fixture();
+    const site = createSite({
+      ...options,
+      devToken: "cs_developer",
+      loaders: {
+        normal: async ({ cms }) =>
+          (await cms.pages.get("/about"))?.blocks[0]?.id,
+      },
+    });
+    const data = await site.load({ path: ["about"] });
+    expect(data.page?.blocks[0]?.id).toBe("overlay");
+    expect(data.blockData.overlay).toBe("overlay");
+    const cms = await site.forRequest({ path: ["about"] });
+    expect((await cms.pages.get("/about"))?.blocks[0]?.id).toBe("overlay");
+  });
 
   it("never activates a configured developer token in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
