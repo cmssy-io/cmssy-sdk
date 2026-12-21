@@ -25,6 +25,7 @@ export function collectFormIds(
   locale: string,
   defaultLocale: string,
   folded = false,
+  enabledLocales?: string[],
 ): string[] {
   const ids = new Set<string>();
   for (const block of blocks) {
@@ -33,7 +34,12 @@ export function collectFormIds(
     const values: Record<BlockBucket, Record<string, unknown>> = {
       content: folded
         ? asBucket(block.content)
-        : getBlockContentForLanguage(block.content, locale, defaultLocale),
+        : getBlockContentForLanguage(
+            block.content,
+            locale,
+            defaultLocale,
+            enabledLocales?.length ? enabledLocales : undefined,
+          ),
       style: asBucket(block.style),
       advanced: asBucket(block.advanced),
     };
@@ -64,13 +70,14 @@ export async function resolveForms(
   defaultLocale: string,
   options: QueryScopedOptions & {
     folded?: boolean;
+    enabledLocales?: string[];
     formIds?: readonly string[];
   } = {},
 ): Promise<Record<string, CmssyFormDefinition>> {
-  const { folded, formIds = [], ...request } = options;
+  const { folded, enabledLocales, formIds = [], ...request } = options;
   const ids = [
     ...new Set([
-      ...collectFormIds(blocks, schemas, locale, defaultLocale, folded),
+      ...collectFormIds(blocks, schemas, locale, defaultLocale, folded, enabledLocales),
       ...formIds,
     ]),
   ];

@@ -29,7 +29,10 @@ function fixture() {
     const contact = {
       id: "b1",
       type: "contact",
-      content: { en: { ui: { formId: "one" } } },
+      content: {
+        en: { ui: { formId: "one" } },
+        "es-419": { ui: { formId: "spanish" } },
+      },
       advanced: { confirm: "two" },
       order: 1,
       isActive: true,
@@ -53,7 +56,7 @@ function fixture() {
             siteConfig: {
               workspaceId: "demo",
               defaultLanguage: "en",
-              enabledLanguages: ["en", "pl"],
+              enabledLanguages: ["en", "pl", "es-419"],
             },
             page: {
               get,
@@ -102,6 +105,14 @@ function fixture() {
 }
 
 describe("site rendering", () => {
+  it("loads the regional form once for both the page and header", async () => {
+    const { options, calls } = fixture();
+    const route = await createSite(options).resolve({ path: ["es-419", "about"] });
+    expect(route?.locale).toBe("es-419");
+    expect(calls.map((call) => call.variables.formId).filter(Boolean).sort())
+      .toEqual(["spanish", "two"]);
+  });
+
   it("suppresses failed page and layout blocks without serializing the exception in published data", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { options, failedComponent } = fixture();

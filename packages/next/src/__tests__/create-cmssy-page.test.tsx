@@ -978,7 +978,7 @@ describe("createCmssyPage retry policy (CMS-1446)", () => {
       expect.anything(),
       "en",
       "en",
-      { retry: "interactive" },
+      { retry: "interactive", enabledLocales: ["en"] },
     );
   });
 
@@ -1002,7 +1002,7 @@ describe("createCmssyPage retry policy (CMS-1446)", () => {
       expect.anything(),
       "en",
       "en",
-      { retry },
+      { retry, enabledLocales: ["en"] },
     );
   });
 
@@ -1025,7 +1025,7 @@ describe("createCmssyPage retry policy (CMS-1446)", () => {
       expect.anything(),
       "en",
       "en",
-      { retry: false },
+      { retry: false, enabledLocales: ["en"] },
     );
   });
 
@@ -1092,7 +1092,7 @@ describe("createCmssyPage data cache (CMS-952)", () => {
       expect.anything(),
       "en",
       "en",
-      cached,
+      { ...cached, enabledLocales: ["en"] },
     );
     expect(resolveWorkspaceId).toHaveBeenCalledWith(cached);
 

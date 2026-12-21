@@ -9,7 +9,7 @@ nowhere.
 ## 20.0.1
 
 Update the SDK packages together. No code changes are required. The editor
-and live block loaders now use the same enabled locales as the server, so
+and live block loaders now use the same enabled locales as server form lookups, so
 regional translations such as `es-419` survive a refresh.
 
 ## 20.0.0
