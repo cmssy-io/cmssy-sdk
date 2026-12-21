@@ -1009,6 +1009,58 @@ describe("build throttle shared per endpoint (CMS-2268)", () => {
     },
   );
 
+  it("shares the endpoint budget across Request, URL and string inputs", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        Response.json(OK_BODY, {
+          headers: {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": String((NOW + 30_000) / 1000),
+          },
+        }),
+      )
+      .mockResolvedValue(Response.json(OK_BODY));
+    const wrapped = createRetryingFetch("build", fetch);
+    const mutation = () =>
+      new Request(ENDPOINT, { method: "POST", body: "mutation Add { add }" });
+    await wrapped(mutation());
+    const next = mutation();
+    const pending = Promise.all([
+      wrapped(next),
+      wrapped(new URL(ENDPOINT)),
+      wrapped(ENDPOINT),
+    ]);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch.mock.calls[1]?.[0]).toBe(next);
+    expect(next.bodyUsed).toBe(false);
+  });
+
+  it("honors the native Request signal while waiting before a write", async () => {
+    const low = vi.fn().mockResolvedValue(
+      res(200, OK_BODY, {
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": String((NOW + 30_000) / 1000),
+      }),
+    );
+    await call(ENDPOINT, low);
+    const controller = new AbortController();
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(Response.json(OK_BODY));
+    const pending = createRetryingFetch(
+      "build",
+      fetch,
+    )(new Request(ENDPOINT, { method: "POST", signal: controller.signal }));
+    controller.abort();
+    await expect(pending).rejects.toThrow("aborted");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("does not hold while remaining stays above the threshold", async () => {
     const reset = String(Math.ceil((NOW + 30_000) / 1000));
     const plenty = vi.fn().mockResolvedValue(

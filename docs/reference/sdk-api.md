@@ -190,7 +190,7 @@ it is a build error rather than an undeclared variable on the wire.
 | Option    | Meaning                                                                                                                               |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `public`  | Route through the org-scoped public delivery path. Set it for unauthenticated reads.                                                  |
-| `retry`   | Retry 429/503, honoring `Retry-After`. **Off by default** - this function also carries mutations. Read-only callers opt in with `{}`. |
+| `retry`   | Retry reads on 429/503, honoring `Retry-After`. **Off by default**. Opt in with `{}`. Mutations always get one attempt.              |
 | `headers` | Extra request headers (e.g. an `authorization` bearer for a signed-in member).                                                        |
 | `fetch`   | Custom fetch. `signal` for cancellation.                                                                                              |
 
@@ -868,9 +868,9 @@ and a honoured `Retry-After` gets a bounded random spread on top. The delivery A
 answers the same window-aligned value to every caller, so without the spread N
 parallel workers would wake in the same millisecond and re-throttle each other.
 
-A mutation you send yourself through `client.query` is unaffected: `graphqlRequest`
-defaults to no retry, and it retries only if you hand that call a policy - which is
-worth doing only for a write you know is idempotent.
+A build policy on `graphqlRequest` can delay the first attempt until the
+endpoint's rate limit resets. That wait also applies to a mutation, which
+still gets a single attempt.
 
 **Caching the reads.** Without `cache`, the four delivery calls a page makes are
 plain POST fetches: Next never caches them, so `export const revalidate` on the

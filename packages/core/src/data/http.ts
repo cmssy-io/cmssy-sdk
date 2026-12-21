@@ -207,34 +207,49 @@ interface RetriedResponse {
   waitedMs: number;
 }
 
+// Native fetch accepts a URL or Request in addition to the SDK's string.
+// Share pacing by address while passing the original input to the transport.
+function fetchTarget(input: string | URL | Request, init?: RequestInit) {
+  const request = typeof input === "object" && "url" in input ? input : undefined;
+  return {
+    endpoint: request?.url ?? String(input),
+    method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
+    signal: init?.signal === undefined ? request?.signal : init.signal ?? undefined,
+  };
+}
+
 async function fetchWithRetry(
   doFetch: FetchLike,
   url: string,
   init: Parameters<FetchLike>[1],
   retry: RetryOption | undefined,
   label: string,
-  allowRetry: boolean,
+  document?: string,
 ): Promise<RetriedResponse> {
   const policy = resolveRetryPolicy(retry);
   if (policy === null) {
     return { response: await doFetch(url, init), waitedMs: 0 };
   }
 
+  const { endpoint, method, signal } = fetchTarget(url, init);
+  const allowRetry = document === undefined
+    ? canReplay(method, init?.body)
+    : isGraphqlRead(document);
   const paced = pacedBy(policy);
   let waitedMs = 0;
   const send = async (): Promise<FetchLikeResponse> => {
     if (paced) {
       const hold = Math.min(
-        holdToWait(url, policy),
+        holdToWait(endpoint, policy),
         Math.max(0, policy.maxTotalWaitMs - waitedMs),
       );
       if (hold > 0) {
-        await sleep(hold, init?.signal);
+        await sleep(hold, signal);
         waitedMs += hold;
       }
     }
     const sent = await doFetch(url, init);
-    if (paced) observeRateLimit(url, sent, policy);
+    if (paced) observeRateLimit(endpoint, sent, policy);
     return sent;
   };
 
@@ -265,26 +280,19 @@ async function fetchWithRetry(
     console.warn(
       `[cmssy] ${label} got ${response.status}, retrying in ${wait}ms (attempt ${attempt + 1}/${policy.maxRetries})`,
     );
-    await sleep(wait, init?.signal);
+    await sleep(wait, signal);
     waitedMs += wait;
     response = await send();
   }
   return { response, waitedMs };
 }
 
-// Native fetch also accepts a Request and optional init. Do not consume a
-// stream to classify a POST or replay a body we cannot inspect.
-function canReplay(input: unknown, init?: Parameters<FetchLike>[1]): boolean {
-  const method = (
-    init?.method ??
-    (typeof input === "object" && input && "method" in input
-      ? String(input.method)
-      : "GET")
-  ).toUpperCase();
+// Do not consume a stream to classify a POST or replay an opaque body.
+function canReplay(method: string, payload: unknown): boolean {
   if (method === "GET" || method === "HEAD") return true;
-  if (method !== "POST" || typeof init?.body !== "string") return false;
+  if (method !== "POST" || typeof payload !== "string") return false;
   try {
-    const body = JSON.parse(init.body);
+    const body = JSON.parse(payload);
     return typeof body?.query === "string" && isGraphqlRead(body.query);
   } catch {
     return false;
@@ -302,9 +310,7 @@ export function createRetryingFetch<F extends FetchLike = FetchLike>(
     if (typeof impl !== "function") {
       throw new Error("cmssy: no fetch implementation available - pass one");
     }
-    const allowRetry = !!retry && canReplay(url, init);
-    const result = await fetchWithRetry(impl, url, init, retry, label, allowRetry);
-    return result.response;
+    return (await fetchWithRetry(impl, url, init, retry, label)).response;
   };
   return wrapped as F;
 }
@@ -378,7 +384,7 @@ export async function postGraphql<
     },
     options.retry,
     options.label,
-    !!options.retry && isGraphqlRead(text),
+    text,
   );
 
   if (!response.ok) {
