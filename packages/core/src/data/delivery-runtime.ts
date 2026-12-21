@@ -104,17 +104,24 @@ function normalize(error: unknown, signal?: AbortSignal): never {
 }
 
 export type WorkspaceIdentity = Readonly<{
+  transport: FetchLike;
   id: string;
   defaultLanguage: string;
   expires: number;
 }>;
-type DeliveryRequest = GraphqlRequestOptions & { shareIdentity: boolean };
+type DeliveryRequest = GraphqlRequestOptions & {
+  shareIdentity: boolean;
+  transport: FetchLike;
+};
+const pinnedFetch = Symbol("cmssy.fetch");
+type BoundOptions = RequestOptions & { [pinnedFetch]?: FetchLike };
 type ReadOperation<T> = (
   options: DeliveryRequest,
   workspaceId: () => Promise<string>,
 ) => Promise<T>;
 
 export interface DeliveryRuntime {
+  bind(options?: RequestOptions): RequestOptions;
   readonly devToken?: string;
   snapshot(): WorkspaceIdentity | undefined;
   readonly config: CmssyClientConfig;
@@ -166,13 +173,14 @@ export function createRuntime(
   let workspace = initial;
   let revision = 0;
   let pending: {
+    transport: FetchLike;
     revision: number;
     retry: RetryOption | undefined;
     result: Promise<CmssySiteConfig | null>;
   } | undefined;
   async function read<T>(
     operation: ReadOperation<T>,
-    options: RequestOptions = {},
+    options: BoundOptions = {},
   ) {
     const timeout = options.timeout ?? input.timeout;
     const signals = [input.signal, options.signal].filter(
@@ -190,7 +198,7 @@ export function createRuntime(
       input.cache ||
       options.cache ||
       !headers.keys().next().done;
-    const transport = input.fetch ?? globalThis.fetch;
+    const transport = options[pinnedFetch] ?? input.fetch ?? globalThis.fetch;
     const fetch: FetchLike = async (url, init) => {
       signal?.throwIfAborted();
       try {
@@ -208,6 +216,7 @@ export function createRuntime(
     try {
       signal?.throwIfAborted();
       const request: DeliveryRequest = {
+        transport,
         shareIdentity: !signal && !noStore && !input.fetch,
         fetch,
         signal,
@@ -221,7 +230,7 @@ export function createRuntime(
       return normalize(error, signal);
     }
   }
-  async function configRead(options: GraphqlRequestOptions) {
+  async function configRead(options: DeliveryRequest) {
     const version = ++revision;
     const data = await graphqlRequest(
       config,
@@ -237,6 +246,7 @@ export function createRuntime(
       workspace = site?.workspaceId
         ? {
             id: site.workspaceId,
+            transport: options.transport,
             defaultLanguage: site.defaultLanguage ?? "en",
             expires: Date.now() + 60_000,
           }
@@ -244,19 +254,28 @@ export function createRuntime(
     return site;
   }
   function coldSettings(options: DeliveryRequest) {
-    const { retry } = options;
+    const { retry, transport } = options;
     if (!options.shareIdentity || typeof retry === "object")
       return configRead(options);
-    if (pending && pending.revision === revision && pending.retry === retry)
+    if (
+      pending &&
+      pending.transport === transport &&
+      pending.revision === revision &&
+      pending.retry === retry
+    )
       return pending.result;
     const result = configRead(options).finally(() => {
       if (pending?.result === result) pending = undefined;
     });
-    pending = { revision, retry, result };
+    pending = { transport, revision, retry, result };
     return result;
   }
   async function identity(options: DeliveryRequest) {
-    if (workspace && workspace.expires > Date.now())
+    if (
+      workspace &&
+      workspace.transport === options.transport &&
+      workspace.expires > Date.now()
+    )
       return { id: workspace.id, defaultLanguage: workspace.defaultLanguage };
     const site = await coldSettings(options);
     if (!site?.workspaceId)
@@ -309,6 +328,11 @@ export function createRuntime(
     previewSecret,
     devToken,
     snapshot: () => workspace,
+    // Keep multi-step operations on the fetch they started with.
+    bind: (options) => ({
+      ...options,
+      [pinnedFetch]: input.fetch ?? globalThis.fetch,
+    }),
     read,
     request,
     identity: (options) => read(identity, options),

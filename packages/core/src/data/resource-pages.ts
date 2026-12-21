@@ -181,7 +181,8 @@ export function createPages<T>(runtime: DeliveryRuntime) {
         "cmssy: use order ascending or publishedAt descending",
       );
     const limit = pageSize(options.limit);
-    const site = await runtime.identity(options);
+    const request = runtime.bind(options);
+    const site = await runtime.identity(request);
     const vars: PageVariables = {
       workspaceId: site.id,
       parentSlug: parent,
@@ -207,7 +208,7 @@ export function createPages<T>(runtime: DeliveryRuntime) {
     if (sort === "order_asc" || sort === "publishedAt_desc") vars.sortBy = sort;
     else if (custom)
       vars.customFieldSort = { fieldKey: custom[0], direction: custom[1] };
-    const data = await runtime.execute(PAGES_BY_TYPE_QUERY, vars, options);
+    const data = await runtime.execute(PAGES_BY_TYPE_QUERY, vars, request);
     const result = data.public.page.byType;
     const items = result.items.map((row) => {
       const customFields = Array.isArray(row.customFields)
