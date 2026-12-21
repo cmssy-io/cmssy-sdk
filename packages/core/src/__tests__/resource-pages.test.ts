@@ -140,6 +140,16 @@ describe("page windows", () => {
     },
   );
 
+  it("preserves scalar validation in both page entry points", async () => {
+    const { cms, calls } = client(() => ({ byType: batch([]) }));
+    const options = { type: "doc" as const, filter: { featured: undefined } };
+    await expect(cms.pages.list(options)).rejects.toThrow(/scalar page filter/);
+    await expect(cms.pages.iterate(options).next()).rejects.toThrow(
+      /scalar page filter/,
+    );
+    expect(calls).toHaveLength(0);
+  });
+
   it.each([0, -1, 0.1, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])(
     "rejects maxItems %s before I/O",
     async (maxItems) => {

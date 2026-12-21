@@ -179,6 +179,70 @@ describe("commerce.products.catalog", () => {
     expect(calls[1]?.variables.facetValues).toEqual(["a"]);
   });
 
+  it("copies relation inputs by field before serializing", async () => {
+    class Scope {
+      get field() {
+        return "category" as const;
+      }
+      values = ["one"];
+      toJSON() {
+        return { categoryIds: this.values };
+      }
+    }
+    const scope = new Scope();
+    const { calls, client } = shop(() => ({
+      public: {
+        pricing: {
+          catalog: {
+            items: [{ record: { id: "p" } }],
+            total: 2,
+            hasMore: true,
+          },
+        },
+      },
+    }));
+    const page = await client.commerce.products.catalog({
+      modelSlug: "coffee",
+      scope,
+    });
+    scope.values[0] = "two";
+    await page.next();
+    expect(
+      calls.map((c) => [c.variables.scopeField, c.variables.scopeValues]),
+    ).toEqual([
+      ["category", ["one"]],
+      ["category", ["one"]],
+    ]);
+  });
+
+  it("never retains a mutable filter after undefined JSON", async () => {
+    const filter = {
+      name: "",
+      toJSON() {
+        return this.name ? { name: this.name } : undefined;
+      },
+    };
+    const { calls, client } = shop(() => ({
+      public: {
+        model: {
+          records: {
+            items: [{ id: "p" }],
+            total: 2,
+            hasMore: true,
+            nextCursor: "c1",
+          },
+        },
+      },
+    }));
+    const page = await client.records.list("coffee", { filter });
+    filter.name = "Latte";
+    await page.next();
+    expect(calls.map((c) => Object.hasOwn(c.variables, "filter"))).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it("keeps an empty preview local to the request", async () => {
     const { calls, client } = shop(() => ({
       public: { pricing: { catalog: { items: [], total: 0, hasMore: false } } },

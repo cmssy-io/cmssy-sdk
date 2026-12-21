@@ -124,18 +124,40 @@ type BoundOptions = RequestOptions & {
   [pageScope]?: PageScope;
 };
 
+function wireValue(value: unknown): unknown {
+  const json = JSON.stringify(value);
+  return json === undefined ? undefined : JSON.parse(json);
+}
+
+function listValue(key: string, value: unknown, pages: boolean): unknown {
+  if (value === null || typeof value !== "object") return value;
+  // Page filters and sort objects are enumerated and validated by the SDK.
+  if (key === "sort" || (pages && key === "filter"))
+    return Object.fromEntries(Object.entries(value));
+  // These containers are flattened into separate GraphQL variables.
+  if (key === "scope" || key === "facet")
+    return {
+      field: Reflect.get(value, "field"),
+      values: wireValue(Reflect.get(value, "values")),
+      ...(key === "facet"
+        ? { labels: wireValue(Reflect.get(value, "labels")) }
+        : {}),
+    };
+  return wireValue(value);
+}
+
 // Only a single page walk owns this binding. Keep signals and retry callbacks
 // live while taking a copy of the query, headers and buyer credentials.
 export function bindList<O extends RequestOptions>(
   runtime: DeliveryRuntime,
   options: O,
+  kind?: "pages",
 ): O {
   if ((options as BoundOptions)[pageScope]) return options;
   const bound: BoundOptions = runtime.bind(options);
   bound[pageScope] = {};
   if (bound.headers) bound.headers = { ...bound.headers };
   // Pick only public query inputs. Object spread misses prototype getters.
-  // Nested filter values follow the same JSON semantics as the wire payload.
   const keys = [
     "limit",
     "offset",
@@ -162,13 +184,9 @@ export function bindList<O extends RequestOptions>(
     "facet",
   ];
   for (const key of keys) {
-    if (!(key in options)) continue;
     const value: unknown = Reflect.get(options, key);
-    const json =
-      value && typeof value === "object" ? JSON.stringify(value) : undefined;
-    Object.assign(bound, {
-      [key]: json === undefined ? value : JSON.parse(json),
-    });
+    if (value !== undefined)
+      Object.assign(bound, { [key]: listValue(key, value, kind === "pages") });
   }
   return bound as O;
 }

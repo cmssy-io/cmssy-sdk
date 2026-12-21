@@ -215,11 +215,12 @@ export function createPages<T>(runtime: DeliveryRuntime) {
   async function list<K extends keyof T & string = never>(
     options: PageOptions<T, K>,
   ): Promise<ListResult<PageItem<Fields<T, K>>>> {
-    const { parent, type, offset = 0, search, filter, after } = options;
+    const request = bindList(runtime, options, "pages");
+    const { parent, type, offset = 0, search, filter, after } = request;
     const pagination =
-      options.pagination ?? (after === undefined ? "offset" : "cursor");
+      request.pagination ?? (after === undefined ? "offset" : "cursor");
     const cursor = pagination === "cursor";
-    if (cursor ? options.offset !== undefined : after !== undefined)
+    if (cursor ? request.offset !== undefined : after !== undefined)
       throw new TypeError("cmssy: use either offset or cursor pagination");
     if (after !== undefined && (typeof after !== "string" || !after.trim()))
       throw new TypeError("cmssy: after requires a non-empty cursor");
@@ -232,9 +233,9 @@ export function createPages<T>(runtime: DeliveryRuntime) {
         "PAGINATION_ERROR",
         "cmssy: narrow the page query before offset 10000",
       );
-    const locale = options.locale ?? runtime.locale;
-    const sort = deliverySort(options.sort);
-    const custom = Object.entries(options.sort ?? {})[0];
+    const locale = request.locale ?? runtime.locale;
+    const sort = deliverySort(request.sort);
+    const custom = Object.entries(request.sort ?? {})[0];
     if (
       custom &&
       (custom[0] === "order" || custom[0] === "publishedAt") &&
@@ -244,8 +245,18 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       throw new TypeError(
         "cmssy: use order ascending or publishedAt descending",
       );
-    const limit = pageSize(options.limit);
-    const request = bindList(runtime, options);
+    const limit = pageSize(request.limit);
+    const customFieldFilters = filter
+      ? Object.entries(filter).map(([fieldKey, value]) => {
+          if (
+            typeof value !== "string" &&
+            typeof value !== "number" &&
+            typeof value !== "boolean"
+          )
+            throw new TypeError("cmssy: expected a scalar page filter");
+          return { fieldKey, value };
+        })
+      : undefined;
     const site = await runtime.identity(request);
     const vars: PageVariables = {
       workspaceId: site.id,
@@ -256,17 +267,7 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       search,
       includeDrafts: !!runtime.previewSecret,
       previewSecret: runtime.previewSecret,
-      customFieldFilters: filter
-        ? Object.entries(filter).map(([fieldKey, value]) => {
-            if (
-              typeof value !== "string" &&
-              typeof value !== "number" &&
-              typeof value !== "boolean"
-            )
-              throw new TypeError("cmssy: expected a scalar page filter");
-            return { fieldKey, value };
-          })
-        : undefined,
+      customFieldFilters,
     };
     if (sort === "order_asc" || sort === "publishedAt_desc") vars.sortBy = sort;
     else if (custom)
@@ -308,7 +309,12 @@ export function createPages<T>(runtime: DeliveryRuntime) {
   function all<K extends keyof T & string = never>(
     options: PageOptions<T, K> & IterationOptions,
   ) {
-    return iterate(bindList(runtime,options), list<K>, options.pagination !== "cursor" && options.after === undefined);
+    const request = bindList(runtime, options, "pages");
+    return iterate(
+      request,
+      list<K>,
+      request.pagination !== "cursor" && request.after === undefined,
+    );
   }
 
   function tree<K extends keyof T & string = never>(
