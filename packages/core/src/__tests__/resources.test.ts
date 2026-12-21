@@ -198,6 +198,22 @@ describe("delivery client", () => {
     }
   });
 
+  it("preserves inherited cancellation before resolving a checkout workspace", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    class Options {
+      get signal() {
+        return controller.signal;
+      }
+    }
+    const fetch = vi.fn().mockRejectedValue(new Error("unexpected request"));
+    const { cart } = createClient({ ...config, fetch }).commerce;
+    await expect(
+      cart.checkout({ customerEmail: "buyer@example.test" }, new Options()),
+    ).rejects.toBe(controller.signal.reason);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each(["development", "production", "browser"])(
     "scopes the dev overlay to server page reads (%s)",
     async (mode) => {

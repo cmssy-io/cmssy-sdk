@@ -329,8 +329,12 @@ export function createRuntime(
     devToken,
     snapshot: () => workspace,
     // Keep multi-step operations on the fetch they started with.
-    bind: (options) => ({
-      ...options,
+    bind: (options = {}) => ({
+      signal: options.signal,
+      timeout: options.timeout,
+      headers: options.headers,
+      retry: options.retry,
+      cache: options.cache,
       [pinnedFetch]: input.fetch ?? globalThis.fetch,
     }),
     read,
