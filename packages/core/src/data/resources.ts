@@ -53,7 +53,7 @@ function buildClient<Models, PageTypes>(
           apiToken: input.apiToken,
           devToken: input.devToken,
         },
-        context.fetch && context.fetch !== input.fetch
+        "fetch" in context && context.fetch !== input.fetch
           ? undefined
           : runtime.snapshot(),
       );
