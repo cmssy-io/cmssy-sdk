@@ -16,7 +16,7 @@ import { useDragAgent } from "../bridge/use-drag-agent";
 import { useBlockLoaderData } from "../bridge/use-block-loader-data";
 import { asBucket, buildBlockContext, collectFormIds } from "@cmssy/core/internal";
 import { CmssyBlock } from "./cmssy-block";
-import { foldBlockContent, formBlockFromFolded } from "./fold-block-content";
+import { foldBlockContent } from "./fold-block-content";
 
 export interface CmssyEditablePageProps {
   page: CmssyPageData | null;
@@ -145,38 +145,36 @@ function EditableBlocks({
   }, [page.blocks, inserted, order, removed]);
 
   const loaderMap = useMemo(() => buildLoaderMap(blocks), [blocks]);
-  const loaderBlocks = useMemo(() => {
+  const { loaderBlocks, formIds } = useMemo(() => {
     const hasLoader = (block: RawBlock) =>
       Object.hasOwn(loaderMap, block.type) ||
       edit.loaderTypes?.includes(block.type);
-    if (!renderBlocks.some(hasLoader)) return [];
-    const schemas = bridgeConfig.schemas ?? {};
-    return renderBlocks
-      .map((block) => ({
-        id: block.id,
-        type: block.type,
-        content: foldBlockContent(
-          block,
-          locale,
-          defaultLocale,
-          patches[block.id],
-        ),
-        style: { ...asBucket(block.style), ...patchesStyle[block.id] },
-        advanced: {
-          ...asBucket(block.advanced),
-          ...patchesAdvanced[block.id],
-        },
-      }))
-      .filter(
-        (block) =>
-          hasLoader(block) ||
-          collectFormIds(
-            [formBlockFromFolded(block, locale)],
-            schemas,
-            locale,
-            defaultLocale,
-          ).length > 0,
-      );
+    if (!renderBlocks.some(hasLoader)) return { loaderBlocks: [], formIds: [] };
+    const folded = renderBlocks.map((block) => ({
+      id: block.id,
+      type: block.type,
+      content: foldBlockContent(
+        block,
+        locale,
+        defaultLocale,
+        patches[block.id],
+      ),
+      style: { ...asBucket(block.style), ...patchesStyle[block.id] },
+      advanced: {
+        ...asBucket(block.advanced),
+        ...patchesAdvanced[block.id],
+      },
+    }));
+    return {
+      loaderBlocks: folded.filter(hasLoader),
+      formIds: collectFormIds(
+        folded.filter((block) => !hasLoader(block)),
+        bridgeConfig.schemas ?? {},
+        locale,
+        defaultLocale,
+        true,
+      ),
+    };
   }, [
     renderBlocks,
     loaderMap,
@@ -193,6 +191,7 @@ function EditableBlocks({
     ...(edit.blockDataUrl ? { url: edit.blockDataUrl } : {}),
     ...(edit.blockDataToken ? { token: edit.blockDataToken } : {}),
     blocks: loaderBlocks,
+    formIds,
     locale,
     defaultLocale,
     ...(enabledLocales?.length ? { enabledLocales } : {}),

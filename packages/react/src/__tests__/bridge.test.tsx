@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, act, cleanup } from "@testing-library/react";
 import { CmssyServerPage } from "../components/cmssy-server-page";
 import { CmssyEditablePage } from "../components/editable-page";
+import { parseBlockDataRequest } from "../components/block-data-request";
 import { defineBlock, propsToSchema, type BlockProps } from "../registry";
 import { fields } from "@cmssy/core";
 import { PROTOCOL_VERSION } from "@cmssy/core";
@@ -148,7 +149,7 @@ describe("edit bridge (blocks-driven)", () => {
     setParent(window);
   });
 
-  it("refreshes a server loader named by edit metadata without shipping it to the browser", async () => {
+  it("refreshes one server loader beside 50 form blocks without sending their content", async () => {
     vi.useFakeTimers();
     const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
       Response.json({ data: {} }),
@@ -162,11 +163,11 @@ describe("edit bridge (blocks-driven)", () => {
             slug: "/about",
             blocks: [
               { ...page.blocks[0]!, advanced: { form: "contact" } },
-              {
-                id: "b2",
+              ...Array.from({ length: 50 }, (_, index) => ({
+                id: "f" + index,
                 type: "form",
-                content: { en: { ui: { formId: "f1" } } },
-              },
+                content: { en: { ui: { formId: "f" + (index % 2) } } },
+              })),
               { id: "b3", type: "plain", content: {} },
             ],
           }}
@@ -190,8 +191,10 @@ describe("edit bridge (blocks-driven)", () => {
       );
       await act(async () => vi.advanceTimersByTimeAsync(300));
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(String(fetch.mock.calls[0]?.[1].body))).toMatchObject({
+      const payload = JSON.parse(String(fetch.mock.calls[0]?.[1].body));
+      expect(parseBlockDataRequest(payload)).toMatchObject({
         page: { slug: "/about" },
+        formIds: ["f0", "f1"],
         blocks: [
           {
             id: "b1",
@@ -199,7 +202,6 @@ describe("edit bridge (blocks-driven)", () => {
             content: { heading: "Hello" },
             advanced: { form: "contact" },
           },
-          { id: "b2", type: "form", content: { ui: { formId: "f1" } } },
         ],
       });
     } finally {

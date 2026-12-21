@@ -28,6 +28,8 @@ export interface CmssyBlockDataRequestPage {
 
 export interface CmssyBlockDataRequest {
   blocks: CmssyBlockDataRequestBlock[];
+  /** References from blocks without loaders. */
+  formIds?: string[];
   locale: string;
   defaultLocale: string;
   enabledLocales?: string[];
@@ -50,6 +52,30 @@ export interface ResolveBlockDataRequestOptions {
 }
 
 const MAX_BLOCKS = 50;
+const MAX_FORM_IDS = 50;
+const MAX_FORM_ID_LENGTH = 128;
+
+function parseFormIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error("cmssy: expected an array of form IDs");
+  }
+  const ids = new Set<string>();
+  for (const id of value) {
+    if (
+      typeof id !== "string" ||
+      id.length > MAX_FORM_ID_LENGTH ||
+      !id.trim()
+    ) {
+      throw new Error("cmssy: invalid form ID");
+    }
+    ids.add(id);
+    if (ids.size > MAX_FORM_IDS) {
+      throw new Error(`cmssy: too many form IDs (maximum ${MAX_FORM_IDS})`);
+    }
+  }
+  return [...ids];
+}
 
 export function parseBlockDataRequest(body: unknown): CmssyBlockDataRequest {
   if (typeof body !== "object" || body === null) {
@@ -86,6 +112,7 @@ export function parseBlockDataRequest(body: unknown): CmssyBlockDataRequest {
       ...(block.advanced ? { advanced: asBucket(block.advanced) } : {}),
     };
   });
+  const formIds = parseFormIds(raw.formIds);
   const enabled = Array.isArray(raw.enabledLocales)
     ? raw.enabledLocales.filter(
         (locale): locale is string => typeof locale === "string",
@@ -93,6 +120,7 @@ export function parseBlockDataRequest(body: unknown): CmssyBlockDataRequest {
     : undefined;
   return {
     blocks,
+    ...(formIds.length ? { formIds } : {}),
     locale: raw.locale,
     defaultLocale: raw.defaultLocale,
     ...(enabled?.length ? { enabledLocales: enabled } : {}),

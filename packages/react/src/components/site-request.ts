@@ -10,7 +10,6 @@ import {
 import { resolveForms } from "@cmssy/core/internal";
 import { blocksToSchemas, type BlockDefinition } from "../registry";
 import type { SiteOptions } from "./site";
-import { formBlockFromFolded } from "./fold-block-content";
 import { verifiedBlockDataHandler } from "./verified-block-data-handler";
 import type { EditBridgeConfig } from "../bridge/use-edit-bridge";
 import type { CmssyRouteConfig, CmssyRouteData } from "./load-cmssy-route";
@@ -104,11 +103,11 @@ export function siteBlockData<M, P>(
     const [forms, appContext] = await Promise.all([
       resolveForms(
         config,
-        request.blocks.map((block) => formBlockFromFolded(block, locale)),
+        request.blocks,
         blocksToSchemas(blocks),
         locale,
         defaultLocale,
-        requestOptions,
+        { ...requestOptions, folded: true, formIds: request.formIds },
       ),
       resolveContext(),
     ]);
