@@ -167,10 +167,11 @@ export function createCart(runtime: DeliveryRuntime) {
     },
 
     async addItem(input: CmssyCartAddItem, options?: RequestOptions) {
+      const request = runtime.bind(options);
       const result = await runtime.execute(
         COMMERCE_CART_ADD_MUTATION,
-        { input: { ...input, ...(await scope(options)) } },
-        writeOptions(options),
+        { input: { ...input, ...(await scope(request)) } },
+        writeOptions(request),
       );
       return result.cart.addItem;
     },
@@ -180,10 +181,11 @@ export function createCart(runtime: DeliveryRuntime) {
       patch: CmssyCartUpdateItem,
       options?: RequestOptions,
     ) {
+      const request = runtime.bind(options);
       const result = await runtime.execute(
         COMMERCE_CART_UPDATE_MUTATION,
-        { input: { ...patch, itemId, ...(await scope(options)) } },
-        writeOptions(options),
+        { input: { ...patch, itemId, ...(await scope(request)) } },
+        writeOptions(request),
       );
       return result.cart.updateItem;
     },
@@ -198,10 +200,11 @@ export function createCart(runtime: DeliveryRuntime) {
     },
 
     async checkout(input: CmssyCheckoutInput, options?: RequestOptions) {
+      const request = runtime.bind(options);
       const result = await runtime.execute(
         COMMERCE_CHECKOUT_MUTATION,
-        { input: { ...input, ...(await scope(options)) } },
-        writeOptions(options),
+        { input: { ...input, ...(await scope(request)) } },
+        writeOptions(request),
       );
       return result.cart.checkout;
     },

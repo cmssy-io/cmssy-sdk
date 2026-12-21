@@ -104,16 +104,24 @@ function normalize(error: unknown, signal?: AbortSignal): never {
 }
 
 export type WorkspaceIdentity = Readonly<{
+  transport: FetchLike;
   id: string;
   defaultLanguage: string;
   expires: number;
 }>;
+type DeliveryRequest = GraphqlRequestOptions & {
+  shareIdentity: boolean;
+  transport: FetchLike;
+};
+const pinnedFetch = Symbol("cmssy.fetch");
+type BoundOptions = RequestOptions & { [pinnedFetch]?: FetchLike };
 type ReadOperation<T> = (
-  options: GraphqlRequestOptions,
+  options: DeliveryRequest,
   workspaceId: () => Promise<string>,
 ) => Promise<T>;
 
 export interface DeliveryRuntime {
+  bind(options?: RequestOptions): RequestOptions;
   readonly devToken?: string;
   snapshot(): WorkspaceIdentity | undefined;
   readonly config: CmssyClientConfig;
@@ -164,9 +172,15 @@ export function createRuntime(
   // with a caller's signal, member context or failures.
   let workspace = initial;
   let revision = 0;
+  let pending: {
+    transport: FetchLike;
+    revision: number;
+    retry: RetryOption | undefined;
+    result: Promise<CmssySiteConfig | null>;
+  } | undefined;
   async function read<T>(
     operation: ReadOperation<T>,
-    options: RequestOptions = {},
+    options: BoundOptions = {},
   ) {
     const timeout = options.timeout ?? input.timeout;
     const signals = [input.signal, options.signal].filter(
@@ -184,7 +198,7 @@ export function createRuntime(
       input.cache ||
       options.cache ||
       !headers.keys().next().done;
-    const transport = input.fetch ?? globalThis.fetch;
+    const transport = options[pinnedFetch] ?? input.fetch ?? globalThis.fetch;
     const fetch: FetchLike = async (url, init) => {
       signal?.throwIfAborted();
       try {
@@ -201,7 +215,9 @@ export function createRuntime(
     };
     try {
       signal?.throwIfAborted();
-      const request: GraphqlRequestOptions = {
+      const request: DeliveryRequest = {
+        transport,
+        shareIdentity: !signal && !noStore && !input.fetch,
         fetch,
         signal,
         retry: options.retry ?? input.retry ?? "interactive",
@@ -214,7 +230,7 @@ export function createRuntime(
       return normalize(error, signal);
     }
   }
-  async function configRead(options: GraphqlRequestOptions) {
+  async function configRead(options: DeliveryRequest) {
     const version = ++revision;
     const data = await graphqlRequest(
       config,
@@ -230,16 +246,38 @@ export function createRuntime(
       workspace = site?.workspaceId
         ? {
             id: site.workspaceId,
+            transport: options.transport,
             defaultLanguage: site.defaultLanguage ?? "en",
             expires: Date.now() + 60_000,
           }
         : undefined;
     return site;
   }
-  async function identity(options: GraphqlRequestOptions) {
-    if (workspace && workspace.expires > Date.now())
+  function coldSettings(options: DeliveryRequest) {
+    const { retry, transport } = options;
+    if (!options.shareIdentity || typeof retry === "object")
+      return configRead(options);
+    if (
+      pending &&
+      pending.transport === transport &&
+      pending.revision === revision &&
+      pending.retry === retry
+    )
+      return pending.result;
+    const result = configRead(options).finally(() => {
+      if (pending?.result === result) pending = undefined;
+    });
+    pending = { transport, revision, retry, result };
+    return result;
+  }
+  async function identity(options: DeliveryRequest) {
+    if (
+      workspace &&
+      workspace.transport === options.transport &&
+      workspace.expires > Date.now()
+    )
       return { id: workspace.id, defaultLanguage: workspace.defaultLanguage };
-    const site = await configRead(options);
+    const site = await coldSettings(options);
     if (!site?.workspaceId)
       throw new CmssyError("NOT_FOUND", "cmssy: workspace unavailable");
     return {
@@ -247,7 +285,7 @@ export function createRuntime(
       defaultLanguage: site.defaultLanguage ?? "en",
     };
   }
-  async function resolveId(options: GraphqlRequestOptions) {
+  async function resolveId(options: DeliveryRequest) {
     return (await identity(options)).id;
   }
   function request<T>(
@@ -290,6 +328,15 @@ export function createRuntime(
     previewSecret,
     devToken,
     snapshot: () => workspace,
+    // Keep multi-step operations on the fetch they started with.
+    bind: (options = {}) => ({
+      signal: options.signal,
+      timeout: options.timeout,
+      headers: options.headers,
+      retry: options.retry,
+      cache: options.cache,
+      [pinnedFetch]: input.fetch ?? globalThis.fetch,
+    }),
     read,
     request,
     identity: (options) => read(identity, options),

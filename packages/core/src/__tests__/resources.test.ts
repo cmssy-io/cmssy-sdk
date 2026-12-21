@@ -74,6 +74,76 @@ function fixture() {
 }
 
 describe("delivery client", () => {
+  it("shares only compatible cold public lookups and clears a failed lookup", async () => {
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const { variables } = JSON.parse(String(init.body));
+      const data = variables.workspaceId
+        ? { page: { byType: { items: [], total: 0, hasMore: false } } }
+        : { siteConfig: { workspaceId: "demo" } };
+      return Response.json({ data: { public: data } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const cms = createClient(config);
+      const read = (parent: string) => cms.pages.list({ parent, retry: false });
+      fetch.mockRejectedValueOnce(new TypeError("offline"));
+      const results = await Promise.allSettled([read("/a"), read("/b")]);
+      expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await Promise.all([read("/a"), read("/b")]);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      for (const options of [
+        { signal: new AbortController().signal },
+        { headers: { "x-locale": "pl" } },
+        { retry: "build" as const },
+        { cache: "no-store" as const },
+      ]) {
+        fetch.mockClear();
+        const other = createClient(config);
+        await Promise.all([
+          other.pages.list({ parent: "/a" }),
+          other.pages.list({ parent: "/b", ...options }),
+        ]);
+        expect(fetch).toHaveBeenCalledTimes(4);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("isolates pending and resolved identities when global fetch changes", async () => {
+    const calls: string[] = [];
+    function install(id: string) {
+      vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+        const { variables } = JSON.parse(String(init.body));
+        if (variables.workspaceId) calls.push(id + ":" + variables.workspaceId);
+        const data = {
+          public: {
+            siteConfig: { workspaceId: id },
+            page: { byType: { items: [], total: 0, hasMore: false } },
+          },
+        };
+        return Response.json({ data });
+      });
+    }
+    try {
+      install("staging");
+      const cms = createClient(config);
+      const first = cms.pages.list({ parent: "/blog" });
+      install("production");
+      await Promise.all([first, cms.pages.list({ parent: "/docs" })]);
+      install("other");
+      await cms.with({ locale: "pl" }).pages.list({ parent: "/blog" });
+      expect(calls.sort()).toEqual([
+        "other:other",
+        "production:production",
+        "staging:staging",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("resets workspace identity when reverting to global fetch", async () => {
     const requests: string[] = [];
     function transport(id: string): FetchLike {
@@ -104,6 +174,44 @@ describe("delivery client", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("keeps a cart write on the transport that resolved its workspace", async () => {
+    const replacement = vi.fn();
+    const original = vi.fn(async (_url: string, init: RequestInit) => {
+      const { variables } = JSON.parse(String(init.body));
+      vi.stubGlobal("fetch", replacement);
+      const data = variables.input
+        ? { cart: { addItem: { id: variables.input.workspaceId } } }
+        : { public: { siteConfig: { workspaceId: "shop" } } };
+      return Response.json({ data });
+    });
+    vi.stubGlobal("fetch", original);
+    try {
+      const cart = createClient(config).commerce.cart;
+      const result = await cart.addItem({ recordId: "p", quantity: 1 });
+      expect(result).toEqual({ id: "shop" });
+      expect(original).toHaveBeenCalledTimes(2);
+      expect(replacement).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves inherited cancellation before resolving a checkout workspace", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    class Options {
+      get signal() {
+        return controller.signal;
+      }
+    }
+    const fetch = vi.fn().mockRejectedValue(new Error("unexpected request"));
+    const { cart } = createClient({ ...config, fetch }).commerce;
+    await expect(
+      cart.checkout({ customerEmail: "buyer@example.test" }, new Options()),
+    ).rejects.toBe(controller.signal.reason);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it.each(["development", "production", "browser"])(

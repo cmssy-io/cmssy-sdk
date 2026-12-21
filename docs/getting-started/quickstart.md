@@ -11,17 +11,15 @@ site, start with [v19 to v20](../migrations/v19-to-v20.md).
 
 ## 1. Install
 
-Create a Next.js project with TypeScript and App Router. The commands below
-use the v20 beta. For stable v20 replace `@next` on the cmssy CLI with
-`@20.0.0`.
+Create a Next.js project with TypeScript and App Router.
 
 ```bash
 npx create-next-app@latest my-site --yes
 cd my-site
-npx @cmssy/cli@next init --move-root
+npx @cmssy/cli@20.0.0 init --move-root
 npm install
-npx @cmssy/cli@next link
-npx @cmssy/cli@next doctor
+npx @cmssy/cli@20.0.0 link
+npx @cmssy/cli@20.0.0 doctor
 npm run dev
 ```
 

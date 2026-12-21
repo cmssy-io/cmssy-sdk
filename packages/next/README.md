@@ -6,11 +6,10 @@ components, with live edit-mode preview built in. Pairs with
 [`@cmssy/react`](https://www.npmjs.com/package/@cmssy/react) for blocks and `@cmssy/core` for delivery.
 
 ```bash
-pnpm add @cmssy/core@next @cmssy/next@next @cmssy/react@next
+pnpm add @cmssy/core@20.0.0 @cmssy/next@20.0.0 @cmssy/react@20.0.0
 ```
 
-The `next` tag selects the v20 beta. For stable v20, pin all three to
-`20.0.0`. [`createSite` from `@cmssy/next/server`](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md#use-a-site-adapter)
+[`createSite` from `@cmssy/next/server`](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md#use-a-site-adapter)
 provides a request-scoped client, page handlers, metadata and block-data
 refresh. Existing apps can keep the separate factories shown below.
 

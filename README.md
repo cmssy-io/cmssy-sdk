@@ -6,8 +6,7 @@ browser, build script or framework adapter.
 
 ## Try v20
 
-Install `@cmssy/core@next` for the beta. Once stable, install
-`@cmssy/core@20.0.0`. Public reads need an organization and workspace slug.
+Install `@cmssy/core@20.0.0`. Public reads need an organization and workspace slug.
 
 ```ts
 import { createClient } from "@cmssy/core";
@@ -37,7 +36,7 @@ Start with the [site quickstart](docs/getting-started/quickstart.md),
 | `@cmssy/remix`         | React Router 7+ bindings: page loader, framing CSP. No edit route needed - a React Router page always sees its query string.                                                      |
 | `@cmssy/astro`         | Astro bindings: middleware, page loader. Depends on `@cmssy/core`; `@cmssy/react` is a peer - blocks render as React islands.                                                    |
 | `@cmssy/eslint-plugin` | Catches the crash a build cannot: a client component reaching the cmssy config.                                                                                                  |
-| `@cmssy/codemod`       | `npx @cmssy/codemod@next v20 . --dry` previews the import migration.                                                                                                                     |
+| `@cmssy/codemod`       | `npx @cmssy/codemod@20.0.0 v20 . --dry` previews the import migration.                                                                                                                     |
 | `@cmssy/cli`           | [`cmssy init`](docs/cli.md) generates the cmssy wiring; `cmssy link` connects it to a workspace; [`cmssy types`](docs/cli.md#cmssy-types-cmssycli) types the workspace's models; [`cmssy sync-manifest`](docs/cli.md#cmssy-sync-manifest-cmssycli) pushes the block and layout manifest from the build. |
 
 ## Docs
@@ -101,6 +100,6 @@ merchant's. See [Reverse charge and VAT exemptions](docs/auth/member-auth.md#rev
   `pages.getById` for published blocks. Its navigation keeps translation maps
   by reading a typed `public.page.byType` document in batches of up to 50.
 
-Keep the CLI and runtime packages on the same release. The v20 beta uses
-the `next` tag. See [migration steps](docs/migrations/v19-to-v20.md) for
-install commands and the list of imports to move.
+Keep the CLI and runtime packages on the same release. The
+[migration guide](docs/migrations/v19-to-v20.md) shows the required import
+changes and how to preview them with the codemod.

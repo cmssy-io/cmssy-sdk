@@ -15,14 +15,12 @@ exports[`@cmssy/react public surface > exports exactly these names 1`] = `
   "buildBlockContext",
   "buildBlockMap",
   "createBlockDataHandler",
-  "createCmssyClient",
   "createSite",
   "defineBlock",
   "defineCmssyLayout",
   "defineCmssyRouteConfig",
   "evaluateFieldConditionGroup",
   "fields",
-  "graphqlRequest",
   "handleBlockDataRequest",
   "isFormFieldRequired",
   "isFormFieldVisible",
@@ -43,7 +41,6 @@ exports[`@cmssy/react public surface > exports exactly these names 1`] = `
   "resolveCmssyLayoutSlot",
   "resolveEditorBlockData",
   "resolveEditorLayoutBlockData",
-  "typedOperation",
   "visibleFormFields",
 ]
 `;

@@ -6,6 +6,18 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.0.0
+
+**Move three imports from React to Core.** React no longer re-exports
+`createCmssyClient`, `graphqlRequest` or `typedOperation`. Run
+`npx @cmssy/codemod@20.0.0 v20 . --dry`, review the report and run again
+without `--dry`. Pin all SDK packages you use to the same release.
+
+Existing Next root files require explicit `init --move-root`, including
+starter files. Applications already wired to cmssy can skip init.
+The [migration guide](docs/migrations/v19-to-v20.md) covers typed resources,
+site adapters and compatibility with existing routes.
+
 ## 20.0.0-beta.1
 
 Pin the SDK packages you use to the same beta. Follow the
