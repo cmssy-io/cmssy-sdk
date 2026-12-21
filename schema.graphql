@@ -98,7 +98,7 @@ type AccountQueries {
   """
   One page of sellable products. Apply pricing, filters and title, price or -price ordering before slicing. Offset up to 10000, page size 1-50. Scope and facet accept a single relation field and up to 250 IDs.
   """
-  catalog(channel: String, facetField: String, facetLabels: JSON, facetValues: [String!], filter: JSON, limit: Int = 20, locale: String, modelSlug: String!, offset: Int = 0, previewSecret: String, priceMax: Int, priceMin: Int, scopeField: String, scopeValues: [String!], search: String, sku: String, sort: String, stockStates: [String!], workspaceId: String!): CatalogPage!
+  catalog(channel: String, facetField: String, facetLabels: JSON, facetValues: [String!], filter: JSON, limit: Int = 20, locale: String, modelSlug: String!, offset: Int = 0, previewSecret: String, priceMax: Int, priceMin: Int, scopeField: String, scopeValues: [String!], search: String, sku: String, sort: String, stockStates: [String!], workspaceId: String!): PublicCatalogPage!
 
   """
   A product listing ordered, filtered and paged by the signed-in member's own price - their price list applied, else the catalogue price. Rows are prices only: read the records themselves from the cached, anonymous catalogue (public.model.recordsByIds). A variant product is priced from its lowest variant. filter, stockState, sku and locale work as on public.model.records. Each response contains at most 50 prices. Never cache the response for another visitor.
@@ -1659,24 +1659,6 @@ type CatalogItem {
   updatedAt: DateTime!
   variants: [CatalogVariantStock!]!
   version: String!
-}
-
-type CatalogPage {
-  currency: String
-  displayMode: PriceDisplayMode!
-
-  """
-  Counts by relation ID (values) and stock state (stock), plus ceiling and 30 price bins. Each group excludes its own filters.
-  """
-  facets: JSON!
-  hasMore: Boolean!
-  items: [PublicPricedRecord!]!
-  nextChangeAt: DateTime
-  priceWithheld: PriceWithheldReason
-
-  """Server time in milliseconds at the start of the read."""
-  serverTime: Float!
-  total: Int!
 }
 
 type CatalogVariantSelection {
@@ -6561,6 +6543,24 @@ type PublicCartConfig {
   taxRates: [TaxRate!]!
 }
 
+type PublicCatalogPage {
+  currency: String
+  displayMode: PriceDisplayMode!
+
+  """
+  Counts by relation ID (values) and stock state (stock), plus ceiling and 30 price bins. Each group excludes its own filters.
+  """
+  facets: JSON!
+  hasMore: Boolean!
+  items: [PublicPricedRecord!]!
+  nextChangeAt: DateTime
+  priceWithheld: PriceWithheldReason
+
+  """Server time in milliseconds at the start of the read."""
+  serverTime: Float!
+  total: Int!
+}
+
 type PublicForm {
   description: String
   fields: [FormFieldDefinition!]!
@@ -7082,7 +7082,7 @@ type PublicPricingQueries {
   """
   One page of sellable products. Apply pricing, filters and title, price or -price ordering before slicing. Offset up to 10000, page size 1-50. Scope and facet accept a single relation field and up to 250 IDs.
   """
-  catalog(channel: String, facetField: String, facetLabels: JSON, facetValues: [String!], filter: JSON, limit: Int = 20, locale: String, modelSlug: String!, offset: Int = 0, previewSecret: String, priceMax: Int, priceMin: Int, scopeField: String, scopeValues: [String!], search: String, sku: String, sort: String, stockStates: [String!], workspaceId: String!): CatalogPage!
+  catalog(channel: String, facetField: String, facetLabels: JSON, facetValues: [String!], filter: JSON, limit: Int = 20, locale: String, modelSlug: String!, offset: Int = 0, previewSecret: String, priceMax: Int, priceMin: Int, scopeField: String, scopeValues: [String!], search: String, sku: String, sort: String, stockStates: [String!], workspaceId: String!): PublicCatalogPage!
   catalogPrices(
     channel: String!
     filter: JSON
