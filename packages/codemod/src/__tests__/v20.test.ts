@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sourceFiles } from "../source-files";
@@ -7,6 +7,22 @@ import { describe, expect, it } from "vitest";
 import { transform } from "../v20";
 
 describe("v20 import migration", () => {
+  it("includes a symlink to a shared source file in earlier migrations and v20", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cmssy-links-"));
+    try {
+      const app = join(dir, "app");
+      const source = join(dir, "shared.tsx");
+      const link = join(app, "slot.tsx");
+      await mkdir(app);
+      await writeFile(source, '<CmssyLayoutSlot position="header" />');
+      await symlink(source, link, "file");
+      expect(await sourceFiles(app, "v15")).toEqual([link]);
+      expect(await sourceFiles(app, "v20")).toEqual([link]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("discovers module extensions in application sources, excluding generated output", async () => {
     const dir = await mkdtemp(join(tmpdir(), "cmssy-v20-"));
     try {
