@@ -218,6 +218,17 @@ function fetchTarget(input: string | URL | Request, init?: RequestInit) {
   };
 }
 
+function throttleKey(address: string): string {
+  // Fragments never reach the server. Match native fetch's normalization
+  // of absolute URLs without imposing a base URL on custom transports.
+  const key = address.split("#", 1)[0] ?? address;
+  try {
+    return new URL(key).href;
+  } catch {
+    return key;
+  }
+}
+
 async function fetchWithRetry(
   doFetch: FetchLike,
   url: string,
@@ -236,11 +247,12 @@ async function fetchWithRetry(
     ? canReplay(method, init?.body)
     : isGraphqlRead(document);
   const paced = pacedBy(policy);
+  const key = paced ? throttleKey(endpoint) : endpoint;
   let waitedMs = 0;
   const send = async (): Promise<FetchLikeResponse> => {
     if (paced) {
       const hold = Math.min(
-        holdToWait(endpoint, policy),
+        holdToWait(key, policy),
         Math.max(0, policy.maxTotalWaitMs - waitedMs),
       );
       if (hold > 0) {
@@ -249,7 +261,7 @@ async function fetchWithRetry(
       }
     }
     const sent = await doFetch(url, init);
-    if (paced) observeRateLimit(endpoint, sent, policy);
+    if (paced) observeRateLimit(key, sent, policy);
     return sent;
   };
 

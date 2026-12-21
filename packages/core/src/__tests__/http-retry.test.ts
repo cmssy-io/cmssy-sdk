@@ -1026,10 +1026,11 @@ describe("build throttle shared per endpoint (CMS-2268)", () => {
       new Request(ENDPOINT, { method: "POST", body: "mutation Add { add }" });
     await wrapped(mutation());
     const next = mutation();
+    const alias = ENDPOINT.replace(".io/", ".io:443/") + "#ignored";
     const pending = Promise.all([
       wrapped(next),
-      wrapped(new URL(ENDPOINT)),
-      wrapped(ENDPOINT),
+      wrapped(new URL(alias)),
+      wrapped(alias),
     ]);
     await vi.advanceTimersByTimeAsync(29_999);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -1038,6 +1039,7 @@ describe("build throttle shared per endpoint (CMS-2268)", () => {
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(fetch.mock.calls[1]?.[0]).toBe(next);
     expect(next.bodyUsed).toBe(false);
+    expect(fetch.mock.calls[3]?.[0]).toBe(alias);
   });
 
   it("honors the native Request signal while waiting before a write", async () => {
