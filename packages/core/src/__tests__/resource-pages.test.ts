@@ -65,6 +65,51 @@ afterEach(() => {
 });
 
 describe("page windows", () => {
+  it("keeps the original workspace and transport on a shorter final read", async () => {
+    const calls: string[] = [];
+    const transport =
+      (id: string): FetchLike =>
+      async (_url, init) => {
+        const { query, variables } = JSON.parse(init.body);
+        if (query.includes("siteConfig"))
+          return Response.json({
+            data: {
+              public: {
+                siteConfig: { workspaceId: id, defaultLanguage: "en" },
+              },
+            },
+          });
+        calls.push([id, variables.workspaceId, variables.limit].join("/"));
+        return Response.json({
+          data: {
+            public: {
+              page: {
+                byType: variables.offset
+                  ? batch(["c"])
+                  : batch(["a", "b"], 3, "next"),
+              },
+            },
+          },
+        });
+      };
+    vi.stubGlobal("fetch", transport("a"));
+    const cms = createClient({ org: "acme", workspaceSlug: "knowledge" });
+    const ids = [];
+    for await (const row of cms.pages.iterate({
+      type: "doc",
+      limit: 2,
+      maxItems: 3,
+    })) {
+      ids.push(row.id);
+      if (ids.length === 2) {
+        vi.stubGlobal("fetch", transport("b"));
+        await cms.site.settings();
+      }
+    }
+    expect(ids).toEqual(["a", "b", "c"]);
+    expect(calls).toEqual(["a/a/2", "a/a/1"]);
+  });
+
   it.each(["cursor", "offset"] as const)(
     "caps a %s walk independently of total",
     async (pagination) => {

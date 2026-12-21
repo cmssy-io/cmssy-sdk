@@ -7,6 +7,7 @@ import {
 import {
   type DeliveryRuntime,
   type RequestOptions,
+  bindList,
   CmssyError,
 } from "./delivery-runtime";
 import { typedOperation } from "./document";
@@ -244,7 +245,7 @@ export function createPages<T>(runtime: DeliveryRuntime) {
         "cmssy: use order ascending or publishedAt descending",
       );
     const limit = pageSize(options.limit);
-    const request = runtime.bind(options);
+    const request = bindList(runtime, options);
     const site = await runtime.identity(request);
     const vars: PageVariables = {
       workspaceId: site.id,
@@ -307,7 +308,7 @@ export function createPages<T>(runtime: DeliveryRuntime) {
   function all<K extends keyof T & string = never>(
     options: PageOptions<T, K> & IterationOptions,
   ) {
-    return iterate(options, list<K>, options.pagination !== "cursor" && options.after === undefined);
+    return iterate(bindList(runtime,options), list<K>, options.pagination !== "cursor" && options.after === undefined);
   }
 
   function tree<K extends keyof T & string = never>(

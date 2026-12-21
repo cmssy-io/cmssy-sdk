@@ -109,12 +109,34 @@ export type WorkspaceIdentity = Readonly<{
   defaultLanguage: string;
   expires: number;
 }>;
+type PageScope = { identity?: Pick<WorkspaceIdentity, "id" | "defaultLanguage"> };
+const pageScope = Symbol("cmssy.pageScope");
 type DeliveryRequest = GraphqlRequestOptions & {
+  [pageScope]?: PageScope;
   shareIdentity: boolean;
   transport: FetchLike;
 };
 const pinnedFetch = Symbol("cmssy.fetch");
-type BoundOptions = RequestOptions & { [pinnedFetch]?: FetchLike };
+type BoundOptions = RequestOptions & {
+  [pinnedFetch]?: FetchLike;
+  [pageScope]?: PageScope;
+};
+
+// Only a single page walk owns this binding. Keep signals and retry callbacks
+// live while taking a copy of the query, headers and buyer credentials.
+export function bindList<O extends RequestOptions>(
+  runtime: DeliveryRuntime,
+  options: O,
+): O {
+  if ((options as BoundOptions)[pageScope]) return options;
+  const { signal: _signal, retry: _retry, ...query } = options;
+  return {
+    ...options,
+    ...runtime.bind(options),
+    ...structuredClone(query),
+    [pageScope]: {},
+  };
+}
 type ReadOperation<T> = (
   options: DeliveryRequest,
   workspaceId: () => Promise<string>,
@@ -216,6 +238,7 @@ export function createRuntime(
     try {
       signal?.throwIfAborted();
       const request: DeliveryRequest = {
+        [pageScope]: options[pageScope],
         transport,
         shareIdentity: !signal && !noStore && !input.fetch,
         fetch,
@@ -271,6 +294,13 @@ export function createRuntime(
     return result;
   }
   async function identity(options: DeliveryRequest) {
+    const scope = options[pageScope];
+    if (scope?.identity) return scope.identity;
+    const site = await currentIdentity(options);
+    if (scope) scope.identity = site;
+    return site;
+  }
+  async function currentIdentity(options: DeliveryRequest) {
     if (
       workspace &&
       workspace.transport === options.transport &&

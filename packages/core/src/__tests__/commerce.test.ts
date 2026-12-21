@@ -158,6 +158,27 @@ describe("commerce.products.catalog", () => {
     },
   );
 
+  it("retains the original buyer and facet when the caller edits the options", async () => {
+    const { client, calls } = shop(() => ({
+      account: {
+        catalog: { items: [{ record: { id: "p" } }], total: 2, hasMore: true },
+      },
+    }));
+    const mutable: CmssyCatalogOptions<Models> & {
+      facet: { field: "brand"; values: string[] };
+    } = {
+      modelSlug: "coffee",
+      accessToken: "one",
+      facet: { field: "brand", values: ["a"] },
+    };
+    const page = await client.commerce.products.catalog(mutable);
+    mutable.accessToken = "two";
+    mutable.facet.values[0] = "b";
+    await page.next();
+    expect(calls[1]?.headers.authorization).toBe("Bearer one");
+    expect(calls[1]?.variables.facetValues).toEqual(["a"]);
+  });
+
   it("keeps an empty preview local to the request", async () => {
     const { calls, client } = shop(() => ({
       public: { pricing: { catalog: { items: [], total: 0, hasMore: false } } },

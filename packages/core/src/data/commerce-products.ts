@@ -6,6 +6,7 @@ import type {
   CmssyPriceTier,
 } from "./buyer-prices";
 import {
+  bindList,
   CmssyError,
   type DeliveryRuntime,
   type RequestOptions,
@@ -274,6 +275,7 @@ export function createProducts<Models>(runtime: DeliveryRuntime) {
   async function catalog<Slug extends keyof Models & string>(
     options: CmssyCatalogOptions<Models, Slug>,
   ): Promise<CmssyCatalogPage<DataOf<Models[Slug]>>> {
+    options = bindList(runtime, options);
     const { scope, facet, accessToken, offset = 0 } = options;
     if (!Number.isInteger(offset) || offset < 0 || offset > 10_000)
       throw new CmssyError(
@@ -305,7 +307,7 @@ export function createProducts<Models>(runtime: DeliveryRuntime) {
       limit: pageSize(options.limit),
       offset,
     };
-    const request = runtime.bind(options);
+    const request = options;
     const { catalog: page } = accessToken
       ? (
           await runtime.execute(MEMBER_CATALOG_QUERY, variables, {
@@ -341,6 +343,7 @@ export function createProducts<Models>(runtime: DeliveryRuntime) {
   async function list<Slug extends keyof Models & string>(
     options: CmssyProductListOptions<Models, Slug>,
   ): Promise<CmssyProductList<DataOf<Models[Slug]>>> {
+    options = bindList(runtime, options);
     const {
       modelSlug,
       filter,
@@ -405,7 +408,7 @@ export function createProducts<Models>(runtime: DeliveryRuntime) {
     iterate<Slug extends keyof Models & string>(
       options: CmssyProductListOptions<Models, Slug> & IterationOptions,
     ) {
-      return iterate(options, list<Slug>);
+      return iterate(bindList(runtime,options), list<Slug>);
     },
 
     async variants(
