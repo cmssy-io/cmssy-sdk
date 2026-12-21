@@ -213,6 +213,7 @@ async function fetchWithRetry(
   init: Parameters<FetchLike>[1],
   retry: RetryOption | undefined,
   label: string,
+  allowRetry: boolean,
 ): Promise<RetriedResponse> {
   const policy = resolveRetryPolicy(retry);
   if (policy === null) {
@@ -237,7 +238,9 @@ async function fetchWithRetry(
     return sent;
   };
 
+  // A single attempt still observes and contributes to the endpoint budget.
   let response = await send();
+  if (!allowRetry) return { response, waitedMs };
   for (let attempt = 0; attempt < policy.maxRetries; attempt++) {
     if (response.ok || !policy.retryStatuses.includes(response.status)) {
       return { response, waitedMs };
@@ -299,8 +302,9 @@ export function createRetryingFetch<F extends FetchLike = FetchLike>(
     if (typeof impl !== "function") {
       throw new Error("cmssy: no fetch implementation available - pass one");
     }
-    if (!retry || !canReplay(url, init)) return impl(url, init);
-    return (await fetchWithRetry(impl, url, init, retry, label)).response;
+    const allowRetry = !!retry && canReplay(url, init);
+    const result = await fetchWithRetry(impl, url, init, retry, label, allowRetry);
+    return result.response;
   };
   return wrapped as F;
 }
@@ -372,8 +376,9 @@ export async function postGraphql<
       body: JSON.stringify({ query: text, variables }),
       signal: options.signal,
     },
-    isGraphqlRead(text) ? options.retry : false,
+    options.retry,
     options.label,
+    !!options.retry && isGraphqlRead(text),
   );
 
   if (!response.ok) {

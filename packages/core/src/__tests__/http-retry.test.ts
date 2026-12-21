@@ -111,6 +111,35 @@ describe("GraphQL replay safety", () => {
   });
 
   it.each([
+    "query Q { subscription: __typename }",
+    'query mutation { ping(value: "mutation") } # subscription',
+    'query Q($arg: String = """} mutation {""") { ping(value: $arg) }',
+    "fragment mutation on Query { ping } query Q { ...mutation }",
+  ])(
+    "recognizes reads with operation keywords in other positions: %s",
+    async (query) => {
+      const fetch = unavailable(503);
+      await expect(
+        graphqlRequest(config, query, {}, { fetch, retry }),
+      ).resolves.toEqual(OK_BODY.data);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    {
+      method: "POST",
+      body: JSON.stringify({
+        query: 'query Read { ping(value: "#") } mutation Write { add }',
+        operationName: "Write",
+      }),
+    },
+    {
+      method: "POST",
+      body: JSON.stringify({
+        query: "fragment A on Query { ping } mutation Write { add }",
+      }),
+    },
     {
       method: "POST",
       body: JSON.stringify({
@@ -943,6 +972,42 @@ describe("build throttle shared per endpoint (CMS-2268)", () => {
     await pending;
     expect(times).toEqual([30_000]);
   });
+
+  it.each(["transport", "wrapped"])(
+    "paces a single write attempt through %s",
+    async (layer) => {
+      const reset = String((NOW + 30_000) / 1000);
+      await call(
+        ENDPOINT,
+        vi
+          .fn()
+          .mockResolvedValue(
+            res(200, OK_BODY, {
+              "X-RateLimit-Remaining": "0",
+              "X-RateLimit-Reset": reset,
+            }),
+          ),
+      );
+      const fetch = vi.fn().mockResolvedValue(res(503, {}));
+      const pending = postGraphql(
+        ENDPOINT,
+        "mutation Add { add }",
+        {},
+        {
+          fetch:
+            layer === "wrapped" ? createRetryingFetch("build", fetch) : fetch,
+          retry: layer === "wrapped" ? false : "build",
+          label: "cart",
+        },
+      );
+      const check = expect(pending).rejects.toMatchObject({ status: 503 });
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(fetch).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await check;
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("does not hold while remaining stays above the threshold", async () => {
     const reset = String(Math.ceil((NOW + 30_000) / 1000));
