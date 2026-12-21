@@ -1,8 +1,30 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sourceFiles } from "../source-files";
 import { describe, expect, it } from "vitest";
 
 import { transform } from "../v20";
 
 describe("v20 import migration", () => {
+  it("discovers module extensions in application sources, excluding generated output", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cmssy-v20-"));
+    try {
+      const expected = ["a.mts", "b.cts", "c.cjs", "d.mjs", "e.tsx"].map(
+        (name) => join(dir, "services", name),
+      );
+      await mkdir(join(dir, "services"));
+      await mkdir(join(dir, "dist"));
+      for (const path of [...expected, join(dir, "dist", "c.mts")]) {
+        await writeFile(path, 'import { typedOperation } from "@cmssy/react"');
+      }
+      expect((await sourceFiles(dir, "v20")).sort()).toEqual(expected);
+      expect((await sourceFiles(dir, "v15")).sort()).toEqual(expected.slice(3));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("moves only delivery names and preserves aliases and individual type modifiers", () => {
     const source = [
       '"use client";',

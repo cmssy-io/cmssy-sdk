@@ -1,6 +1,7 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
+import { sourceFiles } from "./source-files";
 import { transform as transformV5 } from "./v5";
 import { transform as transformV7 } from "./v7";
 import { transform as transformV8 } from "./v8";
@@ -41,27 +42,6 @@ const MIGRATION_GUIDE: Record<Version, string> = {
   v20: "https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/migrations/v19-to-v20.md",
 };
 
-const SKIP = new Set(["node_modules", "dist", "build", "out", "coverage"]);
-const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs"];
-
-function skipDirectory(name: string): boolean {
-  return name.startsWith(".") || SKIP.has(name);
-}
-
-async function sourceFiles(dir: string): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
-  const files = await Promise.all(
-    entries.map(async (entry) => {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        return skipDirectory(entry.name) ? [] : sourceFiles(path);
-      }
-      return EXTENSIONS.some((ext) => entry.name.endsWith(ext)) ? [path] : [];
-    }),
-  );
-  return files.flat();
-}
-
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const version = args[0] as Version;
@@ -77,7 +57,7 @@ async function main(): Promise<void> {
     args.find((a) => !a.startsWith("-") && !(a in TRANSFORMS)) ?? ".",
   );
 
-  const files = await sourceFiles(target);
+  const files = await sourceFiles(target, version);
   const touched: string[] = [];
   const manual: Array<{ file: string; notes: string[] }> = [];
   let needsCore = false;
