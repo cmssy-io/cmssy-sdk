@@ -215,6 +215,70 @@ describe("commerce.products.catalog", () => {
     ]);
   });
 
+  it("keeps key-dependent filters and flattened facet variables across pages", async () => {
+    const { client, calls } = shop(() => ({
+      public: {
+        pricing: {
+          catalog: {
+            items: [{ record: { id: "p" } }],
+            total: 2,
+            hasMore: true,
+          },
+        },
+      },
+    }));
+    const filter = {
+      name: "Latte",
+      toJSON(key: string) {
+        return key === "filter" ? { name: this.name } : undefined;
+      },
+    };
+    const values = Object.assign(["brand-id"], {
+      toJSON(this: string[], key: string): string[] | undefined {
+        return key === "facetValues" ? [...this] : undefined;
+      },
+    });
+    const page = await client.commerce.products.catalog({
+      modelSlug: "coffee",
+      filter,
+      facet: { field: "brand", values },
+    });
+    filter.name = "Tea";
+    values[0] = "changed";
+    await page.next();
+    expect(
+      calls.map((c) => [c.variables.filter, c.variables.facetValues]),
+    ).toEqual([
+      [{ name: "Latte" }, ["brand-id"]],
+      [{ name: "Latte" }, ["brand-id"]],
+    ]);
+  });
+
+  it("copies selectors into the population snapshot before JSON encoding", async () => {
+    const { client, calls } = shop(() => ({
+      public: {
+        model: {
+          records: {
+            items: [{ id: "p" }],
+            total: 2,
+            hasMore: true,
+            nextCursor: "c1",
+          },
+        },
+      },
+    }));
+    const populate = Object.assign(["category" as const], {
+      toJSON: () => undefined,
+    });
+    const page = await client.records.list("coffee", { populate });
+    populate.pop();
+    await page.next();
+    expect(calls.map((c) => c.variables.populate)).toEqual([
+      ["category"],
+      ["category"],
+    ]);
+  });
+
   it("never retains a mutable filter after undefined JSON", async () => {
     const filter = {
       name: "",

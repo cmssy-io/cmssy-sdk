@@ -124,9 +124,11 @@ type BoundOptions = RequestOptions & {
   [pageScope]?: PageScope;
 };
 
-function wireValue(value: unknown): unknown {
-  const json = JSON.stringify(value);
-  return json === undefined ? undefined : JSON.parse(json);
+// Use the actual variable name so custom toJSON(key) receives the same
+// key as it would in the GraphQL request, including omitted values.
+function wireValue(key: string, value: unknown): unknown {
+  const snapshot = JSON.parse(JSON.stringify({ [key]: value }));
+  return Object.hasOwn(snapshot, key) ? snapshot[key] : undefined;
 }
 
 function listValue(key: string, value: unknown, pages: boolean): unknown {
@@ -134,16 +136,18 @@ function listValue(key: string, value: unknown, pages: boolean): unknown {
   // Page filters and sort objects are enumerated and validated by the SDK.
   if (key === "sort" || (pages && key === "filter"))
     return Object.fromEntries(Object.entries(value));
+  if (key === "populate") return [...(value as readonly string[])];
+  if (key === "filter" || key === "stockStates") return wireValue(key, value);
   // These containers are flattened into separate GraphQL variables.
   if (key === "scope" || key === "facet")
     return {
       field: Reflect.get(value, "field"),
-      values: wireValue(Reflect.get(value, "values")),
+      values: wireValue(key + "Values", Reflect.get(value, "values")),
       ...(key === "facet"
-        ? { labels: wireValue(Reflect.get(value, "labels")) }
+        ? { labels: wireValue("facetLabels", Reflect.get(value, "labels")) }
         : {}),
     };
-  return wireValue(value);
+  return value;
 }
 
 // Only a single page walk owns this binding. Keep signals and retry callbacks
