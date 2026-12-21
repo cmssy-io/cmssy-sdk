@@ -5,7 +5,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CliError } from "./admin-client";
@@ -101,7 +101,13 @@ export function planRoutes(
       : adapter === "astro"
         ? "src/"
         : "app/";
-  const config = (adapter === "remix" ? "" : prefix) + "cmssy.config.ts";
+  const standard = (adapter === "remix" ? "" : prefix) + "cmssy.config.ts";
+  const colocated = prefix + "cmssy/config.ts";
+  const config = existing(root, standard)
+    ? standard
+    : existing(root, colocated)
+      ? colocated
+      : standard;
   const registry = prefix + "cmssy/blocks.ts";
   const server = prefix + "cmssy/site.server.ts";
   const serverFile = existing(root, server);
@@ -110,6 +116,14 @@ export function planRoutes(
     (path) => !existing(root, path),
   );
   function add(target: string, source: string, alternative?: string) {
+    if (config === colocated) {
+      const path = posix.relative(posix.dirname(target), config.slice(0, -3));
+      const specifier = path.startsWith(".") ? path : "./" + path;
+      source = source.replaceAll(
+        /from "(?:\.\.?\/)+cmssy\.config"/g,
+        'from "' + specifier + '"',
+      );
+    }
     const current = existing(root, target) ?? alternative;
     const generated =
       current === target && readFileSync(join(root, target), "utf8") === source;
@@ -174,7 +188,18 @@ export function planRoutes(
 }
 `
         : module + metadata + "export default site." + page + ";\n";
-      const usesSite = add(path + "/page.tsx", body, nextCatchAll(root, dirs));
+      const localized = edit
+        ? []
+        : dirs.flatMap((dir) =>
+            ["[locale]", "[lang]", "[language]"].flatMap((segment) =>
+              nextGroups(root, dir + "/" + segment),
+            ),
+          );
+      const usesSite = add(
+        path + "/page.tsx",
+        body,
+        nextCatchAll(root, [...dirs, ...localized]),
+      );
       if (!sharedLayout && usesSite) {
         const layout = asset(
           "init/" +

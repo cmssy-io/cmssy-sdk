@@ -50,6 +50,43 @@ function app(adapter: "next" | "astro" | "remix") {
 }
 
 describe("routes", () => {
+  it("keeps a locale-prefixed catch-all instead of introducing a second root", () => {
+    const { deps, add, read, present } = app("next");
+    const page = "src/app/(public)/[locale]/[[...path]]/page.tsx";
+    add(page, "export default LocalizedPage;");
+    expect(runRoutes({}, deps)).toBe(0);
+    expect(read(page)).toBe("export default LocalizedPage;");
+    expect(present("src/app/[[...path]]/page.tsx")).toBe(false);
+    expect(present("src/app/[...path]/page.tsx")).toBe(false);
+    expect(present("src/app/cmssy-edit/[[...path]]/page.tsx")).toBe(true);
+  });
+
+  it.each(["next", "astro", "remix"] as const)(
+    "uses a colocated config for %s routes",
+    (adapter) => {
+      const { deps, add, read } = app(adapter);
+      const base = adapter === "remix" ? "app/" : "src/";
+      unlinkSync(
+        join(
+          deps.cwd,
+          adapter === "remix" ? "cmssy.config.ts" : base + "cmssy.config.ts",
+        ),
+      );
+      add(base + "cmssy/config.ts", "export const cmssy = getConfig();");
+      expect(runRoutes({}, deps)).toBe(0);
+      expect(read(base + "cmssy/site.server.ts")).toContain('from "./config"');
+      if (adapter === "next") {
+        expect(read("src/proxy.ts")).toContain('from "./cmssy/config"');
+        expect(read("src/app/api/draft/route.ts")).toContain(
+          'from "../../../cmssy/config"',
+        );
+      }
+      if (adapter === "astro")
+        expect(read("src/middleware.ts")).toContain('from "./cmssy/config"');
+      expect(runRoutes({}, deps)).toBe(0);
+    },
+  );
+
   it("plans without writing, retains an existing Next homepage and never duplicates generated routes", () => {
     const { deps, lines, add, read, present } = app("next");
     add("src/app/page.tsx", "export default Store;");

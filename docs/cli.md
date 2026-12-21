@@ -95,7 +95,9 @@ npx @cmssy/cli@20.1.0 doctor --offline
 ```
 
 Run in your Next, Astro or React Router project after configuring the site
-and block registry. Inspect the proposed files and any manual wiring steps.
+and block registry. Both `cmssy.config.ts` and `cmssy/config.ts` work.
+The framework's standard configuration takes precedence if both exist.
+Inspect the proposed files and any manual wiring steps.
 Existing routes are preserved. Re-run after adding missing inputs.
 `--dir <path>` selects another project. Offline diagnostics use installed
 packages and local files. For an online check, add `--preview-url <url>`

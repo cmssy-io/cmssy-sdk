@@ -40,6 +40,9 @@ const CONFIG_CANDIDATES = [
   "src/cmssy.config.ts",
   "src/cmssy.config.mts",
   "app/cmssy.config.ts",
+  "cmssy/config.ts",
+  "src/cmssy/config.ts",
+  "app/cmssy/config.ts",
 ];
 
 export const SYNC_MANIFEST_USAGE = [
