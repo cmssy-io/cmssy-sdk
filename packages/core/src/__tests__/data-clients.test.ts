@@ -1,3 +1,4 @@
+import { resolveForms } from "../data/resolve-forms";
 import { resolveSiteLocales } from "../data/site-locales";
 import { parse } from "graphql";
 import { beforeEach, describe, it, expect, vi } from "vitest";
@@ -739,4 +740,80 @@ describe("the document decides what a call may pass (graded by `pnpm typecheck`,
       });
     expect(typeof call).toBe("function");
   });
+});
+
+it("bounds concurrent form fetches without truncating the page", async () => {
+  let active = 0,
+    peak = 0;
+  const formIds = Array.from({ length: 52 }, (_, i) => String(i));
+  const fetch: FetchLike = async (_, init) => {
+    const id = JSON.parse(init.body).variables.formId;
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { public: { form: { get: { id } } } } }),
+    };
+  };
+  const forms = await resolveForms(config, [], {}, "en", "en", {
+    workspaceId: "demo",
+    formIds,
+    fetch,
+  });
+  expect(Object.keys(forms)).toEqual(formIds);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(8);
+});
+
+it("keeps the workspace pinned across form batches if its cache expires", async () => {
+  clearWorkspaceIdCache();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  const formIds = Array.from({ length: 9 }, (_, i) => String(i));
+  let lookups = 0;
+  const seen: string[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const id = JSON.parse(init.body).variables.formId;
+    if (id === undefined) {
+      lookups++;
+      return mockFetch({ data: { public: { siteConfig: { workspaceId: "ws"+lookups } } } })(url, init);
+    }
+    clock.mockReturnValue(62000);
+    seen.push(new Headers(init.headers).get("x-workspace-id") ?? "");
+    return mockFetch({ data: { public: { form: { get: { id } } } } })(url, init);
+  };
+  try {
+    const forms = await resolveForms(config, [], {}, "en", "en", { formIds, fetch });
+    expect(Object.keys(forms)).toEqual(formIds);
+    expect(lookups).toBe(1);
+    expect(seen).toEqual(formIds.map(() => "ws1"));
+  } finally {
+    clock.mockRestore();
+    clearWorkspaceIdCache();
+  }
+});
+
+it("can resolve later form batches after a failed workspace lookup", async () => {
+  clearWorkspaceIdCache();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  let lookups = 0;
+  const fetch: FetchLike = async (url, init) => {
+    const id = JSON.parse(init.body).variables.formId;
+    if (id === undefined) {
+      if (++lookups === 1) return { ok: false, status: 503, json: async () => ({}) };
+      return mockFetch({ data: { public: { siteConfig: { workspaceId: "demo" } } } })(url, init);
+    }
+    return mockFetch({ data: { public: { form: { get: { id } } } } })(url, init);
+  };
+  try {
+    const formIds = Array.from({ length: 17 }, (_, i) => String(i));
+    const forms = await resolveForms(config, [], {}, "en", "en", { formIds, fetch, retry: false });
+    expect(Object.keys(forms)).toEqual(formIds.slice(8));
+    expect(lookups).toBe(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+    clearWorkspaceIdCache();
+  }
 });

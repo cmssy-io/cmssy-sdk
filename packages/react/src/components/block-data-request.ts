@@ -1,5 +1,9 @@
-import type { CmssyClientConfig, CmssyFormDefinition } from "@cmssy/core";
-import { buildBlockContext } from "@cmssy/core/internal";
+import type {
+  CmssyClientConfig,
+  CmssyFormDefinition,
+  QueryScopedOptions,
+} from "@cmssy/core";
+import { asBucket, buildBlockContext } from "@cmssy/core/internal";
 import {
   blocksToSchemas,
   buildLoaderMap,
@@ -12,6 +16,8 @@ export interface CmssyBlockDataRequestBlock {
   id: string;
   type: string;
   content: Record<string, unknown>;
+  style?: Record<string, unknown>;
+  advanced?: Record<string, unknown>;
 }
 
 export interface CmssyBlockDataRequestPage {
@@ -22,6 +28,8 @@ export interface CmssyBlockDataRequestPage {
 
 export interface CmssyBlockDataRequest {
   blocks: CmssyBlockDataRequestBlock[];
+  /** References from blocks without loaders. */
+  formIds?: string[];
   locale: string;
   defaultLocale: string;
   enabledLocales?: string[];
@@ -39,9 +47,31 @@ export interface ResolveBlockDataRequestOptions {
   forms?: Record<string, CmssyFormDefinition>;
   appContext?: Record<string, unknown>;
   workspaceId?: string;
+  previewSecret?: string;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry" | "signal">;
 }
 
 const MAX_BLOCKS = 50;
+const MAX_FORM_ID_LENGTH = 128;
+
+function parseFormIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error("cmssy: expected an array of form IDs");
+  }
+  const ids = new Set<string>();
+  for (const id of value) {
+    if (
+      typeof id !== "string" ||
+      id.length > MAX_FORM_ID_LENGTH ||
+      !id.trim()
+    ) {
+      throw new Error("cmssy: invalid form ID");
+    }
+    ids.add(id);
+  }
+  return [...ids];
+}
 
 export function parseBlockDataRequest(body: unknown): CmssyBlockDataRequest {
   if (typeof body !== "object" || body === null) {
@@ -74,8 +104,11 @@ export function parseBlockDataRequest(body: unknown): CmssyBlockDataRequest {
       id: block.id,
       type: block.type,
       content: { ...(block.content as Record<string, unknown>) },
+      ...(block.style ? { style: asBucket(block.style) } : {}),
+      ...(block.advanced ? { advanced: asBucket(block.advanced) } : {}),
     };
   });
+  const formIds = parseFormIds(raw.formIds);
   const enabled = Array.isArray(raw.enabledLocales)
     ? raw.enabledLocales.filter(
         (locale): locale is string => typeof locale === "string",
@@ -83,6 +116,7 @@ export function parseBlockDataRequest(body: unknown): CmssyBlockDataRequest {
     : undefined;
   return {
     blocks,
+    ...(formIds.length ? { formIds } : {}),
     locale: raw.locale,
     defaultLocale: raw.defaultLocale,
     ...(enabled?.length ? { enabledLocales: enabled } : {}),
@@ -117,6 +151,8 @@ export async function resolveBlockDataRequest(
     context,
     {
       schemas: blocksToSchemas(options.blocks),
+      previewSecret: options.previewSecret,
+      requestOptions: options.requestOptions,
       ...(options.config ? { config: options.config } : {}),
       ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
     },
@@ -134,7 +170,11 @@ export async function resolveBlockDataRequest(
 
 export async function handleBlockDataRequest(
   body: unknown,
-  options: ResolveBlockDataRequestOptions,
+  options:
+    | ResolveBlockDataRequestOptions
+    | ((
+        request: CmssyBlockDataRequest,
+      ) => Promise<ResolveBlockDataRequestOptions>),
 ): Promise<Response> {
   let request: CmssyBlockDataRequest;
   try {
@@ -145,7 +185,10 @@ export async function handleBlockDataRequest(
       { status: 400 },
     );
   }
-  const result = await resolveBlockDataRequest(request, options);
+  const result = await resolveBlockDataRequest(
+    request,
+    typeof options === "function" ? await options(request) : options,
+  );
   return Response.json(result, {
     headers: { "cache-control": "no-store" },
   });

@@ -1,25 +1,21 @@
 # Architecture: what lives where, and why
 
-cmssy is a headless CMS. If talking to it requires React, it is not headless -
-it is a React CMS with a REST endpoint. So the rule is one sentence:
-
-> **The framework is an adapter, never the foundation.**
+`createClient` in `@cmssy/core` provides delivery methods for any JavaScript
+runtime. `createSite` adds framework-specific request handling and rendering.
+See [client and site examples](reference/client.md).
 
 ## The layers
 
-```
-@cmssy/core     transport, queries, config, editor protocol, secrets, webhooks.
-                Zero framework. Runs in Node, edge, a browser, a Vue app, a
-                cron job, a test.
+```text
+@cmssy/core      data, transport, config, editor protocol, webhooks
       ↑
-@cmssy/react    rendering: block registry, components, the edit bridge, hooks.
+@cmssy/react     block registry, route resolution, views, editor bridge
       ↑
-@cmssy/next     Next.js bindings only: middleware, route handlers, Metadata,
-                sitemap/robots, next/headers, page factories.
+framework        Next.js, Astro or React Router request and response adapters
 ```
 
-Adapters (`@cmssy/vue`, `@cmssy/nuxt`, `@cmssy/remix`, `@cmssy/astro`) sit at the
-same level as `react` / `next`. None of them may be a dependency of another.
+The adapters use Core directly for framework-independent work and React
+for the view layer. Each adapter owns its framework dependencies.
 
 ## How to decide where a module goes
 

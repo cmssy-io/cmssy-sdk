@@ -1,82 +1,65 @@
 # @cmssy/react
 
-React building blocks for a [cmssy](https://cmssy.com) headless site: define
-blocks, render published content, fetch data from the public delivery API, and
-drive the live editor bridge. Framework-agnostic React; for Next.js App Router
-wiring use [`@cmssy/next`](https://www.npmjs.com/package/@cmssy/next).
+Define blocks, render published pages and connect the live editor for a
+[cmssy](https://cmssy.com) site. Next.js App Router projects can also use
+[`@cmssy/next`](https://www.npmjs.com/package/@cmssy/next).
 
 ```bash
-pnpm add @cmssy/react
+pnpm add @cmssy/core@next @cmssy/react@next
 ```
 
-## Define a block
+The `next` tag selects the v20 beta. For stable v20, use `20.0.0` for both packages.
 
-A block is a plain React component plus a field schema the editor reads.
+## Define a block and render a page
 
 ```tsx
-import { defineBlock, fields } from "@cmssy/react";
-import Hero from "./Hero";
+// cmssy/blocks.tsx
+import { defineBlock, fields, type BlockProps } from "@cmssy/react";
 
-export const heroBlock = defineBlock({
-  type: "hero",
-  label: "Hero",
-  component: Hero,
-  props: {
-    heading: fields.singleLine({ label: "Heading", required: true }),
-    subheading: fields.multiLine({ label: "Subheading" }),
-    cta: fields.link({ label: "CTA" }),
-    image: fields.media({ label: "Image" }),
-  },
-});
+const props = {
+  heading: fields.text({ label: "Heading", required: true }),
+  text: fields.textarea({ label: "Text" }),
+};
+
+function Hero({ content }: BlockProps<typeof props>) {
+  return <section><h1>{content.heading}</h1><p>{content.text}</p></section>;
+}
+
+export const blocks = [
+  defineBlock({ type: "hero", label: "Hero", component: Hero, props }),
+];
 ```
-
-`fields` covers `singleLine`, `multiLine`, `link`, `media`, `boolean`,
-`repeater`, and more. The block component receives `{ content }` resolved from
-the CMS at runtime.
-
-## Render published content
 
 ```tsx
-import { fetchPage, CmssyServerPage } from "@cmssy/react";
+// cmssy/render.tsx
+import { createSite } from "@cmssy/react";
+import { blocks } from "./blocks";
 
-const page = await fetchPage(
-  { org: "acme-org", workspaceSlug: "acme" },
-  pathSegments,
-);
+const site = createSite({ org: "studio", workspaceSlug: "journal", blocks });
 
-return <CmssyServerPage page={page} blocks={blocks} locale="en" />;
+export async function renderPage(path: string[]) {
+  const route = await site.resolve({ path });
+  if (!route) return null;
+  return <main><route.Content /></main>;
+}
 ```
 
-`CmssyServerLayout` renders header/footer layout groups the same way. Both are
-Server Components — no block JavaScript ships to the client unless a block needs
-it.
+## Fetch data and resolve routes
 
-## Fetch data
-
-One generic GraphQL client over the public API — write your own queries (or use
-the exported documents):
+Use the framework-neutral client for data. On a server, `createSite` from
+`@cmssy/react` also resolves a page, layout regions and block loaders.
+See the [site adapters](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md#use-a-site-adapter).
 
 ```ts
-import { createCmssyClient, MODEL_RECORDS_QUERY } from "@cmssy/react";
+import { createClient } from "@cmssy/core";
 
-const cmssy = createCmssyClient({ org: "acme-org", workspaceSlug: "acme" });
-
-// raw query (you own scoping)
-await cmssy.query(MY_QUERY, vars);
-
-// workspace-scoped (auto x-workspace-id header + $workspaceId var)
-const {
-  public: {
-    model: { records },
-  },
-} = await cmssy.queryScoped(MODEL_RECORDS_QUERY, {
-  modelSlug: "posts",
-});
+const cms = createClient({ org: "studio", workspaceSlug: "journal" });
+const posts = await cms.pages.list({ parent: "/blog", limit: 9 });
 ```
 
-Ready-made documents + result types: `SITE_CONFIG_QUERY`,
-`MODEL_DEFINITIONS_QUERY`, `MODEL_RECORDS_QUERY`, `FORM_QUERY`,
-`SUBMIT_FORM_MUTATION`.
+Import `createCmssyClient`, `graphqlRequest` and `typedOperation` from
+`@cmssy/core` in v20. The [codemod](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/migrations/v19-to-v20.md)
+moves named imports.
 
 ## Live editor (client)
 
@@ -85,9 +68,9 @@ chunks isolated:
 
 ```tsx
 "use client";
-import { CmssyLazyEditor } from "@cmssy/react/client";
+import { CmssyLazyEditor, type CmssyLazyEditorProps } from "@cmssy/react/client";
 
-export const CmssyEditor = (props) => (
+export const CmssyEditor = (props: Omit<CmssyLazyEditorProps, "load">) => (
   <CmssyLazyEditor {...props} load={() => import("./blocks")} />
 );
 ```

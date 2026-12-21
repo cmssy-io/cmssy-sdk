@@ -1,35 +1,43 @@
 # cmssy SDK
 
-Headless SDK for [cmssy](https://cmssy.io): render cmssy pages in your own app and
-edit them visually through the cmssy editor. cmssy keeps the backend (content,
-commerce, auth, forms, data) and the editor; your app owns rendering and hosting.
+Use [cmssy](https://cmssy.io) to manage content and edit a site visually.
+Your app renders and hosts it. The same delivery client works in a server,
+browser, build script or framework adapter.
 
-**The framework is an adapter, never the foundation.** Everything that is not
-rendering - the data layer, the config, the editor protocol - lives in
-`@cmssy/core`, which imports no framework at all. A test fails the build if that
-ever stops being true.
+## Try v20
 
-cmssy never scaffolds your app. Create it with your framework's own CLI, then
-wire cmssy into it:
+Install `@cmssy/core@next` for the beta. Once stable, install
+`@cmssy/core@20.0.0`. Public reads need an organization and workspace slug.
 
-```bash
-npx create-next-app@latest my-site   # or: npm create astro@latest / npx create-react-router@latest
-cd my-site
-npx @cmssy/cli@latest init   # generates the cmssy wiring for the detected framework
-npx @cmssy/cli@latest link   # connects it to your workspace
+```ts
+import { createClient } from "@cmssy/core";
+
+const cms = createClient({ org: "studio", workspaceSlug: "journal" });
+const posts = await cms.pages.list({
+  parent: "/blog",
+  locale: "pl",
+  limit: 9,
+  sort: { publishedAt: "desc" },
+});
+
+for (const post of posts.items) console.log(post.fullSlug, post.displayName);
 ```
+
+Start with the [site quickstart](docs/getting-started/quickstart.md),
+[typed client examples](docs/reference/client.md) or
+[v19 migration guide](docs/migrations/v19-to-v20.md).
 
 ## Packages
 
 | Package                | Description                                                                                                                                                                      |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@cmssy/core`          | No framework, no Node built-ins: the gateway, config, secrets, webhooks, the versioned postMessage protocol.                                                                     |
+| `@cmssy/core`          | Delivery client, commerce, config, webhooks and editor protocol. Framework-independent.                                                                     |
 | `@cmssy/react`         | Rendering: block registry, field controls, `CmssyServerPage`, the edit bridge.                                                                                                   |
 | `@cmssy/next`          | Next.js bindings, one entry per runtime: `/server`, `/middleware`, `/client`, `/testing`.                                                                                                |
 | `@cmssy/remix`         | React Router 7+ bindings: page loader, framing CSP. No edit route needed - a React Router page always sees its query string.                                                      |
 | `@cmssy/astro`         | Astro bindings: middleware, page loader. Depends on `@cmssy/core`; `@cmssy/react` is a peer - blocks render as React islands.                                                    |
 | `@cmssy/eslint-plugin` | Catches the crash a build cannot: a client component reaching the cmssy config.                                                                                                  |
-| `@cmssy/codemod`       | `npx @cmssy/codemod v5 .` - rewrites imports across a major.                                                                                                                     |
+| `@cmssy/codemod`       | `npx @cmssy/codemod@next v20 . --dry` previews the import migration.                                                                                                                     |
 | `@cmssy/cli`           | [`cmssy init`](docs/cli.md) generates the cmssy wiring; `cmssy link` connects it to a workspace; [`cmssy types`](docs/cli.md#cmssy-types-cmssycli) types the workspace's models; [`cmssy sync-manifest`](docs/cli.md#cmssy-sync-manifest-cmssycli) pushes the block and layout manifest from the build. |
 
 ## Docs
@@ -41,6 +49,9 @@ npx @cmssy/cli@latest link   # connects it to your workspace
 | [**Troubleshooting**](docs/troubleshooting.md)        | Symptom → cause. Every row cost us half a day, and none of them failed a build.                          |
 | [**Testing**](docs/testing.md)                        | `checkCmssyEditMode` - the editor is the one path a build cannot check.                                  |
 | [**API reference**](docs/reference/sdk-api.md)        | Every public export, with signatures: gateway, editor wiring, blocks.                                    |
+| [**Migrating to v20**](docs/migrations/v19-to-v20.md) | Move three delivery imports to Core and adopt the client incrementally. |
+| [**Migrating to v19**](docs/migrations/v18-to-v19.md) | Include the media type in fixtures. |
+| [**Migrating to v18**](docs/migrations/v17-to-v18.md) | Update form submission results. |
 | [**Migrating to v17**](docs/migrations/v16-to-v17.md) | The SDK stops hand-declaring what the schema owns. Run `npx @cmssy/cli@latest types` and commit it; no codemod, no import changes. |
 | [**Migrating to v15**](docs/migrations/v14-to-v15.md) | One word for layout regions: `layoutRegions`, `region=`, `CmssyLayoutGroup.region`. Codemod: `npx @cmssy/codemod v15 ./`. |
 | [**Migrating to v14**](docs/migrations/v13-to-v14.md) | Region settings are yours to declare. `CmssyLayoutSettings` is gone; `group.settings` is the JSON of your schema.     |
@@ -54,78 +65,42 @@ npx @cmssy/cli@latest link   # connects it to your workspace
 | [**Migrating to v4**](docs/migrations/v3-to-v4.md)    | The editor moved to its own route. Skip this and your preview goes blank.                                |
 | [**Changelog**](CHANGELOG.md)                         | Every entry answers one question: do I have to do anything?                                              |
 
-## Wiring, the short version
+## Render a site
 
-```ts
-// proxy.ts
-import { createCmssyProxy } from "@cmssy/next/middleware";
-import { cmssy } from "@/cmssy.config";
+`cmssy init` generates the public route, preview wiring and block registry
+for an existing framework project. In Next.js keep the generated proxy,
+draft route and dedicated editor route. The [wiring guide](docs/wiring.md)
+explains how the separate factories fit together.
 
-export const proxy = createCmssyProxy(cmssy);
-export const config = {
-  matcher: [
-    "/((?!_next/|api/|\\.well-known/|.*\\.(?:avif|bmp|css|csv|eot|gif|gz|ico|jpeg|jpg|js|json|map|mjs|mp3|mp4|ogg|otf|pdf|png|svg|ttf|txt|wasm|wav|webm|webmanifest|webp|woff|woff2|xml|zip)$).*)",
-  ],
-};
-```
+For a new route with one shared site object, see
+[`createSite`](docs/reference/client.md#use-a-site-adapter). It supplies
+the route and passes a request-scoped client to server loaders.
 
-```tsx
-// app/[[...path]]/page.tsx        - the public pages
-export default createCmssyPage(cmssy, blocks, { editor: CmssyEditor });
+## Where application code fits
 
-// app/cmssy-edit/[[...path]]/page.tsx  - the editor. Miss this file and the
-export const dynamic = "force-dynamic"; //  preview is blank.
-export default createCmssyEditPage(cmssy, blocks, { editor: CmssyEditor });
-```
-
-Where a layout block can live is yours to declare: `defineCmssyLayout({ regions })`
-in `cmssy.config.ts` names the regions, the editor shows exactly those, and the
-slot's `region` is typed to them. The header and footer are layout **blocks**, so they need a slot of their own -
-one that fetches with the preview secret in edit mode and renders through the
-edit bridge. On Next that slot is `CmssyLayoutSlot` from `@cmssy/next/server`,
-and `cmssy init` mounts it for you; the client half it renders in edit mode
-(`EditableLayout`) is your app's, because the block registry has to be imported
-lazily in the browser. Astro and React Router build the slot from
-`resolveCmssyLayoutSlot` in `@cmssy/react` - `cmssy init` scaffolds that file
-too. [wiring §5](docs/wiring.md) explains the three things it has to get right.
-
-Full version, with the reasons: [docs/wiring.md](docs/wiring.md).
-
-## What the SDK does, and what it does not
-
-Since 10.0 the SDK is three things: a **gateway** to the delivery API, the
-**editor/preview wiring**, and **block authoring**. Anything expressible as a
-GraphQL query is your app's query - so SEO, member auth, cart and checkout are
-code you own, in your repo, typed against the schema.
-
-```ts
-// services/seo.ts - your metadata, over the SDK's gateway
-const data = await graphqlRequest(
-  cmssy,
-  PAGE_META_QUERY,
-  { workspaceSlug: cmssy.workspaceSlug, slug },
-  { public: true, retry: {} }, // retry is off by default: this also carries mutations
-);
-```
+Use `createClient` for records, pages, layouts, forms, settings and commerce.
+Use `cms.graphql.query` for a custom selection such as a page ID without its
+blocks. The app controls sessions, routing, cache invalidation and checkout UI.
 
 Reverse charge and VAT exemptions are the same: cmssy decides the tax
 treatment and records it on the cart and order (`taxTreatment`, with the
 `legalNote` to print); the invoice wording and the VAT filings stay the
 merchant's. See [Reverse charge and VAT exemptions](docs/auth/member-auth.md#reverse-charge-and-vat-exemptions).
 
-Two apps show the whole shape, and both build against the published packages:
+## Examples
 
-- [**simple-blog**](https://github.com/cmssy-io/examples/tree/main/simple-blog) - the
-  minimal site: four blocks, typed queries (`graphql/` → codegen → `services/`),
-  metadata, sitemap, robots, the layout slot.
-- [**next-storefront**](https://github.com/cmssy-io/examples/tree/main/next-storefront) - the same plus a
-  storefront: sessions, cart and checkout as Server Actions.
+- [simple-blog](https://github.com/cmssy-io/examples/tree/main/simple-blog)
+  uses a shared delivery client alongside typed GraphQL documents.
+- [astro-storefront](https://github.com/cmssy-io/examples/tree/main/astro-storefront)
+  and [remix-storefront](https://github.com/cmssy-io/examples/tree/main/remix-storefront)
+  filter and page through `commerce.products.list`.
+- [next-storefront](https://github.com/cmssy-io/examples/tree/main/next-storefront)
+  checks channel pricing with `commerce.prices.public` and keeps member sessions
+  in the app.
+- The cmssy website uses `forms.submit` for contact forms and
+  `pages.getById` for published blocks. Its navigation keeps translation maps
+  by reading a typed `public.page.byType` document in batches of up to 50.
 
-Coming from v9? [Migrating to v10](docs/migrations/v9-to-v10.md) lists every
-removed symbol next to what replaces it, and the three things that break
-silently when you write the replacement yourself.
-
-## Status
-
-Published on npm. `@cmssy/{core,react,next,astro,remix}` release in lockstep -
-install them at the same version.
+Keep the CLI and runtime packages on the same release. The v20 beta uses
+the `next` tag. See [migration steps](docs/migrations/v19-to-v20.md) for
+install commands and the list of imports to move.

@@ -18,7 +18,7 @@ import { resolveCmssyLayoutSlot, type BlockDefinition } from "@cmssy/react";
 
 import { CMSSY_EDIT_PATH_PREFIX } from "./middleware";
 
-function withoutEditPrefix(pathname: string): string {
+export function withoutEditPrefix(pathname: string): string {
   if (pathname === CMSSY_EDIT_PATH_PREFIX) return "/";
   return pathname.startsWith(`${CMSSY_EDIT_PATH_PREFIX}/`)
     ? pathname.slice(CMSSY_EDIT_PATH_PREFIX.length)
@@ -75,6 +75,7 @@ export async function loadCmssyPage(
     region: regions[0] ?? "header",
     blocks,
     editMode: isEdit,
+    editorRegions: regions,
     path: segments,
     locale: headerLocale,
     appContext: options.appContext,
@@ -85,33 +86,6 @@ export async function loadCmssyPage(
     previewSecret: isEdit ? config.draftSecret : undefined,
     retry,
   });
-
-  let editorData: Record<string, CmssyLayoutEditorData> | undefined;
-  if (isEdit && slot.data && slot.resolvedContent) {
-    editorData = {
-      [regions[0] ?? "header"]: {
-        data: slot.data,
-        resolvedContent: slot.resolvedContent,
-      },
-    };
-    for (const region of regions.slice(1)) {
-      const extra = await resolveCmssyLayoutSlot(config, {
-        region,
-        blocks,
-        editMode: true,
-        path: segments,
-        locale: headerLocale,
-        appContext: options.appContext,
-        retry,
-      });
-      if (extra.data && extra.resolvedContent) {
-        editorData[region] = {
-          data: extra.data,
-          resolvedContent: extra.resolvedContent,
-        };
-      }
-    }
-  }
 
   return {
     page,
@@ -129,7 +103,7 @@ export async function loadCmssyPage(
           acceptsEditToken: true,
         }
       : {}),
-    editorData,
+    editorData: slot.editorData,
     editorOrigin: slot.editorOrigin,
     ...(config.layout ? { layoutRegions: config.layout.regions } : {}),
   };

@@ -4,6 +4,7 @@ import type {
   CmssyFormDefinition,
   CmssyLayoutGroup,
   CmssyPageData,
+  QueryScopedOptions,
   RawLayoutBlock,
 } from "@cmssy/core";
 import { buildBlockContext } from "@cmssy/core/internal";
@@ -26,6 +27,7 @@ function collectBlockData(
   blocks: { id: string }[],
   resolved: ResolvedBlock[],
   isPreview: boolean,
+  markLoaderFailures?: boolean,
 ): EditorBlockData {
   const data: Record<string, unknown> = {};
   const content: Record<string, Record<string, unknown>> = {};
@@ -33,8 +35,13 @@ function collectBlockData(
     const entry = resolved[index];
     if (!entry) return;
     content[block.id] = entry.content;
-    if (entry.error && isPreview) {
-      data[block.id] = markBlockError(entry.error);
+    if (entry.error && (isPreview || markLoaderFailures)) {
+      // Published snapshots must suppress the component without exposing its exception.
+      data[block.id] = markBlockError(
+        isPreview
+          ? entry.error
+          : { source: "loader", message: "Block loader failed" },
+      );
     } else if (entry.data !== undefined) {
       data[block.id] = entry.data;
     }
@@ -50,9 +57,11 @@ export interface ResolveBlockDataOptions {
   enabledLocales?: string[];
   forms?: Record<string, CmssyFormDefinition>;
   isPreview?: boolean;
+  markLoaderFailures?: boolean;
   config?: CmssyClientConfig;
   appContext?: Record<string, unknown>;
   previewSecret?: string;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry">;
 }
 
 export async function resolveEditorBlockData({
@@ -63,9 +72,11 @@ export async function resolveEditorBlockData({
   enabledLocales,
   forms,
   isPreview = false,
+  markLoaderFailures,
   config,
   appContext,
   previewSecret,
+  requestOptions,
 }: ResolveBlockDataOptions): Promise<EditorBlockData> {
   if (!page) return { data: {}, content: {} };
   const loaderMap = buildLoaderMap(blocks);
@@ -84,9 +95,9 @@ export async function resolveEditorBlockData({
     defaultLocale,
     context,
     enabledLocales,
-    { schemas: blocksToSchemas(blocks), config, previewSecret },
+    { schemas: blocksToSchemas(blocks), config, previewSecret, requestOptions },
   );
-  return collectBlockData(page.blocks, resolved, isPreview);
+  return collectBlockData(page.blocks, resolved, isPreview, markLoaderFailures);
 }
 
 export async function resolveBlockData(
@@ -105,9 +116,11 @@ export interface ResolveLayoutBlockDataOptions {
   enabledLocales?: string[];
   forms?: Record<string, CmssyFormDefinition>;
   isPreview?: boolean;
+  markLoaderFailures?: boolean;
   config?: CmssyClientConfig;
   appContext?: Record<string, unknown>;
   previewSecret?: string;
+  requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry">;
 }
 
 export async function resolveEditorLayoutBlockData({
@@ -120,9 +133,11 @@ export async function resolveEditorLayoutBlockData({
   enabledLocales,
   forms,
   isPreview = false,
+  markLoaderFailures,
   config,
   appContext,
   previewSecret,
+  requestOptions,
 }: ResolveLayoutBlockDataOptions): Promise<EditorBlockData> {
   const group = groups.find((g) => g.region === region);
   const layoutBlocks: RawLayoutBlock[] = group
@@ -148,9 +163,14 @@ export async function resolveEditorLayoutBlockData({
     defaultLocale,
     context,
     enabledLocales,
-    { schemas: blocksToSchemas(blocks), config, previewSecret },
+    { schemas: blocksToSchemas(blocks), config, previewSecret, requestOptions },
   );
-  return collectBlockData(layoutBlocks, resolved, isPreview);
+  return collectBlockData(
+    layoutBlocks,
+    resolved,
+    isPreview,
+    markLoaderFailures,
+  );
 }
 
 export async function resolveLayoutBlockData(

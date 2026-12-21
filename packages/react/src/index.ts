@@ -1,3 +1,4 @@
+/** @deprecated Import graphqlRequest from @cmssy/core. */
 export { graphqlRequest } from "@cmssy/core";
 export {
   evaluateFieldConditionGroup,
@@ -10,8 +11,10 @@ export type { GraphqlRequestOptions } from "@cmssy/core";
 export { CmssyRequestError } from "@cmssy/core";
 export type { RetryPolicy, RetryOption, CmssyRetryMode } from "@cmssy/core";
 export {
+  /** @deprecated Import from @cmssy/core. */
   createCmssyClient,
   defineCmssyLayout,
+  /** @deprecated Import from @cmssy/core. */
   typedOperation,
 } from "@cmssy/core";
 export type {
@@ -133,6 +136,10 @@ export type {
   CmssyRouteData,
   LoadCmssyRouteOptions,
 } from "./components/load-cmssy-route";
+export { createSite } from "./components/site";
+export type { Site, SiteOptions, SiteRequest } from "./components/site";
+export type { SiteRoute, SitePage } from "./components/site-route";
+export type { SitePageData } from "./components/site-request";
 export { CmssyBlock } from "./components/cmssy-block";
 export type { CmssyBlockProps } from "./components/cmssy-block";
 export { UnknownBlock } from "./components/unknown-block";

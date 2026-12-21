@@ -10,12 +10,9 @@ import type {
 } from "@cmssy/core";
 import { fetchPage, layoutRegionIds } from "@cmssy/core/internal";
 import type { BlockDefinition } from "../registry";
-import {
-  resolveEditorBlockData,
-  resolveEditorLayoutBlockData,
-  type EditorBlockData,
-} from "./resolve-block-data";
+import type { EditorBlockData } from "./resolve-block-data";
 import { resolveCmssyLayoutSlot } from "./resolve-layout-slot";
+import { resolveRouteSnapshot } from "./route-snapshot";
 
 export type CmssyRouteConfig<L extends CmssyLayout = CmssyLayout> = Omit<
   CmssyConfig<L>,
@@ -87,6 +84,8 @@ export interface CmssyRouteData {
   layoutData: Record<string, EditorBlockData>;
   regions: string[];
   isPreview?: boolean;
+  forms?: Record<string, CmssyFormDefinition>;
+  appContext?: Record<string, unknown>;
 }
 
 export async function loadCmssyRoute(
@@ -97,8 +96,6 @@ export async function loadCmssyRoute(
     blocks,
     path,
     locale,
-    forms,
-    appContext,
     previewSecret,
     retry,
     fetch: fetchImpl,
@@ -117,8 +114,6 @@ export async function loadCmssyRoute(
     blocks,
     editMode: false,
     preview: isPreview,
-    forms,
-    appContext,
     retry,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
     path: path ?? [],
@@ -131,44 +126,10 @@ export async function loadCmssyRoute(
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
 
-  const shared = {
-    blocks,
-    locale: slot.locale,
-    defaultLocale: slot.defaultLocale,
-    enabledLocales: slot.enabledLocales,
-    forms,
-    isPreview,
-    config: routeConfig,
-    appContext,
-    previewSecret: secret,
-  };
-
-  const [pageBlocks, ...layoutBlocks] = await Promise.all([
-    resolveEditorBlockData({ ...shared, page }),
-    ...regions.map((region) =>
-      resolveEditorLayoutBlockData({
-        ...shared,
-        groups: slot.groups,
-        page: slot.page,
-        region,
-      }),
-    ),
-  ]);
-
-  return {
+  return resolveRouteSnapshot(
+    routeConfig,
+    { ...options, previewSecret: secret, isPreview, regions },
+    slot,
     page,
-    layouts: slot.groups,
-    pageContext: slot.page,
-    locale: slot.locale,
-    defaultLocale: slot.defaultLocale,
-    enabledLocales: slot.enabledLocales,
-    path: slot.path,
-    blockData: pageBlocks.data,
-    blockContent: pageBlocks.content,
-    layoutData: Object.fromEntries(
-      regions.map((region, index) => [region, layoutBlocks[index]!]),
-    ),
-    regions,
-    isPreview,
-  };
+  );
 }

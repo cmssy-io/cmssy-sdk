@@ -2,6 +2,7 @@ import { createInterface } from "node:readline/promises";
 
 import { runAddBlock } from "./add-block";
 import { flagValue, hasFlag } from "./args";
+import { runDoctor } from "./doctor";
 import { runInit } from "./init";
 import { runLink } from "./link";
 import { runSyncManifest, SYNC_MANIFEST_USAGE } from "./sync-manifest";
@@ -9,11 +10,13 @@ import { runTypes } from "./types-command";
 
 const USAGE = [
   "usage: cmssy <command>",
-  "  cmssy init [--dir <path>] [--force]",
+  "  cmssy init [--dir <path>] [--force] [--move-root]",
+  "  cmssy doctor",
   "  cmssy add block <name> [--dir <path>]",
   "  cmssy link [--token <cs_...>] [--workspace <slug>] [--preview-url <url>]",
   "  cmssy types [--out <path>] [--operations-out <path>] [--no-operations]",
   "              [--check] [--org <slug>] [--workspace <slug>]",
+  "              [--include-pages] [--token <cs_...>]",
   ...SYNC_MANIFEST_USAGE,
 ].join("\n");
 
@@ -46,7 +49,11 @@ async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   if (command === "init") {
     process.exitCode = runInit(
-      { dir: flagValue(args, "--dir"), force: hasFlag(args, "--force") },
+      {
+        dir: flagValue(args, "--dir"),
+        force: hasFlag(args, "--force"),
+        moveRoot: hasFlag(args, "--move-root"),
+      },
       { cwd: process.cwd(), log: (line) => console.log(line) },
     );
     return;
@@ -68,6 +75,15 @@ async function main(): Promise<void> {
     process.exitCode = await runLinkCommand(args);
     return;
   }
+  if (command === "doctor") {
+    process.exitCode = await runDoctor({
+      cwd: process.cwd(),
+      env: process.env,
+      log: (line) => console.log(line),
+      fetch: globalThis.fetch,
+    });
+    return;
+  }
   if (command === "types") {
     process.exitCode = await runTypes(
       {
@@ -75,6 +91,8 @@ async function main(): Promise<void> {
         org: flagValue(args, "--org"),
         workspace: flagValue(args, "--workspace"),
         check: hasFlag(args, "--check"),
+        includePages: hasFlag(args, "--include-pages"),
+        token: flagValue(args, "--token"),
         operationsOut: flagValue(args, "--operations-out"),
         noOperations: hasFlag(args, "--no-operations"),
       },

@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/codemod",
-  "version": "19.46.3",
+  "version": "20.0.0-beta.1",
   "engines": {
     "node": ">=20"
   },
@@ -32,10 +32,12 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "typescript": "^5.6.0"
+  },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "tsup": "^8.3.0",
-    "typescript": "^5.6.0",
     "vitest": "^2.1.0"
   }
 }

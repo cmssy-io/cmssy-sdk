@@ -2,7 +2,6 @@ import type { ComponentType } from "react";
 import { draftMode, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import {
-  createCmssyClient,
   CmssyServerPage,
   type BlockDefinition,
   type CmssyBlockAuthContext,
@@ -11,7 +10,7 @@ import {
   type CmssyFormDefinition,
   type CmssyPageData,
 } from "@cmssy/react";
-import { mintCmssyEditToken } from "@cmssy/core";
+import { createCmssyClient, mintCmssyEditToken } from "@cmssy/core";
 import type { EditBridgeConfig } from "@cmssy/react/client";
 import { CmssyLocaleProvider } from "@cmssy/react/internal";
 import {
@@ -83,7 +82,7 @@ function firstValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-async function resolveEditorRequest(
+export async function resolveEditorRequest(
   query: SearchParams,
   draftSecret: string,
 ): Promise<boolean> {
@@ -298,7 +297,7 @@ function buildCmssyPageRenderer(
   };
 }
 
-async function renderEditDiagnosticsPage(
+export async function renderEditDiagnosticsPage(
   config: CmssyConfig,
   query: SearchParams,
 ) {
@@ -364,7 +363,7 @@ async function resolveDevOrigin(): Promise<string | undefined> {
   }
 }
 
-function resolveBridgeOrigin(
+export function resolveBridgeOrigin(
   editorOrigin: string | string[] | undefined,
 ): string | string[] {
   const resolved = resolveEditorOrigin(editorOrigin);

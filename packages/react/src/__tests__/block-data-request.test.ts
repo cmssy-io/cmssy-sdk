@@ -118,6 +118,27 @@ describe("parseBlockDataRequest", () => {
     expect(() => parseBlockDataRequest(body)).toThrow();
   });
 
+  it("allows missing references and deduplicates repeated neighboring form IDs", () => {
+    expect(parseBlockDataRequest(request)).not.toHaveProperty("formIds");
+    const repeated = Array.from({ length: 51 }, () => "contact");
+    expect(
+      parseBlockDataRequest({ ...request, formIds: repeated }),
+    ).toMatchObject({ formIds: ["contact"] });
+  });
+
+  it.each([
+    { formIds: null },
+    { formIds: "one" },
+    { formIds: [""] },
+    { formIds: ["  "] },
+    { formIds: [null] },
+    { formIds: ["a".repeat(129)] },
+  ])("rejects malformed or oversized form references (%#)", ({ formIds }) => {
+    expect(() => parseBlockDataRequest({ ...request, formIds })).toThrow(
+      /form/i,
+    );
+  });
+
   it("refuses a request that carries more blocks than a page can hold", () => {
     const blocks = Array.from({ length: 51 }, (_, i) => ({
       id: `b${i}`,

@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, act, cleanup } from "@testing-library/react";
 import { CmssyServerPage } from "../components/cmssy-server-page";
 import { CmssyEditablePage } from "../components/editable-page";
+import { parseBlockDataRequest } from "../components/block-data-request";
 import { defineBlock, propsToSchema, type BlockProps } from "../registry";
 import { fields } from "@cmssy/core";
 import { PROTOCOL_VERSION } from "@cmssy/core";
@@ -146,6 +147,67 @@ describe("edit bridge (blocks-driven)", () => {
 
   afterEach(() => {
     setParent(window);
+  });
+
+  it("refreshes one server loader beside 50 form blocks without sending their content", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ data: {} }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      render(
+        <CmssyEditablePage
+          page={{
+            ...page,
+            slug: "/about",
+            blocks: [
+              { ...page.blocks[0]!, advanced: { form: "contact" } },
+              ...Array.from({ length: 50 }, (_, index) => ({
+                id: "f" + index,
+                type: "form",
+                content: { en: { ui: { formId: "f" + (index % 2) } } },
+              })),
+              { id: "b3", type: "plain", content: {} },
+            ],
+          }}
+          blocks={[
+            ...blocks,
+            defineBlock({
+              type: "form",
+              props: {
+                ui: fields.object({ itemSchema: { formId: fields.form() } }),
+              },
+              component: () => null,
+            }),
+            defineBlock({ type: "plain", props: {}, component: () => null }),
+          ]}
+          edit={{
+            editorOrigin,
+            loaderTypes: ["hero"],
+            blockDataToken: "page-token",
+          }}
+        />,
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(300));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const payload = JSON.parse(String(fetch.mock.calls[0]?.[1].body));
+      expect(parseBlockDataRequest(payload)).toMatchObject({
+        page: { slug: "/about" },
+        formIds: ["f0", "f1"],
+        blocks: [
+          {
+            id: "b1",
+            type: "hero",
+            content: { heading: "Hello" },
+            advanced: { form: "contact" },
+          },
+        ],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("renders blocks from the passed array", () => {

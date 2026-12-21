@@ -6,6 +6,10 @@ export const RENAMES: Record<string, string> = {
 };
 
 export const SERVER_SYMBOLS = new Set([
+  "createSite",
+  "NextSite",
+  "NextSiteOptions",
+  "SiteRoute",
   "createCmssyPage",
   "createCmssyEditPage",
   "CmssyLayoutSlot",

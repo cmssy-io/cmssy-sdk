@@ -5,10 +5,9 @@ description: The public GraphQL delivery API - which queries exist, how workspac
 
 # Delivery API
 
-cmssy serves published content over a single GraphQL endpoint. The SDK already
-wraps the common reads (pages, layouts, site config, forms); for anything else -
-custom models, records, listing child pages - you send your own query through the
-[delivery client](./sdk-api.md).
+The [v20 delivery client](./client.md) covers pages, layouts, site config,
+forms, records and commerce. Use `cms.graphql.query` or `cms.graphql.mutate`
+for custom operations and generated documents.
 
 ## Endpoint & scoping
 
@@ -25,43 +24,32 @@ its organization**.
 > Add a required **`org`** (org slug) to your config / set `CMSSY_ORG_SLUG`. No
 > other code changes are needed - the fetch helpers build the path for you.
 
-Every operation is **workspace-scoped**, in one of two ways:
+The org-scoped route identifies the workspace. Resource methods supply the
+variables they need. For custom documents, pass `workspaceSlug` when the
+query declares it. `cms.graphql.query` resolves a declared `$workspaceId`
+and sets the matching `x-workspace-id` header. The lower-level
+`createCmssyClient` exposes this through `queryScoped`.
 
-- **`workspaceSlug` (String!)** - the page/layout/config/form reads. The SDK
-  fetch helpers pass it from your config automatically.
-- **`workspaceId` (String!)** - the model/record/page-by-type reads. Use
-  `client.queryScoped(...)`: when your query declares `$workspaceId` and you do
-  not pass it, the SDK resolves it from `workspaceSlug` and injects both the
-  variable and the `x-workspace-id` header.
-
-```ts
-// $workspaceId is filled in for you
-await client.queryScoped(MY_QUERY, { modelSlug: "products", limit: 20 });
-```
-
-A storefront that sells through a sales channel sets `channel` in the config,
-and the SDK fills `$channel` the same way on any operation that declares it -
-the cart, checkout and the price reads. See
-[Sales channels](../auth/member-auth.md#sales-channels).
+A storefront can set `channel` on the client for operations that declare
+`$channel`. See [sales channels](../auth/member-auth.md#sales-channels).
 
 ## Wrapped by the SDK
 
 You normally never write these - the listed helper calls them for you.
 
-Every delivery field is namespaced under `public` - there are no flat root
-fields.
+Content reads live under `public`. Commerce also uses `cart` and `account`.
 
-| Operation                      | Helper                                   | Returns                                                      |
-| ------------------------------ | ---------------------------------------- | ------------------------------------------------------------ |
-| `public.page.get`              | `fetchPage`                              | `{ id, blocks, publishedBlocks }`                            |
-| `public.page.getById`          | `fetchPageById`                          | `{ id, publishedBlocks }`                                    |
-| `public.page.listPage`         | `fetchCmssyPageSummaries`                | `{ items, total, hasMore, nextCursor }`                       |
-| `public.page.listPage`         | `fetchAllCmssyPageSummaries`             | `[{ id, slug, updatedAt, publishedAt }]`                     |
-| `public.page.get` (SEO fields) | `fetchPageMeta`                          | `{ id, seoTitle, seoDescription, seoKeywords, displayName }` |
-| `public.page.layouts`          | `fetchLayouts`                           | `[{ region, blocks }]`                                     |
-| `public.siteConfig`            | `fetchSiteConfig` / `resolveSiteLocales` | site name, locales, features, branding                       |
-| `public.form.get`              | `resolveForms` (and `context.forms`)     | form fields + settings                                       |
-| `public.form.submit`           | `SUBMIT_FORM_MUTATION`                   | `{ success, message, submissionId, ... }`                    |
+| Operation | Client method | Result |
+| --- | --- | --- |
+| `public.page.get` | `cms.pages.get(path)` | Page with resolved blocks, or `null` |
+| `public.page.getById` | `cms.pages.getById(id)` | Published page with blocks, or `null` |
+| `public.page.listPage` | `cms.pages.published()` | Published summaries and cursor |
+| `public.page.byType` | `cms.pages.list({ parent })` | Child pages and paging data |
+| `public.model.records` | `cms.records.list(model)` | Model records and cursor |
+| `public.page.layouts` | `cms.layouts.get(path)` | Layout groups |
+| `public.siteConfig` | `cms.site.settings()` | Site name, languages, features and branding |
+| `public.form.get` | `cms.forms.get(id)` | Form fields and settings |
+| `public.form.submit` | `cms.forms.submit(id, values)` | Submission result |
 
 ### Published pages
 
@@ -94,9 +82,11 @@ Cache only the final result. Each scan is metered and separate requests do
 not share a snapshot. Deploy `public.page.listPage` before using the helpers. See the [CLI
 migration steps](../cli.md#the-delivery-operations) for older generated documents.
 
-## Write these yourself
+## Custom selections
 
-These have no SDK helper - send them via `client.queryScoped(...)`.
+For ordinary reads use `cms.records.list` and `cms.pages.list`. The documents
+below illustrate the underlying GraphQL when you need different fields or
+raw translation maps.
 
 ### Custom model records
 

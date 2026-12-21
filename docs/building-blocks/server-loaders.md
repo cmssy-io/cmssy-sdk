@@ -173,26 +173,26 @@ loader: async ({ content }) => {
 
 ```ts
 // load-posts.ts (a server-only helper imported via dynamic import())
-import { createCmssyClient } from "@cmssy/react";
+import { createClient } from "@cmssy/core";
 import { cmssy } from "@/cmssy.config";
 
-const client = createCmssyClient(cmssy);
+const client = createClient(cmssy);
 
 export async function loadPosts(vars: { parentSlug: string; limit: number }) {
   if (typeof window !== "undefined") {
     throw new Error("loadPosts must only run on the server");
   }
-  const data = await client.queryScoped(PUBLIC_PAGES_QUERY, vars);
+  const data = await client.graphql.query(PUBLIC_PAGES_QUERY, vars);
   return data.public.page.byType;
 }
 ```
 
 `PUBLIC_PAGES_QUERY` is your document, so give it the types it sends and
-returns - `typedOperation<Result, Variables>` from `@cmssy/react` marks a query
+returns - `typedOperation<Result, Variables>` from `@cmssy/core` marks a query
 string with them and leaves it a string at runtime:
 
 ```ts
-import { typedOperation } from "@cmssy/react";
+import { typedOperation } from "@cmssy/core";
 
 export const PUBLIC_PAGES_QUERY = typedOperation<
   { public: { page: { byType: { items: unknown[]; hasMore: boolean } } } },
@@ -232,11 +232,10 @@ loader: async ({ content }) => {
 
 ## Calling the delivery API
 
-Use `createCmssyClient(...).queryScoped(...)` (or `graphqlRequest`) from
-`@cmssy/react`. `queryScoped` **auto-injects `workspaceId`**: when your query
-declares `$workspaceId` and you do not pass it, the SDK resolves it from your
-`workspaceSlug` and adds both the variable and the `x-workspace-id` header. You
-do not manage the workspace id yourself.
+For a simple list, a site loader can use the request-scoped client directly.
+See [`createSite`](../reference/client.md#use-a-site-adapter). For a custom
+document, `client.graphql.query` resolves a declared `$workspaceId` from the
+client workspace and fills in the `x-workspace-id` header.
 
 ## Hybrid: SSR first page, client interactivity after
 
@@ -270,4 +269,4 @@ user-driven actions (typing a search, scrolling for more) hit the network.
 - [ ] Component renders a fallback when `data` is `undefined`.
 - [ ] Server-only deps are behind dynamic `import()`.
 - [ ] Shared server helpers guard on `typeof window !== "undefined"`.
-- [ ] Delivery calls use `queryScoped` / `graphqlRequest` (workspace auto-scoped).
+- [ ] Delivery calls use the client for the selected organization and workspace.

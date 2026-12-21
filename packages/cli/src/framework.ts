@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { CliError } from "./admin-client";
 
@@ -241,6 +241,25 @@ export const FRAMEWORKS: FrameworkDef[] = [
 export interface PackageManifest {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
+}
+
+export function installedPackage(
+  cwd: string,
+  name: string,
+): { dir: string; version?: string; types?: string } | null {
+  for (let root = resolve(cwd); ; root = dirname(root)) {
+    const dir = join(root, "node_modules", name);
+    const path = join(dir, "package.json");
+    if (existsSync(path)) {
+      try {
+        const { version, types } = JSON.parse(readFileSync(path, "utf8"));
+        return { dir, version, types };
+      } catch {
+        return null;
+      }
+    }
+    if (dirname(root) === root) return null;
+  }
 }
 
 export function readPackageJson(root: string): PackageManifest {

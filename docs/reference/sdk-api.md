@@ -5,25 +5,14 @@ description: Every public export of @cmssy/core, @cmssy/react and @cmssy/next - 
 
 # API reference
 
-The public surface of the SDK, grouped by use. Signatures match the source; if
-something here disagrees with the installed package, the package wins.
+For v20 delivery reads, start with
+[`createClient` and `createSite`](client.md). Use `@cmssy/core` for records,
+pages, layouts, forms, settings, commerce and custom GraphQL operations.
+Use `@cmssy/react` for the view registry, components and editor bridge.
+The [v19 migration guide](../migrations/v19-to-v20.md) lists the three
+delivery imports moving from React to Core.
 
-**What the SDK is, since 10.0.** Three things: a **gateway** to the delivery API,
-the **editor/preview wiring**, and **block authoring**. Anything expressible as a
-GraphQL query is your app's query, not an SDK helper - so there are no SEO, auth,
-commerce, or fetch-wrapper exports. See
-[migrating from v9](../migrations/v9-to-v10.md) if you are coming from an older
-version, and the
-[simple-blog example](https://github.com/cmssy-io/examples/tree/main/simple-blog) for what the app side
-of that looks like.
-
-**Where things live.** `@cmssy/core` is the foundation: config, the gateway, the
-editor protocol, webhooks - no framework, no Node built-ins. `@cmssy/react`
-renders. `@cmssy/next`, `@cmssy/astro` and `@cmssy/remix` are adapters over both.
-`@cmssy/react` and `@cmssy/next` re-export the common core symbols, so a simple
-app needs one import path.
-
-**`/internal` subpaths are not public API.** `@cmssy/core/internal`,
+`@cmssy/core/internal`,
 `@cmssy/react/internal` and `@cmssy/react/internal-server` exist for the
 first-party adapters. They ship types and they work, but they change without a
 major version - treat them as private. Nothing an app needs lives there: the
@@ -71,6 +60,9 @@ page and stores the values as JSON; `fetchLayouts` delivers them as
 authored). A region without `settings` has no settings section.
 
 ### Gateway
+
+The lower-level APIs below remain available from `@cmssy/core`. The client
+named `client` in this section is the result of `createCmssyClient`.
 
 ```ts
 createCmssyClient(config: CmssyClientConfig): CmssyClient;
@@ -211,10 +203,10 @@ For published summaries use [`fetchCmssyPageSummaries` for one window or
 `fetchAllCmssyPageSummaries` for all pages](delivery-api.md#published-pages).
 Both accept the same fetch, signal and retry options.
 
-There is no `fetchPage` / `fetchPages` / `fetchSiteConfig` in the public surface:
-write the query. The example's
-[`services/`](https://github.com/cmssy-io/examples/tree/main/simple-blog/services)
-folder is a working example, `codegen` included.
+With `createClient`, call `cms.pages.get(path)`, `cms.pages.list(options)`
+or `cms.site.settings()`. The
+[simple-blog services](https://github.com/cmssy-io/examples/tree/main/simple-blog/services)
+also show how to keep generated documents for custom selections.
 
 ### Blocks & fields
 

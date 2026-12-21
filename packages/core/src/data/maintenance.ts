@@ -1,6 +1,7 @@
 import type { CmssyClientConfig } from "../content/content-client";
 import { typedOperation } from "./document";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
+import { isCmssyError } from "./delivery-runtime";
 import { CmssyGraphqlError } from "./http";
 
 export interface CmssyMaintenance {
@@ -46,8 +47,9 @@ export interface CmssyMaintenanceRefusal {
 export function maintenanceRefusal(
   error: unknown,
 ): CmssyMaintenanceRefusal | null {
-  if (!(error instanceof CmssyGraphqlError)) return null;
-  for (const entry of error.errors) {
+  const cause = isCmssyError(error) ? error.cause : error;
+  if (!(cause instanceof CmssyGraphqlError)) return null;
+  for (const entry of cause.errors) {
     const ext = entry.extensions;
     if (ext?.code !== "MAINTENANCE") continue;
     return {

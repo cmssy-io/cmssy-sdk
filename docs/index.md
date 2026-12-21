@@ -12,25 +12,15 @@ hosting.**
 cmssy never renders or hosts your site. It stores content and serves it over a
 GraphQL delivery API; your app fetches and renders it.
 
-## The framework is an adapter, never the foundation
+## Start with v20
 
-Everything that is not rendering - the delivery client, the config, the editor
-protocol, webhook verification - lives in **`@cmssy/core`**, which imports **no
-framework and no Node built-ins**. A test fails the build if that ever stops being
-true.
+Use [`createClient`](./reference/client.md) for public data. Use a
+[site adapter](./reference/client.md#use-a-site-adapter) to resolve pages,
+layouts and block data for a request. The
+[quickstart](./getting-started/quickstart.md) wires a complete Next.js app.
 
-So a Next app, an Astro app and a React Router app all talk to the same core. You
-are not buying into React by choosing cmssy.
-
-cmssy never scaffolds your app. Create it with your framework's own CLI, then
-wire cmssy into it:
-
-```bash
-npx create-next-app@latest my-site   # or: npm create astro@latest / npx create-react-router@latest
-cd my-site
-npx @cmssy/cli@latest init   # generates the cmssy wiring for the detected framework
-npx @cmssy/cli@latest link   # connects it to your workspace
-```
+For the beta, install all SDK packages from `next`. Existing apps should
+follow the [v19 to v20 migration](./migrations/v19-to-v20.md) before upgrading.
 
 ## Packages
 
@@ -39,10 +29,10 @@ npx @cmssy/cli@latest link   # connects it to your workspace
 | `@cmssy/core`          | The foundation: delivery client, config, secrets, webhooks, the editor protocol, `checkCmssyEditMode`. No framework.                                                                                                                                                                      |
 | `@cmssy/react`         | Rendering: block registry (`defineBlock`, `fields`), `CmssyServerPage`, the edit bridge, hooks.                                                                                                                                                                                           |
 | `@cmssy/next`          | Next.js. One entry per runtime: `/server` (RSC + route handlers), `/middleware` (edge), `/client` (browser).                                                                                                                                                                              |
-| `@cmssy/astro`         | Astro: middleware, page loader, sitemap, robots. Depends on `@cmssy/core` alone - no React, no Next.                                                                                                                                                                                      |
+| `@cmssy/astro`         | Astro middleware, page loader and site adapter with React blocks.                                                                                                                                                                                      |
 | `@cmssy/remix`         | React Router 7+: loader, framing CSP, sitemap, robots.                                                                                                                                                                                                                                     |
 | `@cmssy/eslint-plugin` | Catches what a build cannot: a client component reaching the cmssy config - written with `defineCmssyConfig` or by hand - or reading a `CMSSY_*` variable itself, and a provider mounted on the public root but not on `/cmssy-edit`. `cmssy init` wires it into the app's eslint config. |
-| `@cmssy/codemod`       | `npx @cmssy/codemod v8 .` - rewrites imports across a major.                                                                                                                                                                                                                              |
+| `@cmssy/codemod`       | `npx @cmssy/codemod@next v20 .` - rewrites imports across a major.                                                                                                                                                                                                                              |
 | `@cmssy/cli`           | `cmssy init` generates the cmssy wiring into an existing app; `cmssy add block` scaffolds and registers a new block; `cmssy link` connects the app to a workspace; `cmssy sync-manifest` pushes the block and layout manifest from the build.                                             |
 
 ## Documentation map
@@ -66,7 +56,7 @@ npx @cmssy/cli@latest link   # connects it to your workspace
 - **Testing** - [`checkCmssyEditMode`](./testing.md): the editor is the one path a build cannot check.
 - **Troubleshooting** - [Symptom → cause](./troubleshooting.md): every row cost us more than half a day.
 - **Releasing** - [How these packages reach npm](./releasing.md): trusted publishing, the publish order, and why schema drift is not a PR gate.
-- **Migrating** - [v17 → v18](./migrations/v17-to-v18.md) · [v16 → v17](./migrations/v16-to-v17.md) · [v14 → v15](./migrations/v14-to-v15.md) · [v13 → v14](./migrations/v13-to-v14.md) · [v12 → v13](./migrations/v12-to-v13.md) · [v11 → v12](./migrations/v11-to-v12.md) · [v10 → v11](./migrations/v10-to-v11.md) · [v9 → v10](./migrations/v9-to-v10.md) · [v8 → v9](./migrations/v8-to-v9.md) · [v7 → v8](./migrations/v7-to-v8.md) · [v4 → v5](./migrations/v4-to-v5.md) · [v3 → v4](./migrations/v3-to-v4.md)
+- **Migrating** - [v19 → v20](./migrations/v19-to-v20.md) · [v18 → v19](./migrations/v18-to-v19.md) · [v17 → v18](./migrations/v17-to-v18.md) · [v16 → v17](./migrations/v16-to-v17.md) · [v14 → v15](./migrations/v14-to-v15.md) · [v13 → v14](./migrations/v13-to-v14.md) · [v12 → v13](./migrations/v12-to-v13.md) · [v11 → v12](./migrations/v11-to-v12.md) · [v10 → v11](./migrations/v10-to-v11.md) · [v9 → v10](./migrations/v9-to-v10.md) · [v8 → v9](./migrations/v8-to-v9.md) · [v7 → v8](./migrations/v7-to-v8.md) · [v4 → v5](./migrations/v4-to-v5.md) · [v3 → v4](./migrations/v3-to-v4.md)
 - **Reference**
   - [API reference](./reference/sdk-api.md) - every export.
   - [Delivery API](./reference/delivery-api.md) - the public GraphQL queries you can run.

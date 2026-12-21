@@ -338,6 +338,7 @@ export async function resolveRelationContent(
       ),
     ]);
   } catch (err) {
+    requestOptions.signal?.throwIfAborted();
     if (typeof console !== "undefined") {
       console.error("[cmssy] relation resolution failed", err);
     }

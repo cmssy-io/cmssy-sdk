@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FetchLike } from "../content/content-client";
 import { getMaintenance, maintenanceRefusal } from "../data/maintenance";
+import { createClient } from "../data/resources";
 import { CmssyGraphqlError } from "../data/http";
 
 const config = {
@@ -40,6 +41,14 @@ describe("getMaintenance", () => {
 });
 
 describe("maintenanceRefusal", () => {
+  it("reads the refusal from createClient without unwrapping it in the app", async () => {
+    const { fetch } = answering({
+      errors: [{ message: "maintenance", extensions: { code: "MAINTENANCE", retryAfter: 30 } }],
+    });
+    const error = await createClient({ ...config, fetch }).site.settings().catch((e: unknown) => e);
+    expect(maintenanceRefusal(error)).toEqual({ endsAt: null, retryAfter: 30 });
+  });
+
   it("reads when to retry from a refusal", () => {
     const error = new CmssyGraphqlError("refused", [
       {

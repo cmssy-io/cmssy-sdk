@@ -1,48 +1,30 @@
 # @cmssy/core
 
-Framework-agnostic client for a [cmssy](https://cmssy.com) headless site. Builds
-the delivery request, defines blocks and layouts, resolves media and locales, and
-verifies webhooks. Everything the framework packages are built on.
-
-```bash
-pnpm add @cmssy/core
-```
-
-Most sites do not install this directly. Use
-[`@cmssy/next`](https://www.npmjs.com/package/@cmssy/next) with
-[`@cmssy/react`](https://www.npmjs.com/package/@cmssy/react), or
-[`@cmssy/astro`](https://www.npmjs.com/package/@cmssy/astro) /
-[`@cmssy/remix`](https://www.npmjs.com/package/@cmssy/remix), which pull this in.
-Reach for `@cmssy/core` when you are wiring a framework we do not ship bindings
-for.
-
-## Configure once
+Use one [cmssy](https://cmssy.com) client per workspace. It works in any
+framework, a browser or a script. Install `@cmssy/core@next` for the v20
+beta or `@cmssy/core@20.0.0` for stable v20.
 
 ```ts
-import { defineCmssyConfig, createCmssyClient } from "@cmssy/core";
+import { createClient } from "@cmssy/core";
 
-export const cmssy = defineCmssyConfig({
-  org: process.env.CMSSY_ORG_SLUG,
-  workspaceSlug: process.env.CMSSY_WORKSPACE_SLUG,
-});
-
-export const client = createCmssyClient(cmssy);
+const cms = createClient({ org: "studio", workspaceSlug: "journal" });
+const home = await cms.pages.get("/");
+const posts = await cms.pages.list({ parent: "/blog", locale: "pl", limit: 9 });
+const more = await posts.next();
 ```
 
-`defineCmssyConfig` validates the required values and throws if one is missing.
-Do not paper over a missing org or workspace slug with `?? ""` - an empty
-segment builds a delivery URL like `/public//graphql` that fails far from the
-cause.
+Run `npx @cmssy/cli@next types` with `CMSSY_ORG_SLUG` and
+`CMSSY_WORKSPACE_SLUG` to generate `Models` for `createClient<Models>`.
+The [delivery client guide](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md)
+covers records, page types, forms, commerce, preview and custom GraphQL.
 
-## What is in the box
+`createCmssyClient`, `typedOperation` and `graphqlRequest` remain available
+here. Follow the [migration guide](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/migrations/v19-to-v20.md)
+to move existing imports from React.
 
-`defineCmssyConfig`, `createCmssyClient`, `graphqlRequest` for the transport;
-`fields` and `defineCmssyLayout` for block and layout definitions; `mediaUrl`,
-`mediaUrls`, `mediaAlt`, `mediaType`, `mediaDuration` and the `MediaType`
-vocabulary for media; `localizeHref`, `resolveCmssyLocale`,
-`CMSSY_LOCALE_HEADER` for i18n; `applyCmssyCsp` and `verifyCmssyWebhook` for the
-edges. Full signatures in
-[docs/reference/sdk-api.md](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/sdk-api.md).
+Core also exports layout and field definitions, media and localization
+helpers, the editor protocol and webhook verification. See the
+[API reference](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/sdk-api.md).
 
 ## Versioning: this package, not the API
 

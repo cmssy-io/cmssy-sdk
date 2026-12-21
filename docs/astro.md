@@ -1,10 +1,10 @@
 # cmssy on Astro
 
-`@cmssy/astro` exists to make one claim checkable: **cmssy is headless for any
-frontend, not for Next.**
-
-It depends on `@cmssy/core` and nothing else. A test in the package fails the
-build if a single file imports React or Next.
+Use `@cmssy/astro` with `@cmssy/core` and its `@cmssy/react` peer.
+In v20, [`createSite`](reference/client.md#use-a-site-adapter) accepts the
+config and block registry. Call `site.resolve(Astro)` for a page with
+resolved layouts and `site.forRequest(Astro)` for a request-scoped client.
+The separate loader and middleware below remain supported.
 
 ## Wiring
 

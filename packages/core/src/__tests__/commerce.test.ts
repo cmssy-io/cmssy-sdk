@@ -1,0 +1,396 @@
+import { getOperationAST, parse } from "graphql";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import {
+  channelRefusal,
+  checkoutErrorItemId,
+  checkoutErrorReason,
+  createClient,
+  isCmssyError,
+  quantityRuleViolation,
+  type FetchLike,
+} from "../index";
+
+interface Models {
+  coffee: {
+    data: { name: string; price: number };
+    filter: { name?: string };
+    sort: "price";
+    relations: Record<never, never>;
+  };
+}
+
+interface Call {
+  name: string;
+  query: string;
+  variables: Record<string, unknown>;
+  headers: Record<string, string>;
+  cache?: string;
+}
+
+function shop(respond: (call: Call) => unknown) {
+  const calls: Call[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    expect(new URL(url).pathname).toBe("/public/acme/shop/graphql");
+    const { query, variables } = JSON.parse(init.body);
+    const name = getOperationAST(parse(query))!.name!.value;
+    if (name === "PublicSiteConfig") {
+      return Response.json({
+        data: { public: { siteConfig: { workspaceId: "w1" } } },
+      });
+    }
+    const call: Call = { ...init, name, query, variables };
+    calls.push(call);
+    const payload = respond(call);
+    return payload instanceof Response
+      ? payload
+      : Response.json({ data: payload });
+  };
+  return {
+    calls,
+    client: createClient<Models>({
+      org: "acme",
+      workspaceSlug: "shop",
+      locale: "pl",
+      channel: "retail",
+      fetch,
+    }),
+  };
+}
+
+describe("commerce.products", () => {
+  it("uses the model's filter, sort and cursor without fetching variants on catalogue pages", async () => {
+    const { calls, client } = shop(({ variables }) => {
+      const first = !variables.after;
+      const item = {
+        id: first ? "p1" : "p2",
+        data: { name: "Latte", price: 8 },
+      };
+      return {
+        public: {
+          model: {
+            records: {
+              items: [item],
+              total: 2,
+              hasMore: first,
+              nextCursor: first ? "cursor" : null,
+            },
+          },
+        },
+      };
+    });
+    const products = client.commerce.products;
+    const first = await products.list({
+      modelSlug: "coffee",
+      filter: { name: "Latte" },
+      stockState: "in",
+      sort: { price: "desc" },
+      limit: 1,
+      offset: 0,
+    });
+    expectTypeOf(first.items[0]!.data.price).toEqualTypeOf<number>();
+    expect(first.items[0]?.id).toBe("p1");
+    const second = await first.next();
+    expect(second?.items[0]?.id).toBe("p2");
+    expect(await second!.next()).toBeNull();
+    expect(calls.map((c) => c.variables)).toEqual(
+      [{ offset: 0 }, { after: "cursor" }].map((window) => ({
+        workspaceId: "w1",
+        modelSlug: "coffee",
+        filter: { name: "Latte" },
+        stockState: "in",
+        sort: "price_desc",
+        limit: 1,
+        locale: "pl",
+        ...window,
+      })),
+    );
+    expect(
+      calls[0]?.query,
+      "Fetching variants under each card exceeds delivery cost",
+    ).not.toMatch(/\bvariants\b/);
+    expect(calls[0]?.query).toContain("variantPriceRange");
+    const ids = [];
+    for await (const row of products.iterate({ modelSlug: "coffee", limit: 1 }))
+      ids.push(row.id);
+    expect(ids).toEqual(["p1", "p2"]);
+  });
+
+  it("does not interpret a non-product record as a product by id", async () => {
+    const { client } = shop(() => ({
+      public: {
+        model: {
+          recordsByIds: [{ id: "p", modelId: "people" }],
+          definitions: [{ id: "people", slug: "people", productRoles: null }],
+        },
+      },
+    }));
+    expect(await client.commerce.products.get("p")).toBeNull();
+  });
+
+  it("keeps product reads separate from the bounded variant page, including preview", async () => {
+    const { calls, client } = shop(({ name, variables }) => {
+      if (name === "ModelIdentities")
+        return {
+          public: {
+            model: {
+              definitions: [
+                {
+                  id: "coffee",
+                  slug: "coffee",
+                  productRoles: { price: "price" },
+                },
+              ],
+            },
+          },
+        };
+      const product = {
+        modelId: "coffee",
+        id: "p1",
+        available: 0,
+        variantCount: 6,
+        variantPriceRange: { min: 500, max: 800 },
+      };
+      const row =
+        name === "CommerceProduct"
+          ? product
+          : {
+              variantCount: 6,
+              variants: [{ id: "v6", price: 800, inventory: null }],
+            };
+      return {
+        public: {
+          model: {
+            recordsByIds: variables.ids?.toString() === "p1" ? [row] : [],
+          },
+        },
+      };
+    });
+    const products = client.with({ draftSecret: "preview", preview: true })
+      .commerce.products;
+    expect((await products.get("p1"))?.available).toBe(0);
+    expect(calls[0]?.variables).toEqual({
+      workspaceId: "w1",
+      ids: ["p1"],
+      locale: "pl",
+      previewSecret: "preview",
+    });
+    expect(calls[0]?.query).not.toMatch(/\bvariants\b/);
+    expect(await products.get("missing")).toBeNull();
+    const page = await products.variants("p1", { offset: 5 });
+    expect(page).toEqual({
+      items: [{ id: "v6", price: 800, inventory: null }],
+      total: 6,
+      hasMore: false,
+    });
+    expect(
+      calls[3]?.variables,
+      "A 50-row recordsByIds multiplier makes unbounded detail pages too expensive",
+    ).toEqual({
+      workspaceId: "w1",
+      ids: ["p1"],
+      offset: 5,
+      limit: 5,
+      previewSecret: "preview",
+    });
+    expect(calls[3]?.query).toContain("selectedOptions");
+    expect(calls[3]?.query).toContain("tiers");
+    await expect(products.variants("p1", { limit: 6 })).rejects.toThrow(
+      RangeError,
+    );
+    await expect(products.variants("p1", { offset: -1 })).rejects.toThrow(
+      RangeError,
+    );
+    expect(calls).toHaveLength(4);
+  });
+});
+
+describe("commerce.prices", () => {
+  it("keeps buyer prices private and preserves withheld prices on the public channel", async () => {
+    const { client, calls } = shop(({ name }) =>
+      name === "BuyerPrices"
+        ? {
+            account: {
+              prices: [
+                {
+                  recordId: "p1",
+                  variantKey: "v1",
+                  price: 199,
+                  currency: "EUR",
+                },
+              ],
+            },
+          }
+        : {
+            public: {
+              pricing: {
+                prices: {
+                  priceWithheld: "MEMBERS_ONLY",
+                  items: [{ record: { id: "p1" }, price: null }],
+                },
+              },
+            },
+          },
+    );
+    const items = [{ recordId: "p1", variantKey: "v1" }];
+    const prices = client.commerce.prices;
+    const buyer = await prices.buyer({ items, accessToken: "member" });
+    expect(buyer[0]?.price).toBe(199);
+    expect(calls[0]?.headers.authorization).toBe("Bearer member");
+    expect(calls[0]?.cache).toBe("no-store");
+    expect(calls[0]?.variables).toEqual({
+      workspaceId: "w1",
+      channel: "retail",
+      items,
+    });
+    const result = await prices.public({ items, channel: "wholesale" });
+    expect(result.priceWithheld).toBe("MEMBERS_ONLY");
+    expect(result.items[0]?.price).toBeNull();
+    expect(
+      calls[1]?.headers.authorization,
+      "A member request must not change the next public request",
+    ).toBeUndefined();
+    expect(calls[1]?.variables).toEqual({
+      workspaceId: "w1",
+      channel: "wholesale",
+      locale: "pl",
+      items,
+    });
+  });
+
+  it("refuses a missing channel or member and over-limit price batches before transport", async () => {
+    const { client, calls } = shop(() => {
+      throw new Error("unexpected call");
+    });
+    const prices = client.with({ channel: undefined }).commerce.prices;
+    const items = Array.from({ length: 101 }, (_, index) => ({
+      recordId: String(index),
+    }));
+    await expect(prices.public({ items: items.slice(0, 1) })).rejects.toThrow(
+      /channel/,
+    );
+    await expect(
+      prices.buyer({ items: items.slice(0, 1), accessToken: " " }),
+    ).rejects.toThrow(/access token/);
+    await expect(
+      prices.public({ items: items.slice(0, 51), channel: "retail" }),
+    ).rejects.toThrow(/50/);
+    await expect(
+      prices.buyer({ items, accessToken: "member" }),
+    ).rejects.toThrow(/100/);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("commerce.cart", () => {
+  it("uses the session, injects scope into input and top-level variables, and keeps checkout confirmation", async () => {
+    const { client, calls } = shop(({ name }) => {
+      const key: Record<string, string> = {
+        CommerceCart: "get",
+        CommerceCartAdd: "addItem",
+        CommerceCartUpdate: "updateItem",
+        CommerceCartRemove: "removeItem",
+        CommerceCheckout: "checkout",
+      };
+      return {
+        cart: {
+          [key[name]!]:
+            name === "CommerceCheckout"
+              ? { id: "order", accessToken: "confirmation" }
+              : { id: name },
+        },
+      };
+    });
+    const cart = client.with({ headers: { "x-session-test": "session1" } })
+      .commerce.cart;
+    const add = {
+      recordId: "p1",
+      quantity: 2,
+      variantSelections: { size: "L" },
+    };
+    const checkout = {
+      customerEmail: "buyer@example.test",
+      expectedTotal: 1250,
+    };
+    expect((await cart.get()).id).toBe("CommerceCart");
+    expect((await cart.addItem(add)).id).toBe("CommerceCartAdd");
+    expect((await cart.updateItem("line", { quantity: 3 })).id).toBe(
+      "CommerceCartUpdate",
+    );
+    expect((await cart.removeItem("line")).id).toBe("CommerceCartRemove");
+    expect((await cart.checkout(checkout)).accessToken).toBe("confirmation");
+    const scope = { channel: "retail", workspaceId: "w1" };
+    expect(
+      calls.map((c) => c.variables),
+      "Cart mutations must stay in the same shopper's workspace and channel",
+    ).toEqual([
+      scope,
+      { input: { ...scope, ...add } },
+      { input: { ...scope, itemId: "line", quantity: 3 } },
+      { ...scope, itemId: "line" },
+      { input: { ...scope, ...checkout } },
+    ]);
+    for (const call of calls) {
+      expect(call.headers["x-session-test"]).toBe("session1");
+      expect(call.cache).toBe("no-store");
+    }
+  });
+
+  it("does not cache an anonymous cart or retry a mutation after a 503", async () => {
+    const { client, calls } = shop(({ name }) =>
+      name === "CommerceCart"
+        ? { cart: { get: { id: "empty", currency: null, itemCount: 0 } } }
+        : new Response("busy", { status: 503 }),
+    );
+    const cart = client.commerce.cart;
+    expect((await cart.get()).currency).toBeNull();
+    expect(calls[0]?.cache).toBe("no-store");
+    await expect(
+      cart.addItem({ recordId: "p1", quantity: 1 }, { retry: "interactive" }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(
+      calls.map((c) => c.name),
+      "Retrying addItem can double a basket quantity",
+    ).toEqual(["CommerceCart", "CommerceCartAdd"]);
+  });
+
+  it("retains quantity, line and channel diagnostics through CmssyError", async () => {
+    const rule = {
+      reason: "QUANTITY_NOT_ON_STEP",
+      quantity: 5,
+      minQuantity: 2,
+      maxQuantity: 10,
+      increment: 2,
+      itemId: "line",
+    };
+    const { client } = shop(({ name }) =>
+      Response.json({
+        errors: [
+          {
+            message: "rejected",
+            extensions:
+              name === "CommerceCheckout"
+                ? { code: "CONFLICT", ...rule }
+                : {
+                    code: "NOT_APPLICABLE",
+                    reason: "MEMBERS_ONLY",
+                    channel: "retail",
+                  },
+          },
+        ],
+      }),
+    );
+    const cart = client.commerce.cart;
+    const error: unknown = await cart
+      .checkout({ customerEmail: "buyer@example.test" })
+      .catch((e) => e);
+    expect(isCmssyError(error, "CONFLICT")).toBe(true);
+    expect(checkoutErrorReason(error)).toBe("QUANTITY_NOT_ON_STEP");
+    expect(checkoutErrorItemId(error)).toBe("line");
+    expect(quantityRuleViolation(error)).toEqual(rule);
+    const refusal: unknown = await cart.get().catch((e) => e);
+    expect(channelRefusal(refusal)).toEqual({
+      channel: "retail",
+      reason: "MEMBERS_ONLY",
+    });
+  });
+});

@@ -5,10 +5,8 @@ description: Copy-paste patterns for the blocks every cmssy site needs - renderi
 
 # Block recipes
 
-Concrete, working patterns for the things most cmssy projects need. Each recipe
-uses only what the SDK actually exports; where the SDK has no helper (rich-text
-sanitizing, listing child pages), the recipe gives the canonical consumer-side
-pattern you implement in your own app.
+These recipes combine server loaders, typed GraphQL operations and
+[client methods](../reference/client.md).
 
 ## Render rich text safely
 
@@ -168,13 +166,13 @@ of the client bundle. For a dark site, switch shiki's dual themes with its
 
 ## List child pages (a blog index)
 
-There is no SDK helper for listing pages under a parent - you write the query and
-run it through `queryScoped`, which auto-injects `workspaceId`. The delivery API
-exposes `public.page.byType` for this (see [Delivery API](../reference/delivery-api.md)).
+Use `cms.pages.list({ parent: "/blog", locale: "pl", limit: 9 })` for a
+localized list. For full translation maps or a custom field selection,
+query `public.page.byType` directly.
 
 ```ts
 // blocks/blog-index/posts-query.ts
-import { typedOperation } from "@cmssy/react";
+import { typedOperation } from "@cmssy/core";
 
 export interface PostSummary {
   id: string;
@@ -240,22 +238,22 @@ translated page (see [Delivery API](../reference/delivery-api.md)).
 
 `typedOperation` marks the string with what it sends and what it returns; at
 runtime it is still the same string. The call below then checks the variables
-and infers the result with no generic to repeat - and `queryScoped` still
+and infers the result with no generic to repeat - and `client.graphql.query` still
 injects `$workspaceId`, which is why the caller does not pass it.
 
 ```ts
 // blocks/blog-index/load-posts.ts - server-only helper, imported via dynamic import()
-import { createCmssyClient } from "@cmssy/react";
+import { createClient } from "@cmssy/core";
 import { cmssy } from "@/cmssy.config";
 import { PUBLIC_PAGES_BY_TYPE } from "./posts-query";
 
-const client = createCmssyClient(cmssy);
+const client = createClient(cmssy);
 
 export async function loadPosts(vars: { parentSlug: string; limit: number }) {
   if (typeof window !== "undefined") {
     throw new Error("loadPosts is server-only");
   }
-  const data = await client.queryScoped(PUBLIC_PAGES_BY_TYPE, {
+  const data = await client.graphql.query(PUBLIC_PAGES_BY_TYPE, {
     ...vars,
     offset: 0,
   });
@@ -289,15 +287,14 @@ export const blogIndexBlock = defineBlock({
 });
 ```
 
-`queryScoped` resolves `workspaceId` from your `workspaceSlug` and injects it as
+`client.graphql.query` resolves `workspaceId` from your `workspaceSlug` and injects it as
 both the variable and the `x-workspace-id` header - you never pass it yourself.
 
 ## Submit a form
 
-The Form Builder owns validation, storage, email, and webhooks. Your block
-renders the form definition (injected into `context.forms`) and submits with
-your own mutation - like every other write since 10.0. The submit runs
-server-side, so it is never spoofable from the client.
+The Form Builder handles validation, storage, email and webhooks. Render
+the form definition from `context.forms` and submit values from a server
+action. Validate untrusted input at the action boundary.
 
 ```ts
 // blocks/contact/block.ts
@@ -317,34 +314,13 @@ export const contactBlock = defineBlock({
 ```ts
 // blocks/contact/actions.ts
 "use server";
-import {
-  createCmssyClient,
-  typedOperation,
-  type CmssyFormSubmitResponse,
-} from "@cmssy/react";
+import { createClient } from "@cmssy/core";
 import { cmssy } from "@/cmssy.config";
 
-const SUBMIT_FORM = typedOperation<
-  { public: { form: { submit: CmssyFormSubmitResponse } } },
-  { formId: string; input: { data: Record<string, string> } }
->(`mutation SubmitForm($formId: ID!, $input: SubmitFormInput!) {
-  public {
-    form {
-      submit(formId: $formId, input: $input) {
-        success message submissionId redirectUrl
-      }
-    }
-  }
-}`);
-
-const client = createCmssyClient(cmssy);
+const cms = createClient(cmssy);
 
 export async function submitForm(formId: string, data: Record<string, string>) {
-  const res = await client.queryScoped(SUBMIT_FORM, {
-    formId,
-    input: { data },
-  });
-  return res.public.form.submit; // { success, message, submissionId, ... }
+  return cms.forms.submit(formId, data);
 }
 ```
 

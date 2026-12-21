@@ -126,7 +126,7 @@ export function applyCarriedLayout(
 export function planNextRootFiles(
   root: string,
   prefix: string,
-  force = false,
+  { force, moveRoot }: { force?: boolean; moveRoot?: boolean },
 ): NextRootPlan {
   const moved: NextRootPlan["moved"] = [];
   const routes: string[] = [];
@@ -147,7 +147,7 @@ export function planNextRootFiles(
         "move the previous backup to a safe location before retrying",
       );
     }
-    if (base === "layout") {
+    if (moveRoot && base === "layout") {
       layout = carryRootLayout(readFileSync(join(root, from), "utf8"));
     }
     moved.push({ from, to });
@@ -166,6 +166,13 @@ export function planNextRootFiles(
         );
       }
     }
+  }
+
+  if (!moveRoot) {
+    throw new CliError(
+      `found existing Next.js roots: ${moved.map(({ from }) => from).join(", ")}`,
+      "review these files and rerun with --move-root to move them into .cmssy-backup/",
+    );
   }
 
   return { moved, layout, routes };

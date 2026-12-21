@@ -359,3 +359,34 @@ export type {
   CmssyWebhookTaxTreatment,
   VerifyCmssyWebhookOptions,
 } from "./verify-webhook";
+
+export {
+  createClient,
+  type Client,
+  type ClientContext,
+} from "./data/resources";
+export {
+  CmssyError,
+  isCmssyError,
+  type ClientOptions,
+  type RequestOptions,
+} from "./data/delivery-runtime";
+export type { ListResult } from "./data/pagination";
+export type { PageItem } from "./data/resource-pages";
+export type {
+  CmssyCommerce,
+  CmssyBuyerPricesOptions,
+  CmssyPublicPricesOptions,
+  CmssyCart,
+  CmssyCartItem,
+  CmssyCartAddItem,
+  CmssyCartUpdateItem,
+  CmssyCheckoutInput,
+  CmssyCheckoutOrder,
+  CmssyProduct,
+  CmssyProductList,
+  CmssyProductListOptions,
+  CmssyProductVariant,
+  CmssyVariantPage,
+  CmssyVariantOptions,
+} from "./data/commerce";
