@@ -1,3 +1,4 @@
+import { isDevelopment } from "../config";
 import {
   resolveApiUrl,
   type CmssyClientConfig,
@@ -20,6 +21,8 @@ export interface RequestOptions {
 export interface ClientOptions extends CmssyClientConfig, RequestOptions {
   locale?: string;
   draftSecret?: string;
+  /** Server-side page overlays in development only. */
+  devToken?: string;
   preview?: boolean;
   fetch?: FetchLike;
 }
@@ -100,7 +103,19 @@ function normalize(error: unknown, signal?: AbortSignal): never {
   );
 }
 
+export type WorkspaceIdentity = Readonly<{
+  id: string;
+  defaultLanguage: string;
+  expires: number;
+}>;
+type ReadOperation<T> = (
+  options: GraphqlRequestOptions,
+  workspaceId: () => Promise<string>,
+) => Promise<T>;
+
 export interface DeliveryRuntime {
+  readonly devToken?: string;
+  snapshot(): WorkspaceIdentity | undefined;
   readonly config: CmssyClientConfig;
   readonly locale?: string;
   readonly previewSecret?: string;
@@ -120,13 +135,13 @@ export interface DeliveryRuntime {
     options?: RequestOptions,
     write?: boolean,
   ): Promise<T>;
-  read<T>(
-    operation: (options: GraphqlRequestOptions) => Promise<T>,
-    options?: RequestOptions,
-  ): Promise<T>;
+  read<T>(operation: ReadOperation<T>, options?: RequestOptions): Promise<T>;
 }
 
-export function createRuntime(input: ClientOptions): DeliveryRuntime {
+export function createRuntime(
+  input: ClientOptions,
+  initial?: WorkspaceIdentity,
+): DeliveryRuntime {
   const { org, workspaceSlug, apiUrl, apiToken, channel, locale } = input;
   if (!org?.trim() || !workspaceSlug?.trim())
     throw new TypeError("cmssy: org and workspaceSlug are required");
@@ -140,14 +155,17 @@ export function createRuntime(input: ClientOptions): DeliveryRuntime {
   const previewSecret = input.preview ? input.draftSecret?.trim() : undefined;
   if (input.preview && !previewSecret)
     throw new TypeError("cmssy: preview needs a draftSecret");
+  const devToken =
+    isDevelopment() && typeof window === "undefined"
+      ? input.devToken?.trim() || undefined
+      : undefined;
   const defaultHeaders = { ...input.headers };
   // Keep the resolved value local to this immutable client. Never cache promises
   // with a caller's signal, member context or failures.
-  let workspace:
-    { id: string; defaultLanguage: string; expires: number } | undefined;
+  let workspace = initial;
   let revision = 0;
   async function read<T>(
-    operation: (options: GraphqlRequestOptions) => Promise<T>,
+    operation: ReadOperation<T>,
     options: RequestOptions = {},
   ) {
     const timeout = options.timeout ?? input.timeout;
@@ -162,6 +180,7 @@ export function createRuntime(input: ClientOptions): DeliveryRuntime {
     headers.delete("x-workspace-id");
     const noStore =
       previewSecret ||
+      devToken ||
       input.cache ||
       options.cache ||
       !headers.keys().next().done;
@@ -182,12 +201,13 @@ export function createRuntime(input: ClientOptions): DeliveryRuntime {
     };
     try {
       signal?.throwIfAborted();
-      const result = await operation({
+      const request: GraphqlRequestOptions = {
         fetch,
         signal,
         retry: options.retry ?? input.retry ?? "interactive",
         public: true,
-      });
+      };
+      const result = await operation(request, () => resolveId(request));
       signal?.throwIfAborted();
       return result;
     } catch (error) {
@@ -268,6 +288,8 @@ export function createRuntime(input: ClientOptions): DeliveryRuntime {
     config,
     locale,
     previewSecret,
+    devToken,
+    snapshot: () => workspace,
     read,
     request,
     identity: (options) => read(identity, options),

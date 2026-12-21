@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createClient,
   isCmssyError,
@@ -74,6 +74,50 @@ function fixture() {
 }
 
 describe("delivery client", () => {
+  it.each(["development", "production", "browser"])(
+    "scopes the dev overlay to server page reads (%s)",
+    async (mode) => {
+      vi.stubEnv("NODE_ENV", mode === "production" ? mode : "development");
+      if (mode === "browser") vi.stubGlobal("window", {});
+      try {
+        const calls: RequestInit[] = [];
+        const fetch: FetchLike = async (_, init) => {
+          calls.push(init);
+          const dev = JSON.parse(init.body).variables.devPreview === true;
+          const data = {
+            public: {
+              siteConfig: { workspaceId: "demo" },
+              page: {
+                get: {
+                  id: "page",
+                  devPreviewApplied: dev,
+                  blocks: [{ id: "draft" }],
+                  publishedBlocks: [{ id: "live" }],
+                },
+              },
+            },
+          };
+          return { ok: true, status: 200, json: async () => ({ data }) };
+        };
+        const cms = createClient({ ...config, fetch, devToken: "cs_dev" });
+        await cms.site.locales();
+        const scoped = cms.with({ locale: "pl" });
+        const page = await scoped.pages.get("/about");
+        const dev = mode === "development";
+        expect(page?.blocks[0]?.id).toBe(dev ? "draft" : "live");
+        expect(calls).toHaveLength(2);
+        expect(new Headers(calls[0]?.headers).has("authorization")).toBe(false);
+        const headers = new Headers(calls[1]?.headers);
+        expect(headers.get("authorization")).toBe(dev ? "Bearer cs_dev" : null);
+        expect(headers.get("x-workspace-id")).toBe(dev ? "demo" : null);
+        if (dev) expect(calls[1]?.cache).toBe("no-store");
+      } finally {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it("binds a workspace and keeps locale and preview on the derived client", async () => {
     const { cms, calls } = fixture();
     const draft = cms.with({
