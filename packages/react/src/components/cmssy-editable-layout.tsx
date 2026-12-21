@@ -73,6 +73,7 @@ export function CmssyEditableLayout({
           block={block}
           locale={locale}
           defaultLocale={defaultLocale}
+          enabledLocales={enabledLocales}
           blockMap={blockMap}
           patchedContent={patches[block.id]}
           resolvedContent={resolvedContent?.[block.id]}

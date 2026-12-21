@@ -63,6 +63,7 @@ export function CmssyBlocks({
           blockMap={blockMap}
           locale={locale}
           defaultLocale={defaultLocale}
+          enabledLocales={enabledLocales}
           context={context}
           editMode={editMode}
           resolvedContent={blockContent?.[block.id]}

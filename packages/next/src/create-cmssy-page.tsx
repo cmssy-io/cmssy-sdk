@@ -203,7 +203,7 @@ function buildCmssyPageRenderer(
       blocksToSchemas(blocks),
       locale,
       defaultLocale,
-      requestOptions,
+      { ...requestOptions, enabledLocales },
     );
     const forms =
       Object.keys(resolvedForms).length > 0 ? resolvedForms : undefined;

@@ -56,7 +56,7 @@ export async function resolveRouteSnapshot(
             blocksToSchemas(blocks),
             slot.locale,
             slot.defaultLocale,
-            { retry, fetch: fetchImpl },
+            { retry, fetch: fetchImpl, enabledLocales: slot.enabledLocales },
           )
         : undefined),
     typeof options.appContext === "function"
