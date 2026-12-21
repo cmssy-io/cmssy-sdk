@@ -176,6 +176,66 @@ describe("site rendering", () => {
     });
   });
 
+  it.each(["relations", "loader"])(
+    "stops cancelled refreshes during %s",
+    async (step) => {
+      const { options } = fixture();
+      const controller = new AbortController();
+      const loader = vi.fn(async () => {
+        if (step === "loader") controller.abort();
+        return "late";
+      });
+      let resolved = false;
+      const site = createSite({
+        ...options,
+        blocks: [
+          defineBlock({
+            type: "feature",
+            props: {
+              pick: fields.relation({ model: "product", multiple: true }),
+            },
+            component: () => null,
+          }),
+        ],
+        loaders: { feature: loader },
+        fetch: async (url, init) => {
+          if (JSON.parse(init.body).query.includes("recordsByIds")) {
+            resolved = true;
+            if (step === "relations") controller.abort();
+            init.signal?.throwIfAborted();
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                data: { public: { model: { recordsByIds: [] } } },
+              }),
+            };
+          }
+          return options.fetch(url, init);
+        },
+      });
+      const token = await mintCmssyEditToken("local", { page: "/about" });
+      const refresh = site.blockData(
+        new Request("https://site.test/api/cmssy/block-data", {
+          method: "POST",
+          signal: controller.signal,
+          headers: { [CMSSY_EDIT_TOKEN_HEADER]: token },
+          body: JSON.stringify({
+            page: { slug: "/about" },
+            locale: "en",
+            defaultLocale: "en",
+            blocks: [
+              { id: "b1", type: "feature", content: { pick: ["record"] } },
+            ],
+          }),
+        }),
+      );
+      await expect(refresh).rejects.toMatchObject({ name: "AbortError" });
+      expect(resolved).toBe(true);
+      expect(loader).toHaveBeenCalledTimes(step === "loader" ? 1 : 0);
+    },
+  );
+
   it("stops a superseded editor refresh during the first batch of forms", async () => {
     const { options } = fixture();
     const controller = new AbortController();

@@ -793,3 +793,27 @@ it("keeps the workspace pinned across form batches if its cache expires", async 
     clearWorkspaceIdCache();
   }
 });
+
+it("can resolve later form batches after a failed workspace lookup", async () => {
+  clearWorkspaceIdCache();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  let lookups = 0;
+  const fetch: FetchLike = async (url, init) => {
+    const id = JSON.parse(init.body).variables.formId;
+    if (id === undefined) {
+      if (++lookups === 1) return { ok: false, status: 503, json: async () => ({}) };
+      return mockFetch({ data: { public: { siteConfig: { workspaceId: "demo" } } } })(url, init);
+    }
+    return mockFetch({ data: { public: { form: { get: { id } } } } })(url, init);
+  };
+  try {
+    const formIds = Array.from({ length: 17 }, (_, i) => String(i));
+    const forms = await resolveForms(config, [], {}, "en", "en", { formIds, fetch, retry: false });
+    expect(Object.keys(forms)).toEqual(formIds.slice(8));
+    expect(lookups).toBe(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+    clearWorkspaceIdCache();
+  }
+});
