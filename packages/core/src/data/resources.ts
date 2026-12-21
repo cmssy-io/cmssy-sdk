@@ -1,6 +1,7 @@
 import { createCommerce } from "./commerce";
 import type { ScopedVariables, VariablesParameter } from "./client";
 import {
+  CmssyError,
   createRuntime,
   type ClientOptions,
   type DeliveryRuntime,
@@ -10,6 +11,9 @@ import {
 import { documentText, type CmssyOperationInput } from "./document";
 import {
   FORM_QUERY,
+  FORM_BY_SLUG_QUERY,
+  FORM_ID_QUERY,
+  type FormSelector,
   SUBMIT_FORM_MUTATION,
   type SubmitFormInput,
 } from "./queries";
@@ -87,19 +91,27 @@ function resources<Models, PageTypes>(runtime: DeliveryRuntime) {
         localesFromSiteConfig(await runtime.settings(options)),
     },
     forms: {
-      async get(formId: string, options?: RequestOptions) {
+      async get(formId: FormSelector, options?: RequestOptions) {
+        if (typeof formId !== "string") {
+          const result = await runtime.execute(FORM_BY_SLUG_QUERY, { slug: formId.slug }, options);
+          return result.public.form.getBySlug;
+        }
         const result = await runtime.execute(FORM_QUERY, { formId }, options);
         return result.public.form.get;
       },
       async submit(
-        formId: string,
+        form: FormSelector,
         data: SubmitFormInput["data"],
         options?: RequestOptions & { website?: string },
       ) {
+        const request = runtime.bind({ ...options, cache: "no-store" });
+        const formId = typeof form === "string" ? form :
+          (await runtime.execute(FORM_ID_QUERY, { slug: form.slug }, request)).public.form.getBySlug?.id;
+        if (!formId) throw new CmssyError("NOT_FOUND", "cmssy: form unavailable");
         const result = await runtime.execute(
           SUBMIT_FORM_MUTATION,
           { formId, input: { data, website: options?.website } },
-          options,
+          request,
         );
         return result.public.form.submit;
       },

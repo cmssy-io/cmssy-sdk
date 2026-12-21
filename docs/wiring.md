@@ -318,16 +318,12 @@ request renders them and they are cached from then on.
 
 ### With `cacheComponents`
 
-`create-next-app` now turns on `cacheComponents`, and Next then refuses
-`revalidate` and `dynamicParams` - every route answers 500. `cmssy init` reads
-`next.config` and, when the flag is on, writes a request-time variant of the two
-catch-alls and their layouts: no segment config, `await connection()` before the
-delivery reads, `instant = false` (and `unstable_instant = false`, its name
-before Next 16.3), and `generateStaticParams` returning `[{ path: [] }]` - Next
-requires one param for a root param, and with every render at request time more
-would only be empty shells. Pages render per request; the
-delivery reads stay in the data cache for an hour and the revalidate webhook
-still expires them.
+With `cacheComponents` enabled, avoid the `revalidate` and `dynamicParams`
+route exports. Both `cmssy init` and `cmssy routes` read `next.config`.
+The generated catch-alls use a Suspense boundary for request-time work and
+`generateStaticParams` supplies a root parameter. This works across Next 16
+versions with different route configuration options. The delivery reads
+stay in the data cache for an hour and the revalidation webhook expires them.
 
 One cost: Next sends the shell before the page decides, so an unknown path
 answers `200` with `<meta name="robots" content="noindex">` instead of `404`.

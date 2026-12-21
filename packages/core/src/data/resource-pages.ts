@@ -12,7 +12,6 @@ import {
 import { typedOperation } from "./document";
 import {
   deliverySort,
-  iterate,
   nextCursor,
   nextPage,
   pageSize,
@@ -21,9 +20,11 @@ import {
 } from "./pagination";
 import { fetchCmssyPageSummaries } from "./page-summaries";
 import type { DataOf, FilterOf, SortKey } from "./resource-records";
+import { pageTree, type TreeOptions, type PageTreeNode } from "./page-tree";
+export type { PageTreeNode } from "./page-tree";
 
 type Text = Record<string, string> | string | null;
-interface Row {
+export interface PageRow {
   id: string;
   slug: string;
   fullSlug: string;
@@ -35,12 +36,11 @@ interface Row {
   customFields:
     { fieldKey: string; value: unknown }[] | Record<string, unknown>;
 }
-interface PageVariables {
+export interface PageVariables {
   workspaceId: string;
   parentSlug?: string;
   pageType?: string;
   limit: number;
-  offset: number;
   search?: string;
   locale?: string;
   sortBy?: "publishedAt_desc" | "order_asc";
@@ -52,13 +52,16 @@ interface PageVariables {
   previewSecret?: string;
   includeDrafts: boolean;
 }
+export interface PageRows {
+  items: PageRow[];
+  total: number;
+  hasMore: boolean;
+  nextCursor?: string | null;
+}
+type PageResponse = { public: { page: { byType: PageRows } } };
 export const PAGES_BY_TYPE_QUERY = typedOperation<
-  {
-    public: {
-      page: { byType: { items: Row[]; hasMore: boolean; total: number } };
-    };
-  },
-  PageVariables
+  PageResponse,
+  PageVariables & { offset: number }
 >(
   `query DeliveryPages($workspaceId:String!, $parentSlug:String, $pageType:String, $limit:Int!, $offset:Int!, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
  public { page { byType(workspaceId:$workspaceId,parentSlug:$parentSlug,pageType:$pageType,limit:$limit,offset:$offset,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
@@ -67,6 +70,35 @@ export const PAGES_BY_TYPE_QUERY = typedOperation<
  } } }
 }`,
 );
+export const PAGES_BY_TYPE_CURSOR_QUERY = typedOperation<
+  PageResponse,
+  PageVariables & { after?: string }
+>(
+  `query DeliveryPagesCursor($workspaceId:String!, $parentSlug:String, $pageType:String, $limit:Int!, $after:String, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
+ public { page { byType(workspaceId:$workspaceId,parentSlug:$parentSlug,pageType:$pageType,limit:$limit,after:$after,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
+ items { id slug fullSlug pageType displayName seoTitle seoDescription publishedAt customFields }
+ total hasMore nextCursor
+ } } }
+}`,
+);
+async function readWindow(
+  runtime: DeliveryRuntime,
+  request: RequestOptions,
+  vars: PageVariables,
+  cursor: boolean,
+  offset: number,
+  after?: string,
+) {
+  const data = cursor
+    ? await runtime.execute(
+        PAGES_BY_TYPE_CURSOR_QUERY,
+        { ...vars, after },
+        request,
+      )
+    : await runtime.execute(PAGES_BY_TYPE_QUERY, { ...vars, offset }, request);
+  return data.public.page.byType;
+}
+
 type PageSort =
   | { publishedAt: "desc"; order?: never }
   | { order: "asc"; publishedAt?: never };
@@ -78,8 +110,11 @@ type PageOptions<T, K extends keyof T & string> = RequestOptions & {
   locale?: string;
   search?: string;
   limit?: number;
-  offset?: number;
 } & (
+    | { pagination?: "offset"; offset?: number; after?: never }
+    | { pagination?: "cursor"; after?: string; offset?: never }
+  ) &
+  (
     | { parent: string; type?: never; filter?: never; sort?: PageSort }
     | {
         type: K;
@@ -94,7 +129,7 @@ type Fields<T, K extends keyof T> = [K] extends [never]
   ? Record<string, unknown>
   : Partial<DataOf<T[K]>>;
 export interface PageItem<F = Record<string, unknown>> extends Omit<
-  Row,
+  PageRow,
   "displayName" | "seoTitle" | "seoDescription" | "customFields"
 > {
   customFields: { fieldKey: string; value: unknown }[];
@@ -112,24 +147,43 @@ function text(value: Text, locale: string | undefined, fallback: string) {
     null
   );
 }
+function pageItem<F>(
+  row: PageRow,
+  locale: string | undefined,
+  fallback: string,
+): PageItem<F> {
+  const customFields = Array.isArray(row.customFields)
+    ? row.customFields
+    : Object.entries(row.customFields).map(([fieldKey, value]) => ({
+        fieldKey,
+        value,
+      }));
+  return {
+    ...row,
+    customFields,
+    displayName: text(row.displayName, locale, fallback) ?? "",
+    seoTitle: text(row.seoTitle, locale, fallback),
+    seoDescription: text(row.seoDescription, locale, fallback),
+    fields: Object.fromEntries(
+      customFields.map((f) => [f.fieldKey, f.value]),
+    ) as F,
+  };
+}
+
 export function createPages<T>(runtime: DeliveryRuntime) {
-  function get(path: string, options: RequestOptions = {}) {
-    return runtime.read(
-      async (o, workspaceId) =>
-        fetchPage(runtime.config, path, {
-          ...o,
-          devToken: runtime.devToken,
-          devPreview: Boolean(runtime.devToken),
-          workspaceId: runtime.devToken ? await workspaceId() : undefined,
-          previewSecret: runtime.previewSecret,
-        }),
-      options,
-    );
-  }
-  async function getById(id: string, options: RequestOptions = {}) {
-    if (runtime.previewSecret)
-      throw new CmssyError("UNSUPPORTED", "cmssy: draft pages require a path");
-    return runtime.read((o) => fetchPageById(runtime.config, id, o), options);
+  function one(read: typeof fetchPageById) {
+    return (value: string, options: RequestOptions = {}) =>
+      runtime.read(
+        async (o, workspaceId) =>
+          read(runtime.config, value, {
+            ...o,
+            devToken: runtime.devToken,
+            devPreview: Boolean(runtime.devToken),
+            workspaceId: runtime.devToken ? await workspaceId() : undefined,
+            previewSecret: runtime.previewSecret,
+          }),
+        options,
+      );
   }
   async function published(
     options: RequestOptions & { limit?: number; after?: string } = {},
@@ -158,7 +212,14 @@ export function createPages<T>(runtime: DeliveryRuntime) {
   async function list<K extends keyof T & string = never>(
     options: PageOptions<T, K>,
   ): Promise<ListResult<PageItem<Fields<T, K>>>> {
-    const { parent, type, offset = 0, search, filter } = options;
+    const { parent, type, offset = 0, search, filter, after } = options;
+    const pagination =
+      options.pagination ?? (after === undefined ? "offset" : "cursor");
+    const cursor = pagination === "cursor";
+    if (cursor ? options.offset !== undefined : after !== undefined)
+      throw new TypeError("cmssy: use either offset or cursor pagination");
+    if (after !== undefined && (typeof after !== "string" || !after.trim()))
+      throw new TypeError("cmssy: after requires a non-empty cursor");
     if (!parent && !type)
       throw new TypeError("cmssy: pages.list requires a parent or type");
     if (!Number.isInteger(offset) || offset < 0)
@@ -188,7 +249,6 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       parentSlug: parent,
       pageType: type,
       locale,
-      offset,
       limit,
       search,
       includeDrafts: !!runtime.previewSecret,
@@ -208,39 +268,73 @@ export function createPages<T>(runtime: DeliveryRuntime) {
     if (sort === "order_asc" || sort === "publishedAt_desc") vars.sortBy = sort;
     else if (custom)
       vars.customFieldSort = { fieldKey: custom[0], direction: custom[1] };
-    const data = await runtime.execute(PAGES_BY_TYPE_QUERY, vars, request);
-    const result = data.public.page.byType;
-    const items = result.items.map((row) => {
-      const customFields = Array.isArray(row.customFields)
-        ? row.customFields
-        : Object.entries(row.customFields).map(([fieldKey, value]) => ({
-            fieldKey,
-            value,
-          }));
-      return {
-        ...row,
-        customFields,
-        displayName:
-          text(row.displayName, locale, site.defaultLanguage ?? "en") ?? "",
-        seoTitle: text(row.seoTitle, locale, site.defaultLanguage ?? "en"),
-        seoDescription: text(
-          row.seoDescription,
-          locale,
-          site.defaultLanguage ?? "en",
-        ),
-        fields: Object.fromEntries(
-          customFields.map((f) => [f.fieldKey, f.value]),
-        ) as Fields<T, K>,
-      };
-    });
-    return nextPage({ ...result, items, nextCursor: null }, () =>
-      list<K>({ ...options, offset: offset + items.length }),
-    );
+    async function read(
+      skip: number,
+      token?: string,
+    ): Promise<ListResult<PageItem<Fields<T, K>>>> {
+      const result = await readWindow(
+        runtime,
+        request,
+        vars,
+        cursor,
+        skip,
+        token,
+      );
+      if (!Array.isArray(result?.items) || typeof result.hasMore !== "boolean")
+        throw new CmssyError("INVALID_RESPONSE", "cmssy: invalid page list");
+      const next =
+        cursor && result.hasMore
+          ? nextCursor(result.nextCursor ?? null, token)
+          : null;
+      const items = result.items.map((row) =>
+        pageItem<Fields<T, K>>(row, locale, site.defaultLanguage ?? "en"),
+      );
+      return nextPage({ ...result, items, nextCursor: next }, async () => {
+        if (next !== null) return read(0, next);
+        if (skip + items.length > 10000)
+          throw new CmssyError(
+            "PAGINATION_ERROR",
+            "cmssy: narrow the page query before offset 10000",
+          );
+        return read(skip + items.length);
+      });
+    }
+    return read(offset, after);
   }
-  function all<K extends keyof T & string = never>(options: PageOptions<T, K>) {
-    return iterate(() => list<K>(options));
+
+  async function* all<K extends keyof T & string = never>(
+    options: PageOptions<T, K>,
+  ) {
+    const seen = new Set<string>();
+    if (options.after) seen.add(options.after);
+    let result: ListResult<PageItem<Fields<T, K>>> | null = await list(options);
+    while (result) {
+      if (result.nextCursor) {
+        if (seen.has(result.nextCursor))
+          throw new CmssyError(
+            "PAGINATION_ERROR",
+            "cmssy: repeated page cursor",
+          );
+        seen.add(result.nextCursor);
+      }
+      yield* result.items;
+      result = await result.next();
+    }
   }
-  return { get, getById, list, iterate: all, published };
+
+  function tree<K extends keyof T & string = never>(
+    options: TreeOptions<K>,
+  ): Promise<PageTreeNode<Fields<T, K>>[]> {
+    return pageTree<Fields<T, K>>(runtime, options, readWindow, pageItem);
+  }
+  return {
+    get: one(fetchPage),
+    getById: one(fetchPageById),
+    list,
+    iterate: all,
+    published,
+    tree,
+  };
 }
 export function createLayouts(runtime: DeliveryRuntime) {
   return {

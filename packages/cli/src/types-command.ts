@@ -32,7 +32,7 @@ export const SITE_CONFIG_QUERY = `query CliSiteConfig($workspaceSlug: String!) {
 
 const DEFINITIONS_PAGE = 4;
 
-export const DEFINITIONS_QUERY = `query CliModelDefinitions($workspaceId: String!, $limit: Int!, $offset: Int!) {
+export const LEGACY_DEFINITIONS_QUERY = `query CliModelDefinitions($workspaceId: String!, $limit: Int!, $offset: Int!) {
   public {
     model {
       definitions(workspaceId: $workspaceId, limit: $limit, offset: $offset) {
@@ -46,6 +46,20 @@ export const DEFINITIONS_QUERY = `query CliModelDefinitions($workspaceId: String
     }
   }
 }`;
+
+const CAPABILITIES = "filterable sortable";
+export const DEFINITIONS_QUERY = LEGACY_DEFINITIONS_QUERY.replace(
+  PROPERTY_FIELD_SELECTION, `${PROPERTY_FIELD_SELECTION} ${CAPABILITIES}`,
+);
+
+function olderSchema(error: unknown): boolean {
+  if (!(error instanceof CliError) || !error.fix) return false;
+  if (error.message !== "the delivery API rejected the query" &&
+      error.message !== "the delivery API answered 400") return false;
+  return error.fix.split("; ").every(message =>
+    /^Cannot query field "(?:filterable|sortable)" on type "/.test(message),
+  );
+}
 
 export interface TypesOptions {
   out?: string;
@@ -511,13 +525,16 @@ async function readDefinitions(
   workspaceId: string,
 ): Promise<ModelDefinition[]> {
   const models: ModelDefinition[] = [];
+  let query = DEFINITIONS_QUERY;
   for (let offset = 0; ; offset += DEFINITIONS_PAGE) {
-    const result = await request<{
+    const read = () => request<{
       public: { model: { definitions: ModelDefinition[] } };
-    }>(deps, endpoint, DEFINITIONS_QUERY, {
-      workspaceId,
-      limit: DEFINITIONS_PAGE,
-      offset,
+    }>(deps, endpoint, query, { workspaceId, limit: DEFINITIONS_PAGE, offset });
+    const result = await read().catch((error: unknown) => {
+      if (offset !== 0 || !olderSchema(error)) throw error;
+      deps.log("cmssy: older delivery schema - using conservative filter and sort types");
+      query = LEGACY_DEFINITIONS_QUERY;
+      return read();
     });
     const page = result.public.model.definitions;
     models.push(...page);

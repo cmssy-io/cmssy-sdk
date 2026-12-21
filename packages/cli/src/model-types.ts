@@ -12,6 +12,8 @@ export interface ModelFieldDefinition {
   type: string;
   required?: boolean | null;
   localized?: boolean | null;
+  filterable?: boolean | null;
+  sortable?: boolean | null;
   multiple?: boolean | null;
   hidden?: boolean | null;
   options?: ModelFieldOption[] | null;
@@ -225,21 +227,20 @@ function contract(
   for (const field of fields) {
     const key = propertyKey(field.key);
     if (!page && field.key === "status") continue;
-    if (field.type === "relation" || field.itemType === "relation") {
-      const target = field.relationTo;
-      if (target?.startsWith("model:")) {
-        filters.push(`${key}?: string;`);
-        if (!page) relations.push(`${key}: ${JSON.stringify(target.slice(6))};`);
-      }
-      continue;
+    const relation = field.type === "relation" || field.itemType === "relation";
+    const target = relation && field.relationTo?.startsWith("model:")
+      ? field.relationTo.slice(6) : undefined;
+    if (target && !page) relations.push(`${key}: ${JSON.stringify(target)};`);
+
+    // Older servers omit field flags and inventory roles. Keep the conservative
+    // v20.0 rules only for those fields, independently of relation population.
+    const ambiguous = field.type === "number" && model.productRoles && field.key !== model.productRoles.price;
+    const scalar = (TEXTUAL.has(field.type) || COMPARABLE.has(field.type)) &&
+      !ambiguous && !(page && field.localized);
+    if (field.filterable ?? (target || scalar)) {
+      filters.push(`${key}?: ${relation ? "string" : scalarType(field)};`);
     }
-    if (!TEXTUAL.has(field.type) && !COMPARABLE.has(field.type)) continue;
-    // The delivery SDL omits the inventory role. Any other numeric product
-    // field could be the rewritten stock quantity, which rejects filters/sorts.
-    if (field.type === "number" && model.productRoles && field.key !== model.productRoles.price) continue;
-    if (page && field.localized) continue;
-    filters.push(`${key}?: ${scalarType(field)};`);
-    if (!localized.has(field.key)) sorts.add(field.key);
+    if (field.sortable ?? (scalar && !localized.has(field.key))) sorts.add(field.key);
   }
 
   return [

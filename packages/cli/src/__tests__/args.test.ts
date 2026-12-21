@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { flagValue, hasFlag } from "../args";
+import { flagValue, hasFlag, routesArgs, doctorArgs } from "../args";
 
 describe("flagValue", () => {
   it("reads --flag value and --flag=value", () => {
@@ -24,5 +24,23 @@ describe("flagValue", () => {
   it("hasFlag", () => {
     expect(hasFlag(["--dry-run"], "--dry-run")).toBe(true);
     expect(hasFlag([], "--dry-run")).toBe(false);
+  });
+});
+
+describe("routes and doctor flags", () => {
+  it("rejects misspelled safety flags before writes or network calls", () => {
+    expect(() => routesArgs(["--dryrun"])).toThrow(/--dryrun/);
+    expect(() => doctorArgs(["--off-line"])).toThrow(/--off-line/);
+  });
+
+  it("supports dry runs in a subdirectory and offline checks", () => {
+    expect(routesArgs(["--dir=web", "--dry-run"])).toMatchObject({
+      dir: "web",
+      dryRun: true,
+    });
+    expect(doctorArgs(["--dir", "web", "--offline"])).toMatchObject({
+      dir: "web",
+      offline: true,
+    });
   });
 });

@@ -1,18 +1,23 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { connection } from "next/server";
 import { resolveCmssyLocale } from "@cmssy/core";
 import { cmssy } from "@/cmssy.config";
 import { SiteProviders } from "@/cmssy/site-providers";
-
-export const instant = false;
-export const unstable_instant = false;
 
 type LayoutProps = {
   children: ReactNode;
   params: Promise<{ path?: string[] }>;
 };
 
-export default async function RootLayout({ children, params }: LayoutProps) {
+export default function RootLayout(props: LayoutProps) {
+  return (
+    <Suspense fallback={<html><body aria-busy="true" /></html>}>
+      <RequestLayout {...props} />
+    </Suspense>
+  );
+}
+
+async function RequestLayout({ children, params }: LayoutProps) {
   await connection();
   const { path } = await params;
   const locale = await resolveCmssyLocale(cmssy, path);

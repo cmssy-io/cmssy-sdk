@@ -6,6 +6,19 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.1.0
+
+Update the SDK packages together and rerun `cmssy types`. Existing IDs,
+offsets and default translation behavior still work. Deploy the new delivery
+schema before upgrading clients that submit forms or use the new reads.
+
+- Use [page trees, localized relations and raw translations](docs/reference/client.md)
+  without hand-written pagination or language fallback.
+- Preview a page by ID, look up forms by slug and render field errors.
+- Quote a quantity in the shopper's channel without changing the cart.
+- Run [routes and doctor](docs/cli.md) on an existing app. Assign a stable
+  `--integration` key to each app sharing a workspace when syncing manifests.
+
 ## 20.0.1
 
 Update the SDK packages together. No code changes are required. The editor

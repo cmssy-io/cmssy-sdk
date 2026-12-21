@@ -201,6 +201,18 @@ export async function setPreviewUrl(
   );
 }
 
+export const REPORT_INTEGRATION_MUTATION = `mutation CliReportIntegration(
+  $manifestHash: String!, $key: String!, $sdkVersion: String!,
+  $framework: String!, $frameworkVersion: String
+) {
+  blockManifest {
+    reportIntegration(
+      manifestHash: $manifestHash, key: $key, sdkVersion: $sdkVersion,
+      framework: $framework, frameworkVersion: $frameworkVersion
+    )
+  }
+}`;
+
 export const BLOCK_MANIFEST_HASH_QUERY = `query CliBlockManifestHash {
   blockManifest {
     get {

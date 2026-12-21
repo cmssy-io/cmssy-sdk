@@ -1,0 +1,25 @@
+---
+import { site } from "../../cmssy/site.server";
+import SiteEditor from "../../cmssy/SiteEditor";
+
+export const prerender = false;
+const route = await site.resolve(Astro);
+if (!route?.edit) return new Response("Not found", { status: 404 });
+const {
+  page, layouts, pageContext, locale, defaultLocale, enabledLocales, path,
+  blockData, blockContent, layoutData, regions, forms, appContext, edit,
+} = route;
+---
+
+<html lang={locale}>
+  <head><meta charset="utf-8" /></head>
+  <body>
+    <SiteEditor
+      client:load
+      data={{
+        page, layouts, pageContext, locale, defaultLocale, enabledLocales, path,
+        blockData, blockContent, layoutData, regions, forms, appContext, edit,
+      }}
+    />
+  </body>
+</html>

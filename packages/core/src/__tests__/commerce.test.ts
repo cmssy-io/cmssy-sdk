@@ -282,6 +282,26 @@ describe("commerce.prices", () => {
 });
 
 describe("commerce.cart", () => {
+  it("quotes the shopper's quantity and currency without a cart write or a cached price", async () => {
+    const quote = {
+      workspaceId: "w1", channel: "retail", recordId: "p1",
+      variantKey: "size=L", quantity: 5, currency: "PLN", unitPrice: 350,
+      subtotal: 1750, tierMinQty: 5, pricesIncludeTax: true, memberPriceContext: true,
+    };
+    const { client, calls } = shop(() => ({ cart: { quote } }));
+    const input = { recordId: "p1", quantity: 5, currency: "PLN", variantSelections: { size: "L" } };
+    const result = await client.commerce.cart.quote(input, { headers: { "x-shopper": "guest-1" } });
+    expect(result).toEqual(quote);
+    expectTypeOf(result.tierMinQty).toEqualTypeOf<number | null>();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      name: "CommerceCartQuote", cache: "no-store",
+      headers: { "x-shopper": "guest-1" },
+      variables: { ...input, workspaceId: "w1", channel: "retail" },
+    });
+    expect(getOperationAST(parse(calls[0]!.query))?.operation).toBe("query");
+  });
+
   it("uses the session, injects scope into input and top-level variables, and keeps checkout confirmation", async () => {
     const { client, calls } = shop(({ name }) => {
       const key: Record<string, string> = {

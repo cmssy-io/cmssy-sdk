@@ -1,4 +1,4 @@
-import { RECORDS_BY_IDS_QUERY } from "./block-content";
+import { RECORDS_BY_IDS_QUERY, type RecordsByIdsResult, type RecordsByIdsVariables } from "./block-content";
 import {
   CmssyError,
   type DeliveryRuntime,
@@ -9,6 +9,7 @@ import {
   MODEL_RECORDS_QUERY,
   type CmssyModelRecord,
   type ModelRecordsVariables,
+  type ModelRecordsResult,
 } from "./queries";
 import {
   deliverySort,
@@ -47,25 +48,35 @@ type RelationKey<M> = [Relations<M>] extends [never]
   ? never
   : keyof Relations<M> & string;
 type PopulatedData<M> = M extends { populatedData: infer D } ? D : DataOf<M>;
-type Related<Models, Slug> = Pick<
+export type RecordTranslations = "legacy" | "localized" | "raw";
+type RawData<M> = M extends { populatedData: infer D }
+  ? D
+  : { [K in keyof DataOf<M>]: unknown };
+type RootData<M, T> = T extends "raw" ? RawData<M> : DataOf<M>;
+type RelationData<M, T> = T extends "localized" ? DataOf<M>
+  : T extends "raw" ? RawData<M> : PopulatedData<M>;
+type Related<Models, Slug, T> = Pick<
   CmssyModelRecord<
     Slug extends keyof Models
-      ? PopulatedData<Models[Slug]>
+      ? RelationData<Models[Slug], T>
       : Record<string, unknown>
   >,
   "id" | "data" | "status" | "createdAt"
 >;
-type Selected<Models, M, P> = CmssyModelRecord<{
-  [K in keyof DataOf<M>]: K extends P & keyof Relations<M>
-    ? NonNullable<DataOf<M>[K]> extends readonly unknown[]
-      ? Related<Models, Relations<M>[K]>[]
-      : Related<Models, Relations<M>[K]> | null
-    : DataOf<M>[K];
+type Selected<Models, M, P, T> = CmssyModelRecord<{
+  [K in keyof RootData<M, T>]: K extends P & keyof Relations<M>
+    ? K extends keyof DataOf<M>
+      ? NonNullable<DataOf<M>[K]> extends readonly unknown[]
+        ? Related<Models, Relations<M>[K], T>[]
+        : Related<Models, Relations<M>[K], T> | null
+      : never
+    : RootData<M, T>[K];
 }>;
-type Options<M, P> = RequestOptions & {
+type Options<M, P, T = RecordTranslations> = RequestOptions & {
   filter?: FilterOf<M>;
   sort?: Sort<SortKey<M> | "status" | "createdAt" | "updatedAt">;
   locale?: string;
+  translations?: T;
   populate?: readonly P[];
 };
 type Window = { limit?: number } & (
@@ -85,6 +96,35 @@ export const SINGLE_RECORD_QUERY = typedOperation<
   public { model {
     records(workspaceId:$workspaceId,modelSlug:$modelSlug,limit:1,filter:$filter,sort:$sort,locale:$locale,populate:$populate,previewSecret:$previewSecret) {
       items { id modelId data status createdAt updatedAt }
+    }
+  } }
+}`);
+
+type TranslationVariables = { translations: "RAW" | "LOCALIZED" };
+function translationMode(mode?: RecordTranslations): TranslationVariables["translations"] | undefined {
+  if (mode === "raw") return "RAW";
+  if (mode === "localized") return "LOCALIZED";
+  return undefined;
+}
+
+// Keep legacy documents valid on servers without RecordTranslationMode.
+export const TRANSLATED_RECORDS_QUERY = typedOperation<
+  ModelRecordsResult, ModelRecordsVariables & TranslationVariables
+>(`query TranslatedRecords($workspaceId:String!, $modelSlug:String!, $filter:JSON, $sort:String, $locale:String, $populate:[String!], $previewSecret:String, $translations:RecordTranslationMode!, $limit:Int, $offset:Int, $after:String){
+  public { model {
+    records(workspaceId:$workspaceId,modelSlug:$modelSlug,limit:$limit,offset:$offset,after:$after,filter:$filter,sort:$sort,locale:$locale,populate:$populate,previewSecret:$previewSecret,translations:$translations) {
+      items { id modelId data status createdAt updatedAt }
+      total hasMore nextCursor
+    }
+  } }
+}`);
+
+export const TRANSLATED_RECORDS_BY_IDS_QUERY = typedOperation<
+  RecordsByIdsResult, RecordsByIdsVariables & TranslationVariables
+>(`query TranslatedRecordsByIds($workspaceId:String!, $ids:[String!]!, $locale:String, $previewSecret:String, $translations:RecordTranslationMode!) {
+  public { model {
+    recordsByIds(workspaceId:$workspaceId,ids:$ids,locale:$locale,previewSecret:$previewSecret,translations:$translations) {
+      id modelId data status createdAt updatedAt
     }
   } }
 }`);
@@ -124,26 +164,26 @@ export async function modelIdentity(
 }
 
 export function createRecords<Models>(runtime: DeliveryRuntime) {
-  async function get<S extends keyof Models & string>(
+  async function get<S extends keyof Models & string, T extends RecordTranslations = "legacy">(
     model: S,
     id: string,
-    options: RequestOptions & { locale?: string } = {},
-  ): Promise<CmssyModelRecord<DataOf<Models[S]>> | null> {
-    const data = await runtime.execute(
-      RECORDS_BY_IDS_QUERY,
-      {
-        ids: [id],
-        locale: options.locale ?? runtime.locale,
-        previewSecret: runtime.previewSecret,
-      },
-      options,
-    );
+    options: RequestOptions & { locale?: string; translations?: T } = {},
+  ): Promise<CmssyModelRecord<RootData<Models[S], T>> | null> {
+    const translations = translationMode(options.translations);
+    const variables = {
+      ids: [id],
+      locale: options.locale ?? runtime.locale,
+      previewSecret: runtime.previewSecret,
+    };
+    const data = translations
+      ? await runtime.execute(TRANSLATED_RECORDS_BY_IDS_QUERY, { ...variables, translations }, options)
+      : await runtime.execute(RECORDS_BY_IDS_QUERY, variables, options);
     const record = data.public.model.recordsByIds[0];
     if (!record) return null;
     // IDs can reference any model. Never type a different model as the requested one.
     const match = await modelIdentity(runtime, record.modelId, options);
     return match?.slug === model
-      ? (record as CmssyModelRecord<DataOf<Models[S]>>)
+      ? (record as CmssyModelRecord<RootData<Models[S], T>>)
       : null;
   }
 
@@ -163,10 +203,11 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
   async function list<
     S extends keyof Models & string,
     P extends RelationKey<Models[S]> = never,
+    T extends RecordTranslations = "legacy",
   >(
     model: S,
-    options: Options<Models[S], P> & Window = {},
-  ): Promise<ListResult<Selected<Models, Models[S], P>>> {
+    options: Options<Models[S], P, T> & Window = {},
+  ): Promise<ListResult<Selected<Models, Models[S], P, T>>> {
     const { after, offset } = options;
     const variables = {
       ...selectors<Models[S], P>(model, options),
@@ -174,12 +215,15 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
       offset,
       limit: pageSize(options.limit),
     };
-    const data = await runtime.execute(MODEL_RECORDS_QUERY, variables, options);
+    const translations = translationMode(options.translations);
+    const data = translations
+      ? await runtime.execute(TRANSLATED_RECORDS_QUERY, { ...variables, translations }, options)
+      : await runtime.execute(MODEL_RECORDS_QUERY, variables, options);
     const result = data.public.model.records;
     return nextPage(
-      { ...result, items: result.items as Selected<Models, Models[S], P>[] },
+      { ...result, items: result.items as Selected<Models, Models[S], P, T>[] },
       () =>
-        list<S, P>(model, {
+        list<S, P, T>(model, {
           ...options,
           offset: undefined,
           after: nextCursor(result.nextCursor, after),
@@ -189,7 +233,12 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
   async function findOne<
     S extends keyof Models & string,
     P extends RelationKey<Models[S]> = never,
-  >(model: S, options: Options<Models[S], P> = {}) {
+    T extends RecordTranslations = "legacy",
+  >(model: S, options: Options<Models[S], P, T> = {}): Promise<Selected<Models, Models[S], P, T> | null> {
+    if (translationMode(options.translations)) {
+      const first = await list<S, P, T>(model, { ...options, limit: 1 });
+      return first.items[0] ?? null;
+    }
     const data = await runtime.execute(
       SINGLE_RECORD_QUERY,
       selectors<Models[S], P>(model, options),
@@ -197,14 +246,15 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
     );
     return (
       (data.public.model.records.items[0] as
-        Selected<Models, Models[S], P> | undefined) ?? null
+        Selected<Models, Models[S], P, T> | undefined) ?? null
     );
   }
   function all<
     S extends keyof Models & string,
     P extends RelationKey<Models[S]> = never,
-  >(model: S, options: Options<Models[S], P> & Window = {}) {
-    return iterate(() => list<S, P>(model, options));
+    T extends RecordTranslations = "legacy",
+  >(model: S, options: Options<Models[S], P, T> & Window = {}) {
+    return iterate(() => list<S, P, T>(model, options));
   }
   return { get, list, findOne, iterate: all };
 }

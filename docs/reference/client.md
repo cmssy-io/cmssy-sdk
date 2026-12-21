@@ -54,8 +54,8 @@ Run [`cmssy types`](../cli.md#cmssy-types-cmssycli) with `CMSSY_ORG_SLUG` and
 a server-side `CMSSY_API_TOKEN` with `PAGE_TYPES_VIEW` in the same workspace.
 
 ```bash
-npx @cmssy/cli@20.0.0 types --include-pages
-npx @cmssy/cli@20.0.0 types --include-pages --check
+npx @cmssy/cli@20.1.0 types --include-pages
+npx @cmssy/cli@20.1.0 types --include-pages --check
 ```
 
 This example assumes a `product` model with a `slug`, translated `title`,
@@ -95,15 +95,18 @@ export async function featuredWork() {
 strings and individual data fields are `unknown`. Type generation checks calls
 at compile time. It does not validate JSON at runtime.
 
-- Record filters use field equality. Select values are checked against the
-  configured options. Sort by one field. Localized text, media, objects and
-  relations are excluded from generated sort keys. The public schema omits
-  the inventory role, so numeric product fields other than the declared price
-  are conservatively excluded from generated filters and sorts.
-- Record text is resolved for the requested locale. Relations hold IDs unless
-  populated. A populated single relation can be `null` and translated fields
-  on related records can still be language maps. Page custom fields can also
-  contain language maps.
+- Run `cmssy types` after changing delivery permissions. Generated filters
+  and single-field sorts use the public schema's independent `filterable`
+  and `sortable` flags. An older backend gets conservative types and a CLI
+  warning. A product's inventory field can differ from other numeric fields.
+- Without `populate`, relations are IDs. A populated single relation may be
+  `null`. By default, the root record uses the requested locale and related
+  records keep their stored translations. For a product card use
+  `{ locale: "pl", translations: "localized", populate: ["category"] }` to
+  resolve both levels with the workspace fallback. For a translation audit,
+  `shop.records.get("product", id, { translations: "raw" })` preserves
+  language maps with missing and empty entries. Older scalar values may
+  still be strings or null. Page custom fields keep their own format.
 - `records.get(model, id)` checks that the returned ID belongs to that model.
   Use `findOne` for a field lookup. Both return `null` for a missing match.
 
@@ -123,11 +126,47 @@ for await (const post of cms.pages.iterate({ parent: "/blog", limit: 25 })) {
 
 Use `next()` in memory. Return serializable items and paging data across a
 server boundary. Published summaries and records support cursors. Lists by
-parent or type advance by offset, so `nextCursor` can be `null` while
+parent or type accept `pagination: "cursor"` and resume with `after`.
+They default to offset for existing apps, so `nextCursor` can be `null` while
 `hasMore` is true. Use at most 50 items for page, model or product lists and
 100 for published summaries. For route-set verification while prerendering,
 keep [`fetchAllCmssyPageSummaries`](delivery-api.md#published-pages) with
 `verifyRoutes: true`.
+
+## Navigation and form errors
+
+```ts
+const sections = await cms.pages.tree({
+  parent: "/docs", locale: "pl", depth: 2, maxNodes: 200,
+});
+const links = sections.map(section => ({
+  href: section.fullSlug,
+  label: section.displayName,
+  children: section.children,
+}));
+
+const form = await cms.forms.get({ slug: "contact" });
+if (form) {
+  const result = await cms.forms.submit(form.id, { email: "" });
+  if (!result.success) {
+    for (const error of result.fieldErrors) {
+      console.log(error.fieldId, error.name, error.code, error.message);
+    }
+    // Keep result.message for failures that belong to the form as a whole.
+  }
+}
+```
+
+`tree` follows cursors in editorial order. Depth defaults to one level
+(maximum eight). `limit` caps each parent's children. The overall bound
+defaults to 200 nodes and cannot exceed 1000. Exceeding it raises
+`PAGINATION_ERROR`. For an older backend, select `pagination: "offset"`.
+Use `section.translations` for the stored title and SEO translations.
+
+A string always identifies a form by ID. Passing `{ slug: "contact" }` to
+`submit` resolves the published ID first and throws `NOT_FOUND` if missing.
+Pass the ID directly when rendering already loaded the form. Submissions
+are never retried automatically.
 
 ## Load a product and add it to a cart
 
@@ -158,6 +197,14 @@ Create the shopper transport per request. Your app supplies the session cookie
 and returns upstream `Set-Cookie` headers to that shopper. The SDK keeps no
 cart session. Read the current cart with `cart.get()`, change a line with
 `cart.updateItem(itemId, { quantity })` or remove it with `cart.removeItem(itemId)`.
+For a quantity selector, call
+`cart.quote({ recordId, quantity: 5, variantSelections, currency: "PLN" })`
+on the same per-request client. Currency is an optional assertion. This
+read uses the active channel and shopper without opening a cart or reserving
+stock. `unitPrice` and `subtotal` are in minor units. `tierMinQty` identifies
+the quantity break. Check `pricesIncludeTax` before labeling the estimate.
+Cart discounts, shipping and checkout adjustments are separate.
+
 Call `cart.checkout({ customerEmail, expectedTotal })` on explicit confirmation,
 using the displayed `totalGross` as `expectedTotal`.
 
@@ -170,8 +217,8 @@ optional `variantKey`. Keep withheld prices distinct from zero.
 ## Preview, failures and custom operations
 
 On the server, after validating preview access, derive a client with
-`cms.with({ preview: true, draftSecret, locale })`. Draft page reads require
-a path. `pages.getById` and `pages.published` reject preview. Keep secrets
+`cms.with({ preview: true, draftSecret, locale })`. Use `pages.get(path)` or
+`pages.getById(id)` for a draft. `pages.published` rejects preview. Keep secrets
 out of browser code and never share preview responses with public requests.
 
 ```ts

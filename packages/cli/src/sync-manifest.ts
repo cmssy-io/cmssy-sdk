@@ -18,6 +18,7 @@ import {
   type CliWorkspace,
 } from "./admin-client";
 import { loadEnvFiles } from "./env-load";
+import { integrationKey, reportIntegration } from "./integration";
 import {
   findFrameworkStubValues,
   loadSiteModule,
@@ -39,12 +40,16 @@ const CONFIG_CANDIDATES = [
   "src/cmssy.config.ts",
   "src/cmssy.config.mts",
   "app/cmssy.config.ts",
+  "cmssy/config.ts",
+  "src/cmssy/config.ts",
+  "app/cmssy/config.ts",
 ];
 
 export const SYNC_MANIFEST_USAGE = [
   "  cmssy sync-manifest [--blocks <path>] [--config <path>] [--token <cs_...>]",
   "                      [--org <slug>] [--workspace <slug>] [--dry-run]",
-  "                      [--allow-lossy] [--allow-removals] [--help]",
+  "                      [--integration <key>] [--allow-lossy] [--allow-removals] [--help]",
+  "  Use a stable --integration key per site sharing a workspace (default: default).",
 ];
 
 export interface SyncManifestOptions {
@@ -57,6 +62,7 @@ export interface SyncManifestOptions {
   dryRun?: boolean;
   allowLossy?: boolean;
   allowRemovals?: boolean;
+  integration?: string;
 }
 
 export interface SyncManifestDeps {
@@ -364,6 +370,7 @@ export async function runSyncManifest(
     return 0;
   }
   try {
+    const key = integrationKey(options.integration);
     loadEnvFiles(deps.cwd, deps.env);
     const collected = await collectManifest(options, deps);
     const { manifest } = collected;
@@ -425,6 +432,9 @@ export async function runSyncManifest(
       );
       for (const line of describe(manifest)) deps.log(line);
       deps.log(`  manifest ${impact.hash.slice(0, 12)}`);
+      if (!options.dryRun && impact.hash === impact.activeHash) {
+        await reportIntegration(deps, scoped, key, impact.hash);
+      }
       return 0;
     }
 
@@ -474,6 +484,11 @@ export async function runSyncManifest(
       }
       throw error;
     }
+    if (saved.hash !== impact.hash) {
+      deps.log("cmssy: saved manifest is not active - skipped integration report");
+      return 0;
+    }
+    await reportIntegration(deps, scoped, key, saved.hash);
     deps.log(`cmssy: pushed ${count} to ${org}/${slug}`);
     deps.log(
       `  manifest ${saved.hash.slice(0, 12)} - updated ${saved.updatedAt}`,

@@ -28,6 +28,7 @@ import {
   formatResult,
 } from "./format";
 import type { SiteModuleLoader } from "./site-modules";
+import { integrationKey, reportIntegration } from "./integration";
 import { collectManifest, hasBlocksModule } from "./sync-manifest";
 
 const MANIFEST_KEPT =
@@ -37,6 +38,7 @@ export interface LinkOptions {
   token?: string;
   workspace?: string;
   previewUrl?: string;
+  integration?: string;
 }
 
 export interface LinkDeps {
@@ -239,6 +241,7 @@ async function pushBlockManifest(
   workspace: CliWorkspace,
   admin: AdminRequestOptions,
   deps: LinkDeps,
+  key: string,
 ): Promise<PreflightResult | null> {
   if (!hasBlocksModule(deps.cwd)) return null;
   const scoped = { ...admin, workspaceId: workspace.id };
@@ -250,7 +253,8 @@ async function pushBlockManifest(
       };
     }
     const { manifest, blocksPath } = await collectManifest({}, deps);
-    await saveBlockManifest(manifest, scoped, { onlyIfAbsent: true });
+    const saved = await saveBlockManifest(manifest, scoped, { onlyIfAbsent: true });
+    await reportIntegration(deps, scoped, key, saved.hash);
     const count = manifest.blocks.length;
     return {
       status: "ok",
@@ -284,6 +288,7 @@ export async function runLink(
 ): Promise<number> {
   const { cwd, env, log } = deps;
   try {
+    const key = integrationKey(options.integration);
     loadEnvFiles(cwd, env);
     const token = resolveToken(options, deps);
     const admin: AdminRequestOptions = {
@@ -359,7 +364,7 @@ export async function runLink(
       }),
     );
 
-    const manifestResult = await pushBlockManifest(workspace, admin, deps);
+    const manifestResult = await pushBlockManifest(workspace, admin, deps, key);
     if (manifestResult) log(formatResult(manifestResult));
 
     const preflight: PreflightConfig = {

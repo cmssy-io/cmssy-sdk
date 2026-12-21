@@ -141,6 +141,34 @@ function makeDeps(
 }
 
 describe("runTypes", () => {
+  it("uses independent public field capabilities even on product numbers", async () => {
+    const fields = [
+      { key: "quantity", type: "number", filterable: false, sortable: false },
+      { key: "weight", type: "number", filterable: true, sortable: false },
+      { key: "rank", type: "number", filterable: false, sortable: true },
+      { key: "secret", type: "text", filterable: false, sortable: false },
+    ];
+    const { deps, cwd, calls } = makeDeps({ definitions: { data: { public: { model: {
+      definitions: [{ slug: "item", productRoles: { price: "price" }, fields }],
+    } } } } });
+    expect(await runTypes({ noOperations: true }, deps)).toBe(0);
+    expect(calls.at(-1)?.body.query).toMatch(/filterable\s+sortable/);
+    const source = readFileSync(join(cwd, "cmssy/models.ts"), "utf8");
+    expect(source).toContain("filter: { status?: string; weight?: number; }");
+    expect(source).toContain('sort: "createdAt" | "updatedAt" | "status" | "rank";');
+  });
+
+  it("retries definitions without capabilities only for older schemas", async () => {
+    let runs = 0;
+    const { deps, calls, lines } = makeDeps({ definitions: () => ++runs === 1
+      ? { errors: [{ message: 'Cannot query field "filterable" on type "PropertyField".' }] }
+      : { data: { public: { model: { definitions: MODELS } } } } });
+    expect(await runTypes({ noOperations: true }, deps)).toBe(0);
+    expect(calls.at(-2)?.body.query).toContain("filterable");
+    expect(calls.at(-1)?.body.query).not.toContain("filterable");
+    expect(lines.join(" ")).toContain("older");
+  });
+
   it("only sends admin credentials to pageType.list and checks page drift without writes", async () => {
     const pages = [{ slug: "blog", fields: [
       { key: "author", type: "text" },
