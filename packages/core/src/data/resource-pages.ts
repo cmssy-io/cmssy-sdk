@@ -12,9 +12,11 @@ import {
 import { typedOperation } from "./document";
 import {
   deliverySort,
+  iterate,
   nextCursor,
   nextPage,
   pageSize,
+  type IterationOptions,
   type ListResult,
   type Sort,
 } from "./pagination";
@@ -302,24 +304,10 @@ export function createPages<T>(runtime: DeliveryRuntime) {
     return read(offset, after);
   }
 
-  async function* all<K extends keyof T & string = never>(
-    options: PageOptions<T, K>,
+  function all<K extends keyof T & string = never>(
+    options: PageOptions<T, K> & IterationOptions,
   ) {
-    const seen = new Set<string>();
-    if (options.after) seen.add(options.after);
-    let result: ListResult<PageItem<Fields<T, K>>> | null = await list(options);
-    while (result) {
-      if (result.nextCursor) {
-        if (seen.has(result.nextCursor))
-          throw new CmssyError(
-            "PAGINATION_ERROR",
-            "cmssy: repeated page cursor",
-          );
-        seen.add(result.nextCursor);
-      }
-      yield* result.items;
-      result = await result.next();
-    }
+    return iterate(options, list<K>, options.pagination !== "cursor" && options.after === undefined);
   }
 
   function tree<K extends keyof T & string = never>(

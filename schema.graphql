@@ -96,7 +96,12 @@ enum AccountOrderScope {
 
 type AccountQueries {
   """
-  A product listing ordered, filtered and paged by the signed-in member's own price - their price list applied, else the catalogue price. Rows are prices only: read the records themselves from the cached, anonymous catalogue (public.model.recordsByIds). A variant product is priced from its lowest variant. filter, stockState, sku and locale work as on public.model.records; a listing that matches more than 2000 products is refused - narrow it with filter. Never cache the response for another visitor.
+  One page of sellable products. Apply pricing, filters and title, price or -price ordering before slicing. Offset up to 10000, page size 1-50. Scope and facet accept a single relation field and up to 250 IDs.
+  """
+  catalog(channel: String, facetField: String, facetLabels: JSON, facetValues: [String!], filter: JSON, limit: Int = 20, locale: String, modelSlug: String!, offset: Int = 0, previewSecret: String, priceMax: Int, priceMin: Int, scopeField: String, scopeValues: [String!], search: String, sku: String, sort: String, stockStates: [String!], workspaceId: String!): CatalogPage!
+
+  """
+  A product listing ordered, filtered and paged by the signed-in member's own price - their price list applied, else the catalogue price. Rows are prices only: read the records themselves from the cached, anonymous catalogue (public.model.recordsByIds). A variant product is priced from its lowest variant. filter, stockState, sku and locale work as on public.model.records. Each response contains at most 50 prices. Never cache the response for another visitor.
   """
   catalogPrices(
     channel: String
@@ -1654,6 +1659,24 @@ type CatalogItem {
   updatedAt: DateTime!
   variants: [CatalogVariantStock!]!
   version: String!
+}
+
+type CatalogPage {
+  currency: String
+  displayMode: PriceDisplayMode!
+
+  """
+  Counts by relation ID (values) and stock state (stock), plus ceiling and 30 price bins. Each group excludes its own filters.
+  """
+  facets: JSON!
+  hasMore: Boolean!
+  items: [PublicPricedRecord!]!
+  nextChangeAt: DateTime
+  priceWithheld: PriceWithheldReason
+
+  """Server time in milliseconds at the start of the read."""
+  serverTime: Float!
+  total: Int!
 }
 
 type CatalogVariantSelection {
@@ -6295,12 +6318,12 @@ type ProductQueries {
     modelId: ID!
 
     """
-    Rows to skip. An offset above 10,000 is refused; page further with after and nextCursor.
+    Rows to skip, at most 10,000. For deeper reads use after with a scalar sort.
     """
     offset: Int
 
     """
-    Sort order as "<fieldKey>_asc" or "<fieldKey>_desc", where the key is a field of the model or one of createdAt, updatedAt, status. Any other expression is rejected. When omitted, the model's default sort applies, else newest first. The product catalog additionally accepts $available_asc or $available_desc for stock after reservations.
+    Sort order as "<fieldKey>_asc" or "<fieldKey>_desc", where the key is a field of the model or one of createdAt, updatedAt, status. Any other expression is rejected. When omitted, the model's default sort applies, else newest first. Scalar sorts use keyset cursors with ID as a tie-breaker. Text compares the first 256 code points. List and structured sorts use offsets. If hasMore is true and nextCursor is null, the next offset exceeds 10,000. Narrow the filter or restart with createdAt_asc. The product catalog additionally accepts $available_asc or $available_desc for stock after reservations.
     """
     sort: String
   ): ProductCatalogList!
@@ -6633,7 +6656,7 @@ type PublicModelQueries {
     modelSlug: String!
 
     """
-    Rows to skip. An offset above 10,000 is refused; page further with after and nextCursor.
+    Rows to skip, at most 10,000. For deeper reads use after with a scalar sort.
     """
     offset: Int = 0
     populate: [String!]
@@ -6649,7 +6672,7 @@ type PublicModelQueries {
     sku: String
 
     """
-    Sort order as "<fieldKey>_asc" or "<fieldKey>_desc", where the key is a field of the model or one of createdAt, updatedAt, status. Any other expression is rejected. When omitted, the model's default sort applies, else newest first.
+    Sort order as "<fieldKey>_asc" or "<fieldKey>_desc", where the key is a field of the model or one of createdAt, updatedAt, status. Any other expression is rejected. When omitted, the model's default sort applies, else newest first. Scalar sorts use keyset cursors with ID as a tie-breaker. Text compares the first 256 code points. List and structured sorts use offsets. If hasMore is true and nextCursor is null, the next offset exceeds 10,000. Narrow the filter or restart with createdAt_asc.
     """
     sort: String
 
@@ -7056,6 +7079,10 @@ type PublicPricedRecordPage {
 }
 
 type PublicPricingQueries {
+  """
+  One page of sellable products. Apply pricing, filters and title, price or -price ordering before slicing. Offset up to 10000, page size 1-50. Scope and facet accept a single relation field and up to 250 IDs.
+  """
+  catalog(channel: String, facetField: String, facetLabels: JSON, facetValues: [String!], filter: JSON, limit: Int = 20, locale: String, modelSlug: String!, offset: Int = 0, previewSecret: String, priceMax: Int, priceMin: Int, scopeField: String, scopeValues: [String!], search: String, sku: String, sort: String, stockStates: [String!], workspaceId: String!): CatalogPage!
   catalogPrices(
     channel: String!
     filter: JSON
@@ -7533,13 +7560,13 @@ type RecordQueries {
     modelId: ID!
 
     """
-    Rows to skip. An offset above 10,000 is refused; page further with after and nextCursor.
+    Rows to skip, at most 10,000. For deeper reads use after with a scalar sort.
     """
     offset: Int
     populate: [String!]
 
     """
-    Sort order as "<fieldKey>_asc" or "<fieldKey>_desc", where the key is a field of the model or one of createdAt, updatedAt, status. Any other expression is rejected. When omitted, the model's default sort applies, else newest first.
+    Sort order as "<fieldKey>_asc" or "<fieldKey>_desc", where the key is a field of the model or one of createdAt, updatedAt, status. Any other expression is rejected. When omitted, the model's default sort applies, else newest first. Scalar sorts use keyset cursors with ID as a tie-breaker. Text compares the first 256 code points. List and structured sorts use offsets. If hasMore is true and nextCursor is null, the next offset exceeds 10,000. Narrow the filter or restart with createdAt_asc.
     """
     sort: String
 

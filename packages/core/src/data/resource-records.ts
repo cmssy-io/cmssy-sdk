@@ -17,6 +17,7 @@ import {
   nextCursor,
   nextPage,
   pageSize,
+  type IterationOptions,
   type ListResult,
   type Sort,
 } from "./pagination";
@@ -253,8 +254,8 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
     S extends keyof Models & string,
     P extends RelationKey<Models[S]> = never,
     T extends RecordTranslations = "legacy",
-  >(model: S, options: Options<Models[S], P, T> & Window = {}) {
-    return iterate(() => list<S, P, T>(model, options));
+  >(model: S, options: Options<Models[S], P, T> & Window & IterationOptions = {}) {
+    return iterate(options, (window) => list<S, P, T>(model, window));
   }
   return { get, list, findOne, iterate: all };
 }

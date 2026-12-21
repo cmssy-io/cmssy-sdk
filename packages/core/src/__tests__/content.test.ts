@@ -916,6 +916,37 @@ describe("fetchPages", () => {
         items: slugs.map(row), nextCursor, hasMore: nextCursor !== null,
       } } } } });
 
+    it("verifies exactly at the budget, with a reduced request on both passes", async () => {
+      const fetch = vi
+        .fn<FetchLike>()
+        .mockImplementationOnce(batch(["/a"], "one"))
+        .mockImplementationOnce(batch(["/b"]))
+        .mockImplementationOnce(batch(["/a"], "two"))
+        .mockImplementationOnce(batch(["/b"]));
+      const pages = await fetchPages(config, {
+        fetch,
+        maxItems: 2,
+        verifyRoutes: true,
+      });
+      expect(pages.map((page) => page.slug)).toEqual(["/a", "/b"]);
+      expect(
+        fetch.mock.calls.map(
+          ([, init]) => JSON.parse(init.body).variables.limit,
+        ),
+      ).toEqual([2, 1, 2, 1]);
+    });
+
+    it("never returns partial routes when the budget runs out", async () => {
+      const fetch = vi
+        .fn<FetchLike>()
+        .mockImplementationOnce(batch(["/a"], "more"))
+        .mockImplementationOnce(batch(["/b"]));
+      await expect(
+        fetchPages(config, { fetch, maxItems: 1 }),
+      ).rejects.toMatchObject({ code: "PAGINATION_LIMIT_EXCEEDED" });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
     it("allows literal slugs only for consumers that distinguish trailing slashes", async () => {
       const slugs = ["/team", "/team/", "/contact"];
       const pages = await fetchPages(config, {

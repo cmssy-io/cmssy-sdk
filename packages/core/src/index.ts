@@ -389,6 +389,8 @@ export type {
   CmssyCheckoutInput,
   CmssyCheckoutOrder,
   CmssyProduct,
+  CmssyCatalogOptions,
+  CmssyCatalogPage,
   CmssyProductList,
   CmssyProductListOptions,
   CmssyProductVariant,

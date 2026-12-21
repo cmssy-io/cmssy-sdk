@@ -54,7 +54,7 @@ Content reads live under `public`. Commerce also uses `cart` and `account`.
 ### Published pages
 
 ```ts
-import { fetchCmssyPageSummaries, fetchAllCmssyPageSummaries } from "@cmssy/core";
+import { CmssyError, fetchCmssyPageSummaries, fetchAllCmssyPageSummaries } from "@cmssy/core";
 
 const first = await fetchCmssyPageSummaries(cmssy, { limit: 25 });
 if (first.hasMore) {
@@ -62,7 +62,20 @@ if (first.hasMore) {
 }
 
 // For a sitemap or static paths, get every summary or fail the read.
-const pages = await fetchAllCmssyPageSummaries(cmssy, { verifyRoutes: true });
+async function sitemapRoutes() {
+  try {
+    const pages = await fetchAllCmssyPageSummaries(cmssy, {
+      verifyRoutes: true,
+      maxItems: 5000,
+    });
+    return pages.map(page => page.slug);
+  } catch (error) {
+    if (error instanceof CmssyError && error.code === "PAGINATION_LIMIT_EXCEEDED") {
+      console.error("Sitemap exceeds 5000 pages. Keep the last successful file.");
+    }
+    throw error;
+  }
+}
 ```
 
 The default limit is 50. Values outside 1-100 are rejected. Use either
@@ -71,6 +84,12 @@ uses creation time and ID so that dragging a page in the editor cannot move
 it past the cursor. The all-pages helper restores editor order after the last
 batch. Publishing and unpublishing can still change the set between requests. Each batch is a metered delivery request.
 The all-pages helper follows cursors in batches of 100 and skips the count.
+With `maxItems`, the last request shrinks to the remaining budget. Exactly
+5,000 pages fit. If another page exists, the call throws before returning any
+routes. The cap applies to each scan. At 100 per request, verifying 5,000
+pages costs 100 requests in the absence of retries. A single batch needs no
+second scan. Omit the cap to keep the previous complete read behavior.
+
 A duplicate route or page ID fails the all-pages read. With Core 19.46.1 or
 later, use `literalSlugs: true` only if your router preserves distinct paths
 such as `/team` and `/team/`. Retry from the beginning
@@ -128,12 +147,23 @@ query PublicModelRecords(
 }
 ```
 
-Page with `after`: pass the previous page's `nextCursor` and keep the same
-`filter` and `sort`; `nextCursor` is `null` on the last page. `offset` still
-works for jumping to a page number, but the API refuses an offset above 10,000
-and cannot combine a non-zero offset with `after`, so walk a large model by
-cursor. The cursor also keeps a page stable while records are added or
-removed, which an offset does not.
+Continue with `after` and the previous `nextCursor`. Keep workspace, locale,
+filters and order fixed. A cursor resumes after the last key and ID. Changes
+to a sort key can still move a record across the boundary.
+
+- Published summaries use creation time and ID. Page lists by type or parent
+  support editorial order ascending, publication time descending and custom
+  fields in either direction. Choose cursor pagination for long walks.
+- Record and product lists support `createdAt`, `updatedAt`, `status` and
+  scalar model fields in either direction. Text sorting compares up to 256
+  code points and uses ID to break ties.
+- Structured and list-valued sorts may encode an offset. If `hasMore` is true
+  and `nextCursor` is null, narrow the filter or restart with `createdAt_asc`.
+  SDK cursor continuation raises `PAGINATION_ERROR` in this case.
+- Numbered pages accept offsets from 0 to 10,000. This is the number of rows
+  skipped. Standard page, record, product and ranked catalogue requests
+  default to 20 results and accept at most 50. Detailed product variants
+  accept up to 5. Never mix a nonzero offset with a cursor.
 
 `$sort` is `<fieldKey>_asc` or `<fieldKey>_desc` (`CmssyRecordSort`); any other
 value, or an unknown field key, is rejected with `BAD_USER_INPUT`. Omit it for

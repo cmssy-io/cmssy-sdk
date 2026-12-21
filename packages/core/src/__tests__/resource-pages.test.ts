@@ -65,6 +65,47 @@ afterEach(() => {
 });
 
 describe("page windows", () => {
+  it.each(["cursor", "offset"] as const)(
+    "caps a %s walk independently of total",
+    async (pagination) => {
+      const limits: number[] = [];
+      const { cms } = client(({ variables }) => {
+        const start = Number(variables.after ?? variables.offset ?? 0);
+        const size = Number(variables.limit);
+        limits.push(size);
+        if (limits.length > 3) throw new Error("unexpected fourth request");
+        return {
+          byType: batch(
+            Array.from({ length: size }, (_, i) => String(start + i)),
+            1,
+            String(start + size),
+          ),
+        };
+      });
+      const ids: string[] = [];
+      for await (const item of cms.pages.iterate({
+        type: "doc",
+        pagination,
+        limit: 50,
+        maxItems: 120,
+      }))
+        ids.push(item.id);
+      expect(limits).toEqual([50, 50, 20]);
+      expect(ids).toEqual(Array.from({ length: 120 }, (_, i) => String(i)));
+    },
+  );
+
+  it.each([0, -1, 0.1, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects maxItems %s before I/O",
+    async (maxItems) => {
+      const { cms, calls } = client(() => ({ byType: batch([]) }));
+      await expect(
+        cms.pages.iterate({ parent: "/", maxItems }).next(),
+      ).rejects.toThrow(/maxItems/);
+      expect(calls).toHaveLength(0);
+    },
+  );
+
   it("uses the opaque cursor for typed, localized lists and reuses the query on next", async () => {
     const { cms, calls } = client(({ variables }) => ({
       byType:

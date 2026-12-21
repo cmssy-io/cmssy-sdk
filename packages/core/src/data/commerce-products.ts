@@ -1,7 +1,15 @@
 import { modelIdentity } from "./resource-records";
 import type { CollectionData } from "@cmssy/types";
-import type { CmssyPriceTier } from "./buyer-prices";
-import type { DeliveryRuntime, RequestOptions } from "./delivery-runtime";
+import type {
+  CmssyBuyerPrice,
+  CmssyPriceDisplayMode,
+  CmssyPriceTier,
+} from "./buyer-prices";
+import {
+  CmssyError,
+  type DeliveryRuntime,
+  type RequestOptions,
+} from "./delivery-runtime";
 import { typedOperation } from "./document";
 import {
   deliverySort,
@@ -9,6 +17,7 @@ import {
   nextCursor,
   nextPage,
   pageSize,
+  type IterationOptions,
   type ListResult,
   type Sort,
 } from "./pagination";
@@ -18,7 +27,10 @@ import type {
   FilterOf,
   SortKey,
 } from "./resource-records";
-import type { CmssyPublicPricedRecordData } from "./public-prices";
+import type {
+  CmssyPriceWithheldReason,
+  CmssyPublicPricedRecordData,
+} from "./public-prices";
 
 export interface CmssyProduct<Data = Record<string, unknown>> extends Omit<
   CmssyPublicPricedRecordData,
@@ -84,6 +96,113 @@ interface ProductScope {
   workspaceId: string;
   previewSecret?: string;
 }
+
+type CatalogRelation<Model> = Model extends { relations: infer R }
+  ? keyof R & string
+  : keyof DataOf<Model> & string;
+
+export type CmssyCatalogOptions<
+  Models = DefaultModels,
+  Slug extends keyof Models & string = keyof Models & string,
+> = RequestOptions & {
+  modelSlug: Slug;
+  filter?: FilterOf<Models[Slug]>;
+  search?: string;
+  scope?: { field: CatalogRelation<Models[Slug]>; values: readonly string[] };
+  facet?: {
+    field: CatalogRelation<Models[Slug]>;
+    values?: readonly string[];
+    labels?: Record<string, string>;
+  };
+  stockStates?: readonly ("in" | "low" | "out")[];
+  sku?: string;
+  priceMin?: number;
+  priceMax?: number;
+  sort?: "title" | "price" | "-price";
+  locale?: string;
+  channel?: string;
+  accessToken?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export interface CmssyCatalogPage<Data = Record<string, unknown>> {
+  items: { record: CmssyProduct<Data>; price: CmssyBuyerPrice | null }[];
+  total: number;
+  hasMore: boolean;
+  currency: string | null;
+  displayMode: CmssyPriceDisplayMode;
+  priceWithheld: CmssyPriceWithheldReason | null;
+  nextChangeAt: string | null;
+  /** Server clock in milliseconds at the start of price resolution. */
+  serverTime: number;
+  facets: {
+    values: Record<string, number>;
+    stock: Record<string, number>;
+    ceiling: number;
+    bins: number[];
+  };
+  next(): Promise<CmssyCatalogPage<Data> | null>;
+}
+
+type CatalogVariables = ProductScope & {
+  modelSlug: string;
+  channel?: string;
+  filter?: Record<string, unknown>;
+  sku?: string;
+  locale?: string;
+  search?: string;
+  scopeField?: string;
+  scopeValues?: readonly string[];
+  facetField?: string;
+  facetValues?: readonly string[];
+  facetLabels?: Record<string, string>;
+  stockStates?: readonly string[];
+  priceMin?: number;
+  priceMax?: number;
+  sort?: string;
+  limit: number;
+  offset: number;
+};
+
+const CATALOG_ARGS = `(
+  $workspaceId: String!, $modelSlug: String!, $channel: String, $locale: String,
+  $previewSecret: String, $filter: JSON, $search: String, $sku: String,
+  $scopeField: String, $scopeValues: [String!], $facetField: String,
+  $facetValues: [String!], $facetLabels: JSON, $stockStates: [String!],
+  $priceMin: Int, $priceMax: Int, $sort: String, $limit: Int!, $offset: Int!
+)`;
+const CATALOG_FIELDS = `catalog(
+  workspaceId: $workspaceId, modelSlug: $modelSlug, channel: $channel, locale: $locale,
+  previewSecret: $previewSecret, filter: $filter, search: $search, sku: $sku,
+  scopeField: $scopeField, scopeValues: $scopeValues, facetField: $facetField,
+  facetValues: $facetValues, facetLabels: $facetLabels, stockStates: $stockStates,
+  priceMin: $priceMin, priceMax: $priceMax, sort: $sort, limit: $limit, offset: $offset
+) {
+  total hasMore currency displayMode priceWithheld nextChangeAt serverTime facets
+  items {
+    record { ${PRODUCT_FIELDS} }
+    price {
+      recordId variantKey currency price priceMax listed basePrice source listSource
+      minQuantity maxQuantity increment tiers { minQty price }
+      displayMode taxRate taxTreatmentKind
+      priceAmount { net tax gross }
+      priceMaxAmount { net tax gross }
+      basePriceAmount { net tax gross }
+    }
+  }
+}`;
+type CatalogResult = { catalog: Omit<CmssyCatalogPage, "next"> };
+export const PRODUCT_CATALOG_QUERY = typedOperation<
+  { public: { pricing: CatalogResult } },
+  CatalogVariables
+>(
+  `query ProductCatalog${CATALOG_ARGS} { public { pricing { ${CATALOG_FIELDS} } } }`,
+);
+export const MEMBER_CATALOG_QUERY = typedOperation<
+  { account: CatalogResult },
+  CatalogVariables
+>(`query MemberCatalog${CATALOG_ARGS} { account { ${CATALOG_FIELDS} } }`);
 
 export const COMMERCE_PRODUCT_QUERY = typedOperation<
   { public: { model: { recordsByIds: CmssyProduct[] } } },
@@ -152,6 +271,73 @@ export const COMMERCE_VARIANTS_QUERY = typedOperation<
 const MAX_DETAILED_VARIANTS = 5;
 
 export function createProducts<Models>(runtime: DeliveryRuntime) {
+  async function catalog<Slug extends keyof Models & string>(
+    options: CmssyCatalogOptions<Models, Slug>,
+  ): Promise<CmssyCatalogPage<DataOf<Models[Slug]>>> {
+    const { scope, facet, accessToken, offset = 0 } = options;
+    if (!Number.isInteger(offset) || offset < 0 || offset > 10_000)
+      throw new CmssyError(
+        "PAGINATION_ERROR",
+        "cmssy: catalog offset must be from 0 to 10000. Narrow the filter.",
+      );
+    if (accessToken !== undefined && !accessToken.trim())
+      throw new CmssyError(
+        "BAD_USER_INPUT",
+        "cmssy: expected a member access token",
+      );
+    const variables = {
+      modelSlug: options.modelSlug,
+      channel: options.channel ?? runtime.config.channel,
+      locale: options.locale ?? runtime.locale,
+      previewSecret: runtime.previewSecret,
+      filter: options.filter as Record<string, unknown> | undefined,
+      search: options.search,
+      sku: options.sku,
+      scopeField: scope?.field,
+      scopeValues: scope?.values,
+      facetField: facet?.field,
+      facetValues: facet?.values,
+      facetLabels: facet?.labels,
+      stockStates: options.stockStates,
+      priceMin: options.priceMin,
+      priceMax: options.priceMax,
+      sort: options.sort,
+      limit: pageSize(options.limit),
+      offset,
+    };
+    const request = runtime.bind(options);
+    const { catalog: page } = accessToken
+      ? (
+          await runtime.execute(MEMBER_CATALOG_QUERY, variables, {
+            ...request,
+            cache: "no-store",
+            headers: {
+              ...request.headers,
+              authorization: `Bearer ${accessToken.trim()}`,
+            },
+          })
+        ).account
+      : (await runtime.execute(PRODUCT_CATALOG_QUERY, variables, request))
+          .public.pricing;
+    if (
+      !Array.isArray(page?.items) ||
+      page.items.length > variables.limit ||
+      typeof page.hasMore !== "boolean" ||
+      (page.hasMore && !page.items.length)
+    )
+      throw new CmssyError("PAGINATION_ERROR", "cmssy: invalid catalog page");
+    const count = page.items.length;
+    return {
+      ...page,
+      items: page.items as CmssyCatalogPage<DataOf<Models[Slug]>>["items"],
+      async next() {
+        return page.hasMore
+          ? catalog<Slug>({ ...options, offset: offset + count })
+          : null;
+      },
+    };
+  }
+
   async function list<Slug extends keyof Models & string>(
     options: CmssyProductListOptions<Models, Slug>,
   ): Promise<CmssyProductList<DataOf<Models[Slug]>>> {
@@ -215,10 +401,11 @@ export function createProducts<Models>(runtime: DeliveryRuntime) {
     },
 
     list,
+    catalog,
     iterate<Slug extends keyof Models & string>(
-      options: CmssyProductListOptions<Models, Slug>,
+      options: CmssyProductListOptions<Models, Slug> & IterationOptions,
     ) {
-      return iterate(() => list<Slug>(options));
+      return iterate(options, list<Slug>);
     },
 
     async variants(

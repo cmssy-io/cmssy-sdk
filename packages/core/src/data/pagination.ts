@@ -55,14 +55,61 @@ export function nextCursor(value: string | null, previous?: string): string {
   if (!value || value === previous)
     throw new CmssyError(
       "PAGINATION_ERROR",
-      "cmssy: no advancing cursor, narrow the filter or change the sort",
+      "cmssy: no advancing cursor. Structured sorts stop at offset 10000. Narrow the filter or use a scalar sort.",
     );
   return value;
 }
-export async function* iterate<T>(first: () => Promise<ListResult<T>>) {
-  let page: ListResult<T> | null = await first();
+export interface IterationOptions {
+  /** Stop after this many items across all requests. */
+  maxItems?: number;
+}
+
+export function itemBudget(maxItems?: number): number {
+  if (maxItems === undefined) return Infinity;
+  if (!Number.isSafeInteger(maxItems) || maxItems < 1)
+    throw new RangeError("cmssy: maxItems must be a positive safe integer");
+  return maxItems;
+}
+
+export async function* iterate<
+  T,
+  O extends IterationOptions & {
+    limit?: number;
+    after?: string;
+    offset?: number;
+  },
+>(options: O, list: (options: O) => Promise<ListResult<T>>, byOffset = false) {
+  let remaining = itemBudget(options.maxItems);
+  const size = pageSize(options.limit);
+  const seen = new Set<string>();
+  if (options.after) seen.add(options.after);
+  let offset = options.offset ?? 0;
+  let limit = Math.min(size, remaining);
+  let page: ListResult<T> | null = await list({ ...options, limit });
   while (page) {
+    const cursor: string | null = page.nextCursor;
+    if (cursor && seen.has(cursor))
+      throw new CmssyError("PAGINATION_ERROR", "cmssy: repeated page cursor");
+    if (cursor) seen.add(cursor);
+    if (page.items.length > limit)
+      throw new CmssyError(
+        "PAGINATION_ERROR",
+        "cmssy: page exceeded the requested limit",
+      );
     yield* page.items;
-    page = await page.next();
+    remaining -= page.items.length;
+    offset += page.items.length;
+    if (!remaining || !page.hasMore) return;
+    if (remaining < limit && page.items.length) {
+      // Only a shorter final request needs a new window. Keep next()'s
+      // bound transport and server continuation for normal pages.
+      limit = remaining;
+      const window = byOffset
+        ? { offset }
+        : { offset: undefined, after: nextCursor(cursor) };
+      page = await list({ ...options, ...window, limit });
+    } else {
+      page = await page.next();
+    }
   }
 }

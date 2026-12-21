@@ -3,6 +3,8 @@ import type {
   CmssyPageSummary,
   FetchPageOptions,
 } from "../content/content-client";
+import { itemBudget, type IterationOptions } from "./pagination";
+import { CmssyError } from "./delivery-runtime";
 import { typedOperation } from "./document";
 import { CmssyGraphqlError, CmssyRequestError } from "./http";
 import { graphqlRequest } from "./graphql-request";
@@ -96,7 +98,7 @@ async function readWindow(
       ? typeof nextCursor !== "string" || !nextCursor || !items.length
       : nextCursor !== null
   ) {
-    throw new Error("Invalid page summaries cursor");
+    throw new CmssyError("PAGINATION_ERROR", "Invalid page summaries cursor");
   }
   return window;
 }
@@ -124,13 +126,14 @@ function sameRoutes(first: CmssyPageSummary[], current: CmssyPageSummary[]) {
 /** Read the complete list. Verification requires independent, uncached requests. */
 export async function fetchAllCmssyPageSummaries(
   config: CmssyClientConfig,
-  { fetch, signal, retry, verifyRoutes = false, literalSlugs = false }: ReadOptions & {
+  { fetch, signal, retry, verifyRoutes = false, literalSlugs = false, maxItems }: ReadOptions & IterationOptions & {
     /** Compare route membership on multi-window lists and restart once on an empty continuation. */
     verifyRoutes?: boolean;
     /** Compare raw slugs for routers that preserve trailing slashes. */
     literalSlugs?: boolean;
   } = {},
 ): Promise<CmssyPageSummary[]> {
+  const budget = itemBudget(maxItems);
   const transport = fetch ?? globalThis.fetch;
   const options: ReadOptions = {
     signal,
@@ -146,9 +149,9 @@ export async function fetchAllCmssyPageSummaries(
   let restarted = false;
   for (;;) {
     try {
-      const first = await scan(config, options, limit, literalSlugs);
+      const first = await scan(config, options, limit, literalSlugs, budget);
       if (!verifyRoutes || !first.multiple) return first.pages;
-      const current = await scan(config, options, limit, literalSlugs);
+      const current = await scan(config, options, limit, literalSlugs, budget);
       if (!sameRoutes(first.pages, current.pages)) {
         throw new Error("Published pages changed during pagination. Retry the read.");
       }
@@ -171,23 +174,31 @@ export async function fetchAllCmssyPageSummaries(
   }
 }
 
-async function scan(config: CmssyClientConfig, options: ReadOptions, limit: number, literalSlugs: boolean) {
+async function scan(config: CmssyClientConfig, options: ReadOptions, limit: number, literalSlugs: boolean, budget: number) {
   const results: OrderedSummary[] = [];
   const seen = new Set<string>();
   let after: string | undefined;
   for (;;) {
     const { items, hasMore, nextCursor } = await readWindow(
       config,
-      { ...options, limit, after },
+      { ...options, limit: Math.min(limit, budget - results.length), after },
       false,
     );
     if (after && items.length === 0) {
       throw new EmptyContinuation("Empty continuation. Retry the page list.");
     }
+    if (
+      results.length + items.length > budget ||
+      (hasMore && results.length + items.length === budget)
+    )
+      throw new CmssyError(
+        "PAGINATION_LIMIT_EXCEEDED",
+        "cmssy: published routes exceed maxItems. Raise the budget before publishing.",
+      );
     results.push(...items);
     if (!hasMore) break;
     if (!nextCursor || seen.has(nextCursor)) {
-      throw new Error("Page summaries cursor did not advance");
+      throw new CmssyError("PAGINATION_ERROR", "Page summaries cursor did not advance");
     }
     seen.add(nextCursor);
     after = nextCursor;

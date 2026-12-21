@@ -29,6 +29,8 @@ export type {
 } from "./commerce-cart";
 export type {
   CmssyProduct,
+  CmssyCatalogOptions,
+  CmssyCatalogPage,
   CmssyProductList,
   CmssyProductListOptions,
   CmssyProductVariant,
