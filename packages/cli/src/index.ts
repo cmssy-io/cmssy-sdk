@@ -1,19 +1,22 @@
+import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { runAddBlock } from "./add-block";
-import { flagValue, hasFlag } from "./args";
+import { doctorArgs, flagValue, hasFlag, routesArgs } from "./args";
 import { runDoctor } from "./doctor";
 import { runInit } from "./init";
 import { runLink } from "./link";
+import { runRoutes } from "./routes";
 import { runSyncManifest, SYNC_MANIFEST_USAGE } from "./sync-manifest";
 import { runTypes } from "./types-command";
 
 const USAGE = [
   "usage: cmssy <command>",
   "  cmssy init [--dir <path>] [--force] [--move-root]",
-  "  cmssy doctor",
+  "  cmssy routes [--dir <path>] [--dry-run]",
+  "  cmssy doctor [--dir <path>] [--offline] [--preview-url <url>]",
   "  cmssy add block <name> [--dir <path>]",
-  "  cmssy link [--token <cs_...>] [--workspace <slug>] [--preview-url <url>]",
+  "  cmssy link [--token <cs_...>] [--workspace <slug>] [--preview-url <url>] [--integration <key>]",
   "  cmssy types [--out <path>] [--operations-out <path>] [--no-operations]",
   "              [--check] [--org <slug>] [--workspace <slug>]",
   "              [--include-pages] [--token <cs_...>]",
@@ -30,6 +33,7 @@ async function runLinkCommand(args: string[]): Promise<number> {
         token: flagValue(args, "--token"),
         workspace: flagValue(args, "--workspace"),
         previewUrl: flagValue(args, "--preview-url"),
+        integration: flagValue(args, "--integration"),
       },
       {
         cwd: process.cwd(),
@@ -75,13 +79,28 @@ async function main(): Promise<void> {
     process.exitCode = await runLinkCommand(args);
     return;
   }
-  if (command === "doctor") {
-    process.exitCode = await runDoctor({
+  if ((command === "routes" || command === "doctor") && hasFlag(args, "--help")) {
+    console.log(USAGE);
+    return;
+  }
+  if (command === "routes") {
+    process.exitCode = runRoutes(routesArgs(args), {
       cwd: process.cwd(),
-      env: process.env,
       log: (line) => console.log(line),
-      fetch: globalThis.fetch,
     });
+    return;
+  }
+  if (command === "doctor") {
+    const { dir, ...options } = doctorArgs(args);
+    process.exitCode = await runDoctor(
+      {
+        cwd: resolve(process.cwd(), dir ?? "."),
+        env: process.env,
+        log: (line) => console.log(line),
+        fetch: globalThis.fetch,
+      },
+      options,
+    );
     return;
   }
   if (command === "types") {
@@ -117,6 +136,7 @@ async function main(): Promise<void> {
         dryRun: hasFlag(args, "--dry-run"),
         allowLossy: hasFlag(args, "--allow-lossy"),
         allowRemovals: hasFlag(args, "--allow-removals"),
+        integration: flagValue(args, "--integration"),
       },
       {
         cwd: process.cwd(),

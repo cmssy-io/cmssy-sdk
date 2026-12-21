@@ -82,6 +82,8 @@ function makeDeps(
     files?: string[];
     respond?: (call: Recorded) => Response;
     impact?: Record<string, unknown>;
+    savedHash?: string;
+    reportResponse?: Response;
   } = {},
 ): { deps: SyncManifestDeps; lines: string[]; calls: Recorded[]; cwd: string } {
   const cwd = mkdtempSync(join(tmpdir(), "cmssy-sync-"));
@@ -113,6 +115,9 @@ function makeDeps(
       };
       calls.push(call);
       if (overrides.respond) return overrides.respond(call);
+      if (call.body.query.includes("reportIntegration")) {
+        return overrides.reportResponse ?? jsonResponse({ data: { blockManifest: { reportIntegration: true } } });
+      }
       if (call.body.query.includes("CliWorkspacesMine")) {
         return jsonResponse({ data: { workspace: { mine: WORKSPACES } } });
       }
@@ -129,7 +134,7 @@ function makeDeps(
         data: {
           blockManifest: {
             save: {
-              hash: "abcdef1234567890",
+              hash: overrides.savedHash ?? "abcdef1234567890",
               updatedAt: "2026-08-30T10:00:00.000Z",
             },
           },
@@ -144,6 +149,76 @@ function makeDeps(
   };
   return { deps, lines, calls, cwd };
 }
+
+const ACTIVE_HASH = "a".repeat(64);
+
+function installedIntegration(options: Parameters<typeof makeDeps>[0] = {}) {
+  const app = makeDeps({
+    ...options,
+    savedHash: options.savedHash ?? ACTIVE_HASH,
+    impact: { hash: ACTIVE_HASH, ...options.impact },
+  });
+  const dependencies = { "@cmssy/core": "^20.0.0", "react": "19.x", next: "16.x" };
+  writeFileSync(join(app.cwd, "package.json"), JSON.stringify({ name: "private-name", dependencies }));
+  for (const [name, version] of [["@cmssy/core", "20.0.1"], ["next", "16.2.6"]] as const) {
+    const dir = join(app.cwd, "node_modules", name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
+  }
+  return app;
+}
+
+describe("SDK integration reporting", () => {
+  it("reports only installed release versions to the selected workspace after activation", async () => {
+    const { deps, calls } = installedIntegration();
+    expect(await runSyncManifest({ integration: "store-en" }, deps)).toBe(0);
+    expect(calls.at(-2)?.body.query).toContain("CliSaveBlockManifest");
+    const report = calls.at(-1)!;
+    expect(report.body.query).toContain("reportIntegration(");
+    expect(report.headers["x-workspace-id"]).toBe("ws-shop");
+    expect(report.body.variables).toStrictEqual({
+      manifestHash: ACTIVE_HASH,
+      key: "store-en",
+      sdkVersion: "20.0.1",
+      framework: "next",
+      frameworkVersion: "16.2.6",
+    });
+  });
+
+  it("reports the default key for unchanged active manifests, including after an SDK-only update", async () => {
+    const { deps, calls } = installedIntegration({ impact: { unchanged: true, activeHash: ACTIVE_HASH } });
+    expect(await runSyncManifest({}, deps)).toBe(0);
+    expect(calls.map(call => call.body.query.includes("reportIntegration("))).toEqual([false, false, true]);
+    expect(calls.at(-1)!.body.variables.key).toBe("default");
+    expect(calls.at(-1)!.body.variables.manifestHash).toBe(ACTIVE_HASH);
+  });
+
+  it("never reports a dry run or a proposal returning the previous active hash", async () => {
+    const dry = installedIntegration({ impact: { unchanged: true, activeHash: ACTIVE_HASH } });
+    expect(await runSyncManifest({ dryRun: true }, dry.deps)).toBe(0);
+    expect(dry.calls).toHaveLength(2);
+    const proposed = installedIntegration({ savedHash: "b".repeat(64) });
+    expect(await runSyncManifest({}, proposed.deps)).toBe(0);
+    expect(proposed.calls).toHaveLength(3);
+    expect(proposed.calls.at(-1)!.body.query).toContain("CliSaveBlockManifest");
+  });
+
+  it("keeps a successful sync when a legacy server rejects the report", async () => {
+    const { deps, calls, lines } = installedIntegration({
+      reportResponse: jsonResponse({ errors: [{ message: "unsupported field and private details" }] }, 400),
+    });
+    expect(await runSyncManifest({}, deps)).toBe(0);
+    expect(calls.at(-1)!.body.query).toContain("reportIntegration(");
+    expect(lines.join("\n")).not.toContain("private details");
+  });
+
+  it("rejects paths as integration identifiers before any write", async () => {
+    const { deps, calls, lines } = installedIntegration();
+    expect(await runSyncManifest({ integration: "sites/private-web" }, deps)).toBe(1);
+    expect(calls).toEqual([]);
+    expect(lines.join("\n")).toContain("--integration");
+  });
+});
 
 describe("cmssy sync-manifest", () => {
   beforeEach(() => {

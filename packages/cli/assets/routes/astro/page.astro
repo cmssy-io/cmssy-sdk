@@ -1,0 +1,17 @@
+---
+import { site } from "../cmssy/site.server";
+
+export const prerender = false;
+const route = await site.resolve(Astro);
+if (!route) return new Response("Not found", { status: 404 });
+const { Content, Region, locale } = route;
+---
+
+<html lang={locale}>
+  <head><meta charset="utf-8" /></head>
+  <body>
+    <Region name="header" />
+    <main><Content /></main>
+    <Region name="footer" />
+  </body>
+</html>

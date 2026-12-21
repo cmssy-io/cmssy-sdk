@@ -238,6 +238,12 @@ export const FRAMEWORKS: FrameworkDef[] = [
   },
 ];
 
+export const RUNTIME_SDK_PACKAGES = [
+  "@cmssy/core",
+  ...FRAMEWORKS.map(({ name }) => `@cmssy/${name}`),
+  "@cmssy/react",
+];
+
 export interface PackageManifest {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -332,4 +338,13 @@ export function nextUsesCacheComponents(root: string): boolean {
 
 export function nextSrcPrefix(root: string): string {
   return existsSync(join(root, "src", "app")) ? "src/" : "";
+}
+
+export function nextStaticExport(root: string): boolean {
+  return NEXT_CONFIG_FILES.some((file) => {
+    const path = join(root, file);
+    return existsSync(path) && /["']?\boutput["']?\s*:\s*["']export["']/.test(
+      withoutComments(readFileSync(path, "utf8")),
+    );
+  });
 }

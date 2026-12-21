@@ -913,7 +913,13 @@ describe("runInit", () => {
         /export const (revalidate|dynamicParams|dynamic|fetchCache)\b/,
       );
       expect(source, file).toContain("await connection();");
-      expect(source, file).toContain("export const instant = false;");
+      expect(source, file).not.toMatch(/export const (instant|unstable_instant)\b/);
+      if (file.endsWith("/layout.tsx")) {
+        expect(source, file).toContain("<Suspense");
+      } else {
+        expect(source, file).toContain("generateStaticParams");
+        expect(source, file).toContain("return [{ path: [] }]");
+      }
     }
     const output = lines.join("\n");
     expect(output).toContain("next.config enables cacheComponents");

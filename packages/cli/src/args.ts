@@ -1,3 +1,5 @@
+import { parseArgs } from "node:util";
+
 import { CliError } from "./admin-client";
 
 export function flagValue(args: string[], name: string): string | undefined {
@@ -17,4 +19,33 @@ export function flagValue(args: string[], name: string): string | undefined {
 
 export function hasFlag(args: string[], name: string): boolean {
   return args.includes(name);
+}
+
+// Unknown flags must never turn a dry run into a write or an offline check
+// into a request.
+export function routesArgs(args: string[]) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      dir: { type: "string" },
+      "dry-run": { type: "boolean" },
+    },
+  });
+  return { dir: values.dir, dryRun: values["dry-run"] };
+}
+
+export function doctorArgs(args: string[]) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      dir: { type: "string" },
+      offline: { type: "boolean" },
+      "preview-url": { type: "string" },
+    },
+  });
+  return {
+    dir: values.dir,
+    offline: values.offline,
+    previewUrl: values["preview-url"],
+  };
 }

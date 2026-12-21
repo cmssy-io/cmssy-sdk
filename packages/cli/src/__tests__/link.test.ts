@@ -303,6 +303,27 @@ describe("runLink", () => {
     );
   });
 
+  it("reports the installed SDK only when link creates the first active manifest", async () => {
+    const hash = "b".repeat(64);
+    const { fetch, calls } = adminFetch({
+      saveManifest: { data: { blockManifest: { save: { hash, updatedAt: "now" } } } },
+    });
+    const { deps, cwd } = makeDeps(fetch, {
+      load: async () => ({ blocks: [{ type: "hero", props: {} }] }),
+    });
+    mkdirSync(join(cwd, "cmssy"));
+    writeFileSync(join(cwd, "cmssy/blocks.ts"), "");
+    writeFileSync(join(cwd, "cmssy.config.ts"), "");
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ dependencies: { "@cmssy/core": "20.x", astro: "7.x" } }));
+    const dir = join(cwd, "node_modules/@cmssy/core");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "20.0.1" }));
+    expect(await runLink({ token: "cs_test", workspace: "shop", integration: "marketing" }, deps)).toBe(0);
+    const report = calls.find(call => call.query.includes("reportIntegration("));
+    expect(report?.variables).toEqual({ manifestHash: hash, key: "marketing", sdkVersion: "20.0.1", framework: "astro" });
+    expect(report?.headers["x-workspace-id"]).toBe("w1");
+  });
+
   it("leaves a manifest the workspace already has alone", async () => {
     const { fetch, calls } = adminFetch({ storedManifestHash: "live" });
     const { deps, lines, cwd } = makeDeps(fetch, {
