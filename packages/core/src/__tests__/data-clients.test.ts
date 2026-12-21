@@ -1,3 +1,4 @@
+import { resolveForms } from "../data/resolve-forms";
 import { resolveSiteLocales } from "../data/site-locales";
 import { parse } from "graphql";
 import { beforeEach, describe, it, expect, vi } from "vitest";
@@ -739,4 +740,29 @@ describe("the document decides what a call may pass (graded by `pnpm typecheck`,
       });
     expect(typeof call).toBe("function");
   });
+});
+
+it("bounds concurrent form fetches without truncating the page", async () => {
+  let active = 0,
+    peak = 0;
+  const formIds = Array.from({ length: 52 }, (_, i) => String(i));
+  const fetch: FetchLike = async (_, init) => {
+    const id = JSON.parse(init.body).variables.formId;
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { public: { form: { get: { id } } } } }),
+    };
+  };
+  const forms = await resolveForms(config, [], {}, "en", "en", {
+    workspaceId: "demo",
+    formIds,
+    fetch,
+  });
+  expect(Object.keys(forms)).toEqual(formIds);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(8);
 });

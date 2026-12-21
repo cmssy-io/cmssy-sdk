@@ -22,10 +22,7 @@ export async function sourceFiles(
       if (entry.isDirectory()) {
         return skipDirectory(entry.name) ? [] : sourceFiles(path, version);
       }
-      return entry.isFile() &&
-        extensions.some((ext) => entry.name.endsWith(ext))
-        ? [path]
-        : [];
+      return extensions.some((ext) => entry.name.endsWith(ext)) ? [path] : [];
     }),
   );
   return files.flat();

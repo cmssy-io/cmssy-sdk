@@ -176,6 +176,36 @@ describe("site rendering", () => {
     });
   });
 
+  it("refreshes one loader with 52 neighboring forms", async () => {
+    const { options } = fixture();
+    const site = createSite({
+      ...options,
+      loaders: {
+        normal: ({ context }) => Object.keys(context?.forms ?? {}).sort(),
+      },
+    });
+    const formIds = Array.from({ length: 52 }, (_, i) => "contact" + i);
+    const token = await mintCmssyEditToken("local", { page: "/about" });
+    const response = await site.blockData(
+      new Request("https://site.test/api/cmssy/block-data", {
+        method: "POST",
+        headers: { [CMSSY_EDIT_TOKEN_HEADER]: token },
+        body: JSON.stringify({
+          page: { slug: "/about" },
+          locale: "en",
+          defaultLocale: "en",
+          blocks: [{ id: "b1", type: "normal", content: {} }],
+          formIds,
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: { b1: formIds.sort() },
+      errors: {},
+    });
+  });
+
   it("merges folded es-419 form fields and shared references with one read per form", async () => {
     const { options, calls } = fixture();
     const site = createSite({
