@@ -659,6 +659,15 @@ enum AuditLogActorKind {
   USER
 }
 
+"""
+Recorded user channel when there is no explicit machine source. Unknown includes historical events without attribution.
+"""
+enum AuditLogChannel {
+  API
+  PANEL
+  UNKNOWN
+}
+
 enum AuditLogEntityType {
   FORM
   MEDIA
@@ -675,9 +684,36 @@ enum AuditLogEntityType {
 
 type AuditLogQueries {
   """
+  Distinct actors across the retained workspace log, with their most recent recorded names.
+  """
+  actors: [WorkspaceAuditActor!]!
+
+  """
   Paginated activity log for the current workspace. Gated by ROLES_MANAGE; per-workspace only (no admin-wide view).
   """
-  list(action: AuditLogAction, entityId: String, entityType: AuditLogEntityType, limit: Int = 50, skip: Int = 0, userId: ID, via: AuditLogVia): WorkspaceAuditLogConnection!
+  list(
+    action: AuditLogAction
+    actorKind: AuditLogActorKind
+
+    """User channel without a machine source. Mutually exclusive with via."""
+    channel: AuditLogChannel
+    entityId: String
+    entityType: AuditLogEntityType
+
+    """Inclusive lower bound, clamped to retention."""
+    from: DateTime
+    limit: Int = 50
+
+    """Search the retained activity log (up to 200 characters)."""
+    search: String
+    skip: Int = 0
+
+    """Exclusive upper bound."""
+    to: DateTime
+    userId: ID
+    via: AuditLogVia
+  ): WorkspaceAuditLogConnection!
+  retentionDays: Int!
 }
 
 """
@@ -1423,6 +1459,11 @@ input CartConfigInput {
   defaultTaxRateId: String
   enableQuoteRequests: Boolean
   enableSavedCarts: Boolean
+
+  """
+  Pass the original ordered definitions when replacing orderFields. A mismatch rejects the entire update with CONFLICT. An empty list requires no existing fields.
+  """
+  expectedOrderFields: [OrderFieldInput!]
 
   """Up to 500 characters; null or empty restores the default."""
   exportNote: String
@@ -2465,6 +2506,7 @@ input EditOrderShippingInput {
 
 type EditorialWorkflow {
   enabled: Boolean!
+  enforceOrder: Boolean!
   stages: [EditorialWorkflowStage!]!
 }
 
@@ -4027,10 +4069,17 @@ type OAuthUserGrant {
 }
 
 type OAuthWorkspaceGrant {
+  """Whether the current user can disconnect this app from this workspace."""
+  canRemove: Boolean!
   clientId: String!
   clientName: String!
   createdAt: DateTime!
   id: ID!
+
+  """
+  Last recorded successful MCP operation in this workspace, or null when unknown.
+  """
+  lastUsedAt: DateTime
   scopes: [String!]!
   userEmail: String
 }
@@ -4562,12 +4611,23 @@ type OrderPayment {
 
 type OrderPipeline {
   stages: [OrderPipelineStage!]!
+
+  """
+  Nonempty columns across all orders, including closed ones. Null stage covers unset and removed stages. Includes up to two newest orders per column.
+  """
+  usage: [OrderPipelineUsage!]!
+  version: Int!
 }
 
 type OrderPipelineLogEntry {
   at: DateTime!
   by: String
   stageId: String!
+}
+
+type OrderPipelinePreviewOrder {
+  itemCount: Int!
+  orderNumber: Int
 }
 
 type OrderPipelineStage {
@@ -4584,6 +4644,12 @@ input OrderPipelineStageInput {
   isDefault: Boolean
   label: JSON!
   position: Int!
+}
+
+type OrderPipelineUsage {
+  count: Int!
+  orders: [OrderPipelinePreviewOrder!]!
+  stageId: String
 }
 
 """A price list as frozen on an order: its id and name at purchase time."""
@@ -7831,8 +7897,8 @@ type RoleMutations {
   assignToMember(customRoleId: ID, userId: ID!): Workspace!
   create(input: CreateWorkspaceRoleInput!): WorkspaceRoleResult!
   createCustom(input: CreateWorkspaceRoleInput!): WorkspaceRoleResult!
-  delete(fallbackRoleId: ID, roleId: ID!): WorkspaceRoleResult!
-  deleteCustom(roleId: ID!): WorkspaceRoleResult!
+  delete(expectedPermissions: [String!], expectedUpdatedAt: DateTime, fallbackRoleId: ID, roleId: ID!): WorkspaceRoleResult!
+  deleteCustom(expectedPermissions: [String!], expectedUpdatedAt: DateTime, roleId: ID!): WorkspaceRoleResult!
   grantScoped(pageId: ID!, roleId: ID!, userId: ID!): Workspace!
   revokeScoped(pageId: ID!, roleId: ID!, userId: ID!): Workspace!
   update(input: UpdateWorkspaceRoleInput!, roleId: ID!): WorkspaceRoleResult!
@@ -8693,6 +8759,7 @@ input UpdateDiscountInput {
 
 input UpdateEditorialWorkflowInput {
   enabled: Boolean!
+  enforceOrder: Boolean
   stages: [EditorialWorkflowStageInput!]!
 }
 
@@ -8996,6 +9063,8 @@ input UpdateWorkspaceInput {
 input UpdateWorkspaceRoleInput {
   color: String
   description: String
+  expectedPermissions: [String!]
+  expectedUpdatedAt: DateTime
   isDefault: Boolean
   name: String
   permissions: [String!]
@@ -9016,6 +9085,10 @@ input UploadMediaInput {
 }
 
 input UpsertOrderPipelineInput {
+  """
+  Use the version read with the stages, or 0 for an unconfigured pipeline.
+  """
+  expectedVersion: Int
   stages: [OrderPipelineStageInput!]!
 }
 
@@ -9240,6 +9313,19 @@ type WebhookDelivery {
 }
 
 """
+Window counts cover deliveries created for the selected endpoint and event, independent of status, date range and ID.
+"""
+type WebhookDeliveryHistory {
+  """Failed or indeterminate, ignoring the status filter."""
+  issues: Int!
+  items: [WebhookDelivery!]!
+  last7d: WebhookHistoryWindow!
+  last24h: WebhookHistoryWindow!
+  pendingReplayOf: [String!]!
+  total: Int!
+}
+
+"""
 Where a delivery stands: pending (queued or retrying), success (the consumer accepted it), failed (not delivered: refused, out of retries, or never sent because the endpoint was deleted, disabled or blocked - error says which), indeterminate (out of retries with no answer on the last attempt, so it may have arrived).
 """
 enum WebhookDeliveryStatus {
@@ -9284,6 +9370,37 @@ type WebhookEndpointSecret {
   secret: String!
 }
 
+input WebhookHistoryInput {
+  endpointId: ID
+  event: String
+
+  """Inclusive creation time."""
+  from: DateTime
+  issuesOnly: Boolean
+  limit: Int
+
+  """Exact delivery ID or Webhook-Id."""
+  search: String
+  skip: Int
+  status: WebhookDeliveryStatus
+
+  """Exclusive creation time."""
+  until: DateTime
+}
+
+type WebhookHistorySource {
+  endpointId: String!
+  events: [String!]!
+  urlLabel: String!
+}
+
+type WebhookHistoryWindow {
+  failed: Int!
+  indeterminate: Int!
+  pending: Int!
+  success: Int!
+}
+
 type WebhookMutations {
   create(input: CreateWebhookEndpointInput!): WebhookEndpointSecret!
   delete(id: ID!): DeletionResult!
@@ -9304,7 +9421,9 @@ type WebhookMutations {
 
 type WebhookQueries {
   deliveries(limit: Int): [WebhookDelivery!]!
+  deliveryHistory(input: WebhookHistoryInput!): WebhookDeliveryHistory!
   eventTypes: [String!]!
+  historySources: [WebhookHistorySource!]!
   list: [WebhookEndpoint!]!
 }
 
@@ -9328,10 +9447,17 @@ type Workspace {
   usage: WorkspaceUsage!
 }
 
+type WorkspaceAuditActor {
+  actorKind: AuditLogActorKind!
+  userId: String
+  userName: String
+}
+
 """Workspace activity log entry"""
 type WorkspaceAuditLog {
   action: AuditLogAction!
   actorKind: AuditLogActorKind!
+  channel: AuditLogChannel
   createdAt: String!
   diff: JSON
   entityId: String!
