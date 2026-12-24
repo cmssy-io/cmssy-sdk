@@ -54,8 +54,8 @@ Run [`cmssy types`](../cli.md#cmssy-types-cmssycli) with `CMSSY_ORG_SLUG` and
 a server-side `CMSSY_API_TOKEN` with `PAGE_TYPES_VIEW` in the same workspace.
 
 ```bash
-npx @cmssy/cli@20.2.0 types --include-pages
-npx @cmssy/cli@20.2.0 types --include-pages --check
+npx @cmssy/cli@20.3.0 types --include-pages
+npx @cmssy/cli@20.3.0 types --include-pages --check
 ```
 
 This example assumes a `product` model with a `slug`, translated `title`,

@@ -95,6 +95,9 @@ export type OrderDeliveryStatus =
   | 'none'
   | 'partially_delivered';
 
+export type OrderFulfillmentBlock =
+  | 'STOCK_SHORTAGE';
+
 export type OrderReturnStatus =
   | 'approved'
   | 'canceled'
@@ -202,7 +205,7 @@ export type SaleLineMapping =
   | 'OPERATOR'
   | 'SKU';
 
-/** MISSING_SKU: the marketplace sent none. UNKNOWN_SKU: no product has it. AMBIGUOUS_SKU: several do. VARIANT_REQUIRED: it names a product that is sold in variants. VARIANT_ID_MISSING: the variant has no lasting ID yet. INVALID_MAPPING: the product or variant chosen by an operator is gone. */
+/** MISSING_SKU: the marketplace sent none. UNKNOWN_SKU: no product on sale has it. A withdrawn variant can still be chosen in the mapping. AMBIGUOUS_SKU: several do. VARIANT_REQUIRED: it names a product that is sold in variants. VARIANT_ID_MISSING: the variant has no lasting ID yet. INVALID_MAPPING: the product or variant of this line is gone. A line that was mapped once never moves to another product by itself. */
 export type SaleLineProblem =
   | 'AMBIGUOUS_SKU'
   | 'INVALID_MAPPING'
@@ -247,7 +250,7 @@ export type SaleStockMode =
   | 'LOCAL'
   | 'RESERVATION';
 
-/** How the marketplace rounded the tax: once per unit, once per line, or once for all lines at the same rate. */
+/** How the marketplace rounded the tax: once per unit, once per line, or once for all lines at the same rate, with or without the shipping at that rate. */
 export type SaleTaxRounding =
   | 'PER_LINE'
   | 'PER_RATE'
@@ -329,7 +332,7 @@ export type CommerceStockFragment = { recordId: string, variantId: string | null
 
 export type CommerceProductFragment = { id: string, createdAt: string, updatedAt: string, published: boolean, status: string | null, version: string, sku: string | null, priceMinor: number | null, quantityIncrement: number, hasVariants: boolean, currencies: { defaultCurrency: string, additionalCurrencies: Array<string> }, currencyPrices: Array<{ currency: string, enabled: boolean, price: number | null, tiers: Array<{ minQty: number, price: number }> }>, tiers: Array<{ minQty: number, price: number }>, variants: Array<{ key: string, variantId: string | null, withdrawn: boolean, sku: string | null, price: number, currencyPrices: Array<{ currency: string, enabled: boolean, price: number | null, tiers: Array<{ minQty: number, price: number }> }>, tiers: Array<{ minQty: number, price: number }>, selectedOptions: Array<{ name: string, value: string }> }> };
 
-export type CommerceOrderFragment = { id: string, orderNumber: number | null, createdAt: string, updatedAt: string, state: OrderState, paymentStatus: string, fulfillmentStatus: string, deliveryStatus: OrderDeliveryStatus, total: number, currency: string, items: Array<{ id: string, sku: string | null, quantity: number, recordId: string | null, variantKey: string | null, price: number, currency: string }>, returns: Array<{ id: string, number: number, status: OrderReturnStatus, origin: ReturnOrigin, carrier: string | null, trackingNumber: string | null, refundedAmount: number, requestedAt: string, receivedAt: string | null, completedAt: string | null, createdAt: string, updatedAt: string, lines: Array<{ itemId: string, quantity: number, reason: ReturnReason, receivedQuantity: number | null, restockQuantity: number | null }>, refunds: Array<{ amount: number, at: string }> }> };
+export type CommerceOrderFragment = { id: string, orderNumber: number | null, createdAt: string, updatedAt: string, state: OrderState, paymentStatus: string, fulfillmentStatus: string, deliveryStatus: OrderDeliveryStatus, fulfillmentBlock: OrderFulfillmentBlock | null, total: number, currency: string, items: Array<{ id: string, sku: string | null, quantity: number, recordId: string | null, variantKey: string | null, price: number, currency: string }>, returns: Array<{ id: string, number: number, status: OrderReturnStatus, origin: ReturnOrigin, carrier: string | null, trackingNumber: string | null, refundedAmount: number, requestedAt: string, receivedAt: string | null, completedAt: string | null, createdAt: string, updatedAt: string, lines: Array<{ itemId: string, quantity: number, reason: ReturnReason, receivedQuantity: number | null, restockQuantity: number | null }>, refunds: Array<{ amount: number, at: string }> }> };
 
 export type CommerceSaleFragment = { id: string, marketplace: string, account: string, saleId: string, status: SaleStatus, revision: number, channelId: string, orderId: string | null, blocked: boolean, poolEpoch: number, createdAt: string, updatedAt: string, stock: { mode: SaleStockMode, epoch: number | null, reference: string | null }, lines: Array<{ lineId: string, sku: string | null, name: string, quantity: number, recordId: string | null, variantId: string | null, mappedBy: SaleLineMapping, problem: SaleLineProblem | null, stock: { itemId: string, owner: StockOwner, epoch: number, mode: SaleStockMode, reference: string | null } | null }> };
 
@@ -502,7 +505,7 @@ export type CommerceStockCommandsOpenQueryVariables = Exact<{
 }>;
 
 
-export type CommerceStockCommandsOpenQuery = { order: { openExternalOperations: { nextCursor: string | null, items: Array<{ orderId: string, poolId: string, commands: Array<{ key: string, action: ExternalOperationAction, status: ExternalOperationStatus, integrationId: string, attemptId: string, epoch: number, returnId: string | null, createdAt: string, sentAt: string | null, expiresAt: string | null, resolvedAt: string | null, abandonedAt: string | null, disputedStatus: ExternalOperationStatus | null, lines: Array<{ itemId: string, quantity: number }> }> }> } } };
+export type CommerceStockCommandsOpenQuery = { order: { openExternalOperations: { nextCursor: string | null, items: Array<{ orderId: string, poolId: string, qualification: boolean, commands: Array<{ key: string, action: ExternalOperationAction, status: ExternalOperationStatus, integrationId: string, attemptId: string, epoch: number, returnId: string | null, createdAt: string, sentAt: string | null, expiresAt: string | null, resolvedAt: string | null, abandonedAt: string | null, disputedStatus: ExternalOperationStatus | null, lines: Array<{ itemId: string, quantity: number }> }> }> } } };
 
 export type CommerceStockCommandStatusQueryVariables = Exact<{
   orderId: string;
@@ -548,7 +551,7 @@ export type CommerceOrderGetQueryVariables = Exact<{
 }>;
 
 
-export type CommerceOrderGetQuery = { order: { get: { id: string, orderNumber: number | null, createdAt: string, updatedAt: string, state: OrderState, paymentStatus: string, fulfillmentStatus: string, deliveryStatus: OrderDeliveryStatus, total: number, currency: string, items: Array<{ id: string, sku: string | null, quantity: number, recordId: string | null, variantKey: string | null, price: number, currency: string }>, returns: Array<{ id: string, number: number, status: OrderReturnStatus, origin: ReturnOrigin, carrier: string | null, trackingNumber: string | null, refundedAmount: number, requestedAt: string, receivedAt: string | null, completedAt: string | null, createdAt: string, updatedAt: string, lines: Array<{ itemId: string, quantity: number, reason: ReturnReason, receivedQuantity: number | null, restockQuantity: number | null }>, refunds: Array<{ amount: number, at: string }> }> } | null } };
+export type CommerceOrderGetQuery = { order: { get: { id: string, orderNumber: number | null, createdAt: string, updatedAt: string, state: OrderState, paymentStatus: string, fulfillmentStatus: string, deliveryStatus: OrderDeliveryStatus, fulfillmentBlock: OrderFulfillmentBlock | null, total: number, currency: string, items: Array<{ id: string, sku: string | null, quantity: number, recordId: string | null, variantKey: string | null, price: number, currency: string }>, returns: Array<{ id: string, number: number, status: OrderReturnStatus, origin: ReturnOrigin, carrier: string | null, trackingNumber: string | null, refundedAmount: number, requestedAt: string, receivedAt: string | null, completedAt: string | null, createdAt: string, updatedAt: string, lines: Array<{ itemId: string, quantity: number, reason: ReturnReason, receivedQuantity: number | null, restockQuantity: number | null }>, refunds: Array<{ amount: number, at: string }> }> } | null } };
 
 export type CommerceOrderListQueryVariables = Exact<{
   limit?: number | null | undefined;
@@ -561,7 +564,7 @@ export type CommerceOrderListQueryVariables = Exact<{
 }>;
 
 
-export type CommerceOrderListQuery = { order: { list: { nextCursor: string | null, items: Array<{ id: string, orderNumber: number | null, createdAt: string, updatedAt: string, state: OrderState, paymentStatus: string, fulfillmentStatus: string, deliveryStatus: OrderDeliveryStatus, total: number, currency: string, items: Array<{ id: string, sku: string | null, quantity: number, recordId: string | null, variantKey: string | null, price: number, currency: string }>, returns: Array<{ id: string, number: number, status: OrderReturnStatus, origin: ReturnOrigin, carrier: string | null, trackingNumber: string | null, refundedAmount: number, requestedAt: string, receivedAt: string | null, completedAt: string | null, createdAt: string, updatedAt: string, lines: Array<{ itemId: string, quantity: number, reason: ReturnReason, receivedQuantity: number | null, restockQuantity: number | null }>, refunds: Array<{ amount: number, at: string }> }> }> } } };
+export type CommerceOrderListQuery = { order: { list: { nextCursor: string | null, items: Array<{ id: string, orderNumber: number | null, createdAt: string, updatedAt: string, state: OrderState, paymentStatus: string, fulfillmentStatus: string, deliveryStatus: OrderDeliveryStatus, fulfillmentBlock: OrderFulfillmentBlock | null, total: number, currency: string, items: Array<{ id: string, sku: string | null, quantity: number, recordId: string | null, variantKey: string | null, price: number, currency: string }>, returns: Array<{ id: string, number: number, status: OrderReturnStatus, origin: ReturnOrigin, carrier: string | null, trackingNumber: string | null, refundedAmount: number, requestedAt: string, receivedAt: string | null, completedAt: string | null, createdAt: string, updatedAt: string, lines: Array<{ itemId: string, quantity: number, reason: ReturnReason, receivedQuantity: number | null, restockQuantity: number | null }>, refunds: Array<{ amount: number, at: string }> }> }> } } };
 
 export type CommerceOrderCreateMutationVariables = Exact<{
   input: IntegrationOrderInput;

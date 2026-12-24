@@ -95,6 +95,12 @@ In `rebuild`, take `changes.cursor()` first and read your data second. What
 changes in between is then read twice instead of being missed. The cursor is
 null while cmssy prepares the feed: try again in a minute.
 
+Skip a change whose `version` is not above the last one you applied to the same
+`type`, `objectId` and `variantId`. The `orderId` of a stock movement is null
+without `orders:read`.
+
+Ship an order only while its `fulfillmentBlock` is null.
+
 ## Take stock commands
 
 A system that owns the stock gets each command as a webhook. Pass the raw body:

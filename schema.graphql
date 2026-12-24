@@ -594,6 +594,7 @@ enum AuditLogAction {
   ORDER_CLOSED
   ORDER_DELETED
   ORDER_PAYMENT_APPROVED
+  ORDER_PAYMENT_SETTLED
   ORDER_REOPENED
   ORDER_RETURN_APPROVED
   ORDER_RETURN_CANCELED
@@ -1797,7 +1798,7 @@ type Change {
   correlationId: String
 
   """
-  eventId of the webhooks that told of this change. Empty when no webhook did. One change can close several events and one event can span several changes.
+  eventId of the webhook events that tell of this change, set also when no endpoint listens to them. Empty when the change has no webhook event. One change can close several events and one event can span several changes.
   """
   eventIds: [ID!]!
 
@@ -1825,7 +1826,7 @@ type Change {
   variantId: String
 
   """
-  Grows across the whole workspace. Skip a change whose version is not above the last one applied to the same object.
+  Grows across the whole workspace. Skip a change whose version is not above the last one applied to the same type, objectId and variantId.
   """
   version: Int!
 }
@@ -2142,7 +2143,7 @@ input CreateShipmentInput {
   deliveredAt: DateTime
 
   """
-  At most one shipment per order carries a given key. A second call with the same key adds nothing and returns the order with the shipment the first call made, so an integration can claim the parcel before buying its label. A keyed shipment counts toward fulfillment only once it has a tracking number, so a claim whose label is never bought does not mark the order fulfilled.
+  At most one shipment per order carries a given key. A second call with the same key adds nothing and returns the order with the shipment the first call made, so an integration can claim the parcel before buying its label. A keyed shipment counts toward fulfillment only once it has a tracking number or is delivered, so a claim whose label is never bought does not mark the order fulfilled.
   """
   idempotencyKey: String
   integrationId: ID
@@ -2910,6 +2911,11 @@ type ExternalOrderOperations {
   commands: [ExternalOperation!]!
   orderId: ID!
   poolId: ID!
+
+  """
+  True for commands of a conformance run. They belong to no order and never block a transfer of the stock pool.
+  """
+  qualification: Boolean!
 }
 
 """The payment of an order whose stock an external system holds."""
@@ -3351,7 +3357,7 @@ type InventoryConnector {
 
 type InventoryExternalCheckout {
   """
-  False when the connector no longer matches its qualification: another version, contract or command endpoint, a disabled connector, or lost permissions. Checkout then refuses new orders until it is qualified and enabled again.
+  False when the connector no longer matches its qualification: another version, contract or command endpoint, a disabled connector, or lost permissions. Checkout then refuses new orders until the qualified setup is back, or a new qualification is passed and enabled.
   """
   active: Boolean!
   connectorVersion: String!
@@ -3501,7 +3507,7 @@ type InventoryMutations {
   reserve(input: ReserveInventoryInput!): InventoryReservationOperation!
 
   """
-  Session only, with integrations:view and integrations:manage. Allow checkout to sell from the external pool, or stop it by omitting qualificationId. Needs a passed qualification of the current pool epoch whose connector has not changed since. Payment and fulfillment of these orders stay blocked. The change is written to the audit log.
+  Session only, with integrations:view and integrations:manage. Allow checkout to sell from the external pool, or stop it by omitting qualificationId. Needs a passed qualification of the current pool epoch whose connector has not changed since, and no later failed run of the same connector version. A later failure does not stop a checkout that is already enabled. Payment and fulfillment of these orders stay blocked. The change is written to the audit log.
   """
   setExternalCheckout(
     """
@@ -3536,7 +3542,7 @@ type InventoryMutations {
   ): StockLevel!
 
   """
-  Session only, with integrations:view and integrations:manage. Run the conformance test against the connector that owns the pool. It sends real stock commands marked qualification: true, with the two names below as itemId and an orderId that belongs to no order. Prepare both items in the external system first and sell them nowhere. The run loses answers and repeats commands on purpose, waits for a hold to expire, and ends within an hour. CONFLICT without an active connector that announced a supported contract and has one command endpoint, or while another run is open.
+  Session only, with integrations:view and integrations:manage. Run the conformance test against the connector that owns the pool. It sends real stock commands marked qualification: true, with the two names below as itemId and an orderId that belongs to no order. Prepare both items in the external system first and sell them nowhere. The run loses answers and repeats commands on purpose, waits for a hold to expire, and ends within an hour. CONFLICT without an active connector that announced a supported contract and has one command endpoint, or while another run is open. A run left open by a former owner of the pool, or past its hour, is closed as FAILED. The run fails when the connector, its endpoint or the owner of the pool changes before it ends, and waits while the connector or its endpoint is disabled.
   """
   startQualification(
     """A test item with exactly 2 units in stock."""
@@ -5391,7 +5397,7 @@ type OrderMutations {
   requestCapture(authorization: PaymentReferenceInput!, payment: PaymentOperationInput!): PaymentOperation!
 
   """
-  Call it before you refund the money at the provider. It is refused while a capture or the units taken by the external system have no final result. It returns no units to stock.
+  Call it before you refund the money at the provider. It is refused while a capture or the units taken by the external system have no final result. It returns no units to stock. After a refund of money that the order counted, the order takes no further payment.
   """
   requestRefund(capture: PaymentReferenceInput!, payment: PaymentOperationInput!): PaymentOperation!
 
@@ -5432,6 +5438,11 @@ type OrderMutations {
   setPipelineStage(input: SetOrderPipelineStageInput!): Order!
 
   """
+  Session only. Close an operation in CONFLICT with the result that you checked at the payment provider by hand. It is written to the audit log. After SUCCEEDED, a later report cannot open it again. An operation that already changed the order can be settled only as SUCCEEDED: when the buyer did not get that refund, pay it back in another way.
+  """
+  settlePaymentConflict(payment: PaymentOperationInput!, result: PaymentOperationResult!): PaymentOperation!
+
+  """
   Anonymize every finished order of one customer in a background job: the orders linked to the record plus guest orders placed with its email, as they were when the job started. Irreversible. Needs `orders:view` as well as `orders:manage`, so the caller can follow the job. Answers CONFLICT with the running job's id when one already runs for the customer.
   """
   startCustomerAnonymization(customerId: ID!): CustomerAnonymizationJob!
@@ -5442,7 +5453,7 @@ type OrderMutations {
   updateReturnTracking(input: UpdateReturnTrackingInput!): Order!
 
   """
-  Change a parcel's status or tracking. Sending what is already stored changes nothing and sends no webhook. A parcel the carrier has (in_transit, out_for_delivery, delivered, exception) only moves between those or to returned_to_sender. returned_to_sender puts the parcel's units back on sale, once; moving it out takes them off sale again and fails when they are no longer available (sold or reserved meanwhile). A returned parcel cannot be canceled.
+  Change a parcel's status or tracking. Sending what is already stored changes nothing and sends no webhook. A parcel the carrier has (in_transit, out_for_delivery, delivered, exception) only moves between those or to returned_to_sender. returned_to_sender puts the parcel's units back on sale, once; moving it out takes them off sale again and fails when they are no longer available (sold or reserved meanwhile). A returned parcel cannot be canceled. For an order whose stock an external system holds, returned_to_sender tells that system that the units came back, and the parcel cannot be sent again.
   """
   updateShipment(input: UpdateShipmentInput!): Order!
   upsertPipeline(input: UpsertOrderPipelineInput!): OrderPipeline!
@@ -5628,7 +5639,7 @@ type OrderQueries {
   nextNumber: Int!
 
   """
-  Orders whose stock is not settled with the external system: a command without a final answer, contradicting answers, or units still held. Each of them blocks the transfer of the stock pool. An integration sees only its own and can use it to find unanswered commands after a restart. 1 to 100 orders per page (default 50), in a stable order that is not chronological. Pass nextCursor as after until null.
+  Orders whose stock is not settled with the external system: a command without a final answer, contradicting answers, or units still held. Each of them blocks the transfer of the stock pool, except rows with qualification: true, which only the connector under test sees. An integration sees only its own and can use it to find unanswered commands after a restart. 1 to 100 orders per page (default 50), in a stable order that is not chronological. Pass nextCursor as after until null.
   """
   openExternalOperations(after: String, first: Int): ExternalOperationsPage!
   pipeline: OrderPipeline!
@@ -6879,7 +6890,7 @@ enum PaymentOperationResult {
 }
 
 """
-PENDING: requested, and the provider may or may not have done it. It counts against every limit until it is reported. CONFLICT: it was reported both as SUCCEEDED and as FAILED.
+PENDING: requested, and the provider may or may not have done it. It counts against every limit until it is reported. CONFLICT: it was reported both as SUCCEEDED and as FAILED. It holds back every payment of the order until settlePaymentConflict.
 """
 enum PaymentOperationStatus {
   CONFLICT
@@ -6889,7 +6900,9 @@ enum PaymentOperationStatus {
 }
 
 input PaymentReferenceInput {
-  """The merchant account at the provider, at most 70 characters."""
+  """
+  The merchant account at the provider, at most 48 characters, without a slash.
+  """
   account: String!
 
   """
@@ -6897,7 +6910,9 @@ input PaymentReferenceInput {
   """
   operationId: String!
 
-  """A stable name of the payment provider, at most 64 characters."""
+  """
+  A stable name of the payment provider, at most 30 characters, without a slash.
+  """
   provider: String!
 }
 
@@ -9263,7 +9278,7 @@ input SaleLineMappingInput {
 }
 
 """
-MISSING_SKU: the marketplace sent none. UNKNOWN_SKU: no product has it. AMBIGUOUS_SKU: several do. VARIANT_REQUIRED: it names a product that is sold in variants. VARIANT_ID_MISSING: the variant has no lasting ID yet. INVALID_MAPPING: the product or variant chosen by an operator is gone.
+MISSING_SKU: the marketplace sent none. UNKNOWN_SKU: no product on sale has it. A withdrawn variant can still be chosen in the mapping. AMBIGUOUS_SKU: several do. VARIANT_REQUIRED: it names a product that is sold in variants. VARIANT_ID_MISSING: the variant has no lasting ID yet. INVALID_MAPPING: the product or variant of this line is gone. A line that was mapped once never moves to another product by itself.
 """
 enum SaleLineProblem {
   AMBIGUOUS_SKU
@@ -9275,6 +9290,9 @@ enum SaleLineProblem {
 }
 
 type SaleLineStock {
+  """
+  The assignment of the stock at the import. repairStock takes the units in the current one.
+  """
   epoch: Int!
 
   """The line of the order."""
@@ -9346,7 +9364,7 @@ enum SaleStockMode {
 }
 
 """
-How the marketplace rounded the tax: once per unit, once per line, or once for all lines at the same rate.
+How the marketplace rounded the tax: once per unit, once per line, or once for all lines at the same rate, with or without the shipping at that rate.
 """
 enum SaleTaxRounding {
   PER_LINE
@@ -9503,7 +9521,7 @@ type SalesImportMutations {
   repairStock(orderId: ID!): Order!
 
   """
-  Session only, with orders:view and orders:manage. Continue a sale in NEEDS_MAPPING. Lines in mappings get the given product, for this sale only. The other unclear lines are looked up by SKU again, so correct the SKU in the catalog first to fix future sales too. When every line has a product, the order is created as in import. The change is written to the audit log.
+  Session only, with orders:view and orders:manage. Continue a sale in NEEDS_MAPPING. Lines in mappings get the given product, for this sale only. Lines that already have a product keep it, and INVALID_MAPPING always needs a mapping. The other unclear lines are looked up by SKU again, so correct the SKU in the catalog first to fix future sales too. When every line has a product, the order is created as in import. The change is written to the audit log.
   """
   resume(
     """
@@ -10147,7 +10165,7 @@ type StockLevel {
   reserved: Int
 
   """
-  Number of recorded changes of this target, the same as in its history. Of two readings the higher one is newer, also across a change of owner. Zero when nothing was recorded yet.
+  Position of the last recorded change of this target in its history. Of two readings the higher one is newer, also across a change of owner. Zero when nothing was recorded yet. Changes made before a variant had an identity are not counted.
   """
   revision: Int!
 
@@ -10184,6 +10202,10 @@ type StockMovement {
   clientOperationId: String
   createdAt: DateTime!
   operationId: ID!
+
+  """
+  The order behind this change. Null for an integration without orders:read.
+  """
   orderId: ID
   reason: String!
   recordId: ID!

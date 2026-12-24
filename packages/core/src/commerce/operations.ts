@@ -38,7 +38,7 @@ const PRODUCT = /* GraphQL */ `
 const ORDER = /* GraphQL */ `
   fragment CommerceOrder on Order {
     id orderNumber createdAt updatedAt state paymentStatus fulfillmentStatus
-    deliveryStatus total currency
+    deliveryStatus fulfillmentBlock total currency
     items { id sku quantity recordId variantKey price currency }
     returns {
       id number status origin carrier trackingNumber refundedAmount
@@ -282,7 +282,7 @@ export const COMMERCE_STOCK_COMMANDS_OPEN = typedOperation<
     order {
       openExternalOperations(first: $first, after: $after) {
         nextCursor
-        items { orderId poolId commands { ...CommerceStockCommand } }
+        items { orderId poolId qualification commands { ...CommerceStockCommand } }
       }
     }
   }
