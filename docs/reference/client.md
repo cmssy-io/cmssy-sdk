@@ -292,6 +292,54 @@ Use `products.variants(id)` for up to five detailed variants per request.
 [member's token](../auth/member-auth.md). Each item has `recordId` and an
 optional `variantKey`. Keep withheld prices distinct from zero.
 
+### Sell stock that another system owns
+
+When an ERP owns the stock, an order can exist before its units are confirmed.
+Checkout refuses with `CONFLICT` until your shop says that it can show this:
+
+```ts
+const order = await shopper.commerce.cart.checkout({
+  customerEmail,
+  expectedTotal,
+  acceptsPendingReservation: true,
+});
+const access = { orderId: order.id, accessToken: order.accessToken! };
+```
+
+The order comes back at once. Keep `access` in an `HttpOnly` cookie, so a
+refresh reads the order. **Never call checkout again to learn the result.**
+
+```ts
+const current = await shopper.commerce.orders.waitForStock(access, { signal });
+```
+
+`waitForStock` looks for up to 30 seconds, as often as the server asks, and
+returns the last state. After a refresh, `orders.get(access)` does the same with
+one read.
+
+| `reservation.status` | Show |
+| --- | --- |
+| null | The order as usual. cmssy owns this stock |
+| `PENDING_RESERVATION` | "We are confirming your order" |
+| `UNKNOWN` | The same, and that it takes longer than usual. This is not a refusal |
+| `HELD` | The payment, until `reservation.expiresAt` |
+| `REJECTED` | Sold out. The order will not be delivered |
+| `EXPIRED`, `CANCELED` | The order ended |
+
+Look again after `reservation.pollAfterSeconds`. Null means that the status is
+final for now. Treat a status you do not know as one that waits.
+
+Open a payment only after a fresh yes from the server:
+
+```ts
+const payable = await shopper.commerce.orders.requirePayable(access);
+await startPayment(payable.id, payable.total, payable.currency);
+```
+
+It throws `PAYMENT_NOT_ALLOWED` with the server's `reason` otherwise. Do not
+decide it from `HELD` or from a state you read earlier. Shops whose stock is in
+cmssy need none of this, and their checkout does not change.
+
 ## Preview, failures and custom operations
 
 On the server, after validating preview access, derive a client with
