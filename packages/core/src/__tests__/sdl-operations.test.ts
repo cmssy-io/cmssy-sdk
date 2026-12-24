@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -16,6 +16,7 @@ import {
   validate,
   type DocumentNode,
   type GraphQLInputType,
+  type GraphQLSchema,
   type OperationDefinitionNode,
 } from "graphql";
 import { brandingFieldNames } from "@cmssy/types";
@@ -29,7 +30,17 @@ const repoRoot = resolve(here, "../../../..");
 const schemaPath = process.env.CMSSY_SCHEMA_FILE
   ? resolve(repoRoot, process.env.CMSSY_SCHEMA_FILE)
   : resolve(repoRoot, "schema.graphql");
-const schema = buildSchema(readFileSync(schemaPath, "utf8"));
+const loadSchema = (path: string) => buildSchema(readFileSync(path, "utf8"));
+const deliverySchema = loadSchema(schemaPath);
+// Only the admin schema has the commerce API. The backend keeps both files side by side.
+const adminSchema =
+  basename(schemaPath) === "delivery-schema.graphql"
+    ? loadSchema(resolve(dirname(schemaPath), "schema.graphql"))
+    : deliverySchema;
+
+function schemaOf(file: string): GraphQLSchema {
+  return file.includes("/commerce/") ? adminSchema : deliverySchema;
+}
 
 const modules = import.meta.glob(
   ["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../**/*.d.ts"],
@@ -41,7 +52,7 @@ function looksLikeGraphQL(value: string): boolean {
   return /^(query|mutation|subscription|fragment)\b/.test(body);
 }
 
-type EmbeddedOp = { id: string; doc: DocumentNode };
+type EmbeddedOp = { id: string; doc: DocumentNode; schema: GraphQLSchema };
 
 const operations: EmbeddedOp[] = [];
 const parseFailures: string[] = [];
@@ -66,7 +77,7 @@ for (const [path, mod] of Object.entries(modules)) {
     if (operationDefs.some((d) => d.name == null)) {
       unnamedOperations.push(`${path}:${name}`);
     }
-    operations.push({ id: `${path}:${name}`, doc });
+    operations.push({ id: `${path}:${name}`, doc, schema: schemaOf(path) });
   }
 }
 
@@ -86,7 +97,7 @@ describe("SDK operations validate against the backend SDL", () => {
   it.each(operations.map((op) => [op.id, op] as const))(
     "%s is valid against the schema",
     (_id, op) => {
-      expect(validate(schema, op.doc).map((e) => e.message)).toEqual([]);
+      expect(validate(op.schema, op.doc).map((e) => e.message)).toEqual([]);
     },
   );
 });
@@ -374,6 +385,7 @@ function gradeValue(
 function gradeOperation(
   doc: DocumentNode,
   variablesType: ts.Type,
+  schema: GraphQLSchema,
 ): string[] {
   const problems: string[] = [];
   const declared = new Map(
@@ -477,7 +489,7 @@ describe("every SDK operation declares the variables it sends", () => {
     "%s selects fields the schema has",
     (_id, entry) => {
       expect(
-        validate(schema, entry.doc).map((error) => error.message),
+        validate(schemaOf(entry.declaration.file), entry.doc).map((error) => error.message),
         "The SDL validation above iterates operations the runtime glob found, which means exported ones. A module-private operation - both preflight documents are - would have its variables graded and its selection set never looked at.",
       ).toEqual([]);
     },
@@ -516,7 +528,11 @@ describe("every SDK operation declares the variables it sends", () => {
     "%s declares exactly the variables its document sends",
     (_id, entry) => {
       expect(
-        gradeOperation(entry.doc, entry.declaration.variables),
+        gradeOperation(
+          entry.doc,
+          entry.declaration.variables,
+          schemaOf(entry.declaration.file),
+        ),
         "The `Variables` type beside the operation is hand-written: nothing but this check ties it to the operation text and to the SDL, so a renamed variable or a widened input field would otherwise reach production unnoticed.",
       ).toEqual([]);
     },
