@@ -6,6 +6,8 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
+    "generate:commerce": "graphql-codegen --config codegen.commerce.ts",
+    "check-generated": "graphql-codegen --config codegen.commerce.ts --check",
     "fetch-prod-schema": "node scripts/fetch-prod-schema.mjs",
     "check-schema-drift": "node scripts/check-schema-drift.mjs",
     "check-packaging": "node scripts/check-packaging.mjs",
@@ -14,6 +16,8 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@eslint/js": "^10.0.1",
+    "@graphql-codegen/cli": "^8.0.0",
+    "@graphql-codegen/typescript-operations": "^7.0.5",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "graphql": "^16.10.0",

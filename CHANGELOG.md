@@ -6,6 +6,18 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.3.0
+
+Nothing to do. Existing calls, including `cart.checkout`, send the same requests.
+The new calls need the cmssy release that serves the commerce API.
+
+- Connect an ERP, a warehouse or a marketplace from your server with
+  [`@cmssy/core/commerce`](docs/reference/commerce-api.md).
+- Sell stock that another system owns: opt in with
+  `acceptsPendingReservation: true` and follow the order with
+  [`commerce.orders`](docs/reference/client.md#sell-stock-that-another-system-owns).
+- `CmssyError` has a `reason` when the API gives one.
+
 ## 20.2.0
 
 Upgrade the runtime packages and CLI together. Existing v20 calls keep their

@@ -35,6 +35,16 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./commerce": {
+      "import": {
+        "types": "./dist/commerce.d.ts",
+        "default": "./dist/commerce.js"
+      },
+      "require": {
+        "types": "./dist/commerce.d.cts",
+        "default": "./dist/commerce.cjs"
+      }
+    },
     "./internal": {
       "import": {
         "types": "./dist/internal.d.ts",

@@ -58,6 +58,7 @@ follow the [v19 to v20 migration](./migrations/v19-to-v20.md) before upgrading.
 - **Releasing** - [How these packages reach npm](./releasing.md): trusted publishing, the publish order, and why schema drift is not a PR gate.
 - **Migrating** - [v19 → v20](./migrations/v19-to-v20.md) · [v18 → v19](./migrations/v18-to-v19.md) · [v17 → v18](./migrations/v17-to-v18.md) · [v16 → v17](./migrations/v16-to-v17.md) · [v14 → v15](./migrations/v14-to-v15.md) · [v13 → v14](./migrations/v13-to-v14.md) · [v12 → v13](./migrations/v12-to-v13.md) · [v11 → v12](./migrations/v11-to-v12.md) · [v10 → v11](./migrations/v10-to-v11.md) · [v9 → v10](./migrations/v9-to-v10.md) · [v8 → v9](./migrations/v8-to-v9.md) · [v7 → v8](./migrations/v7-to-v8.md) · [v4 → v5](./migrations/v4-to-v5.md) · [v3 → v4](./migrations/v3-to-v4.md)
 - **Reference**
+  - [Commerce API for connectors](./reference/commerce-api.md) - connect an ERP, a warehouse or a marketplace from your server.
   - [API reference](./reference/sdk-api.md) - every export.
   - [Delivery API](./reference/delivery-api.md) - the public GraphQL queries you can run.
 
