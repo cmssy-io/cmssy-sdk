@@ -129,6 +129,7 @@ exports[`@cmssy/core public surface > exports exactly these names from the root 
 exports[`@cmssy/core public surface > publishes exactly these subpaths 1`] = `
 [
   ".",
+  "./commerce",
   "./internal",
   "./internal/locale",
   "./preflight",

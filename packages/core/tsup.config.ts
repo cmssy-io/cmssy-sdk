@@ -10,6 +10,7 @@ export default defineConfig({
   define: { __CMSSY_CORE_VERSION__: JSON.stringify(version) },
   entry: [
     "src/index.ts",
+    "src/commerce.ts",
     "src/internal.ts",
     "src/internal/locale.ts",
     "src/testing.ts",

@@ -447,6 +447,11 @@ and `channel` is optional too. All from `@cmssy/core`. A Next app that only need
 `createCmssyRevalidateRoute` from `@cmssy/next/server` instead of calling this
 by hand.
 
+### `@cmssy/core/commerce`
+
+The server client of a connector: `createCommerceApi`, `isOutcomeUnknown` and
+`verifyStockCommand`. See [Commerce API for connectors](commerce-api.md).
+
 ### Orders
 
 `orderProgress(order)` folds an order's axes into the one step a buyer reads:

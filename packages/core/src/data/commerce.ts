@@ -4,6 +4,7 @@ import {
   type CmssyPriceQueryItem,
 } from "./buyer-prices";
 import { createCart } from "./commerce-cart";
+import { createOrders } from "./commerce-orders";
 import { createProducts } from "./commerce-products";
 import {
   CmssyError,
@@ -26,7 +27,18 @@ export type {
   CmssyCartUpdateItem,
   CmssyCheckoutInput,
   CmssyCheckoutOrder,
+  CmssyPendingCheckoutInput,
 } from "./commerce-cart";
+export type {
+  CmssyOrderAccess,
+  CmssyOrderPaymentStart,
+  CmssyOrderReservation,
+  CmssyOrderReservationStatus,
+  CmssyOrderProgressState,
+  CmssyPlacedOrder,
+  CmssyPlacedOrderItem,
+  CmssyOrderWaitOptions,
+} from "./commerce-orders";
 export type {
   CmssyProduct,
   CmssyCatalogOptions,
@@ -126,6 +138,7 @@ export function createCommerce<Models = DefaultModels>(
       },
     },
     cart: createCart(runtime),
+    orders: createOrders(runtime),
   };
 }
 

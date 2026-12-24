@@ -582,6 +582,8 @@ enum AuditLogAction {
   CART_BULK_DELETED
   FORM_DELETED
   FORM_SUBMISSION_DELETED
+  INVENTORY_EXTERNAL_CHECKOUT_CHANGED
+  INVENTORY_POOL_TRANSFERRED
   MEDIA_DELETED
   MEDIA_PURGED
   MEDIA_RESTORED
@@ -591,6 +593,8 @@ enum AuditLogAction {
   ORDER_ANONYMIZED
   ORDER_CLOSED
   ORDER_DELETED
+  ORDER_PAYMENT_APPROVED
+  ORDER_PAYMENT_SETTLED
   ORDER_REOPENED
   ORDER_RETURN_APPROVED
   ORDER_RETURN_CANCELED
@@ -600,6 +604,7 @@ enum AuditLogAction {
   ORDER_RETURN_REFUNDED
   ORDER_RETURN_REJECTED
   ORDER_RETURN_TRACKING_UPDATED
+  ORDER_STOCK_REPAIRED
   PAGE_CREATED
   PAGE_DELETED
   PAGE_DEV_DRAFT_PROMOTED
@@ -630,6 +635,8 @@ enum AuditLogAction {
   ROLE_CREATED
   ROLE_DELETED
   ROLE_UPDATED
+  SALES_ACCOUNT_ASSIGNED
+  SALE_RESUMED
   TOKEN_CREATED
   TOKEN_REVOKED
   USER_ADDED
@@ -676,6 +683,8 @@ enum AuditLogEntityType {
   PAGE
   RECORD
   ROLE
+  SALE
+  SALES_ACCOUNT
   TOKEN
   USER
   WEBHOOK
@@ -1143,6 +1152,13 @@ type BlockUsageRow {
   publishedCount: Int!
   registered: Boolean!
   type: String!
+}
+
+type BlockedOrderOperation {
+  operation: OrderOperation!
+
+  """The same value as extensions.reason of the refusal."""
+  reason: OrderBlock!
 }
 
 input BulkTagMediaInput {
@@ -1676,9 +1692,22 @@ type CatalogItem {
   """
   currencyPrices: [CurrencyPrice!]!
   data: JSON!
+
+  """exactOnHand less reservations, never below zero. Null means no limit."""
+  exactAvailable: Float
+
+  """
+  The quantity exactly as saved. It is a whole number unless it was saved before stock was validated. onHand cannot return such a quantity.
+  """
+  exactOnHand: Float
   hasVariants: Boolean!
   id: String!
   onHand: Int
+
+  """
+  The product's own price in minor units of currencies.defaultCurrency. Not used while the product has variants.
+  """
+  priceMinor: Int
 
   """
   The record's absolute storefront link: the site's publicSiteUrl plus the model's urlPattern, filled from this record in the given locale (default language when omitted or not enabled). Null when the model has no urlPattern or is not delivered, the site has no publicSiteUrl, the record (or a record it links to, or any record of a tree token's chain) is unpublished, a token is empty or is a dot segment (. or ..), or a tree token's chain is longer than 10 records, loops, or names a parent that cannot be read.
@@ -1693,6 +1722,9 @@ type CatalogItem {
   """
   quantityIncrement: Int!
   reserved: Int!
+
+  """The product's own SKU. Variants carry theirs."""
+  sku: String
   status: String
 
   """Record-level volume price breaks (CMS-910)"""
@@ -1732,6 +1764,14 @@ type CatalogVariantStock {
   The variant's prices in additional currencies; disabled currencies come back with enabled false.
   """
   currencyPrices: [CurrencyPrice!]!
+
+  """exactOnHand less reservations, never below zero. Null means no limit."""
+  exactAvailable: Float
+
+  """
+  The quantity exactly as saved. It is a whole number unless it was saved before stock was validated. onHand cannot return such a quantity.
+  """
+  exactOnHand: Float
   key: String!
   onHand: Int
   price: Int!
@@ -1739,6 +1779,107 @@ type CatalogVariantStock {
   selectedOptions: [CatalogVariantSelection!]!
   sku: String
   tiers: [PriceTier!]!
+  variantId: String
+  withdrawn: Boolean!
+}
+
+"""
+Says that an object changed, not what it holds now. Read the object to get its current state; for DELETED remove it.
+"""
+type Change {
+  action: ChangeAction!
+
+  """
+  Names of the parts that differ. An empty list on UPDATED means the object was written again: read it too.
+  """
+  changed: [String!]!
+
+  """STOCK_OPERATION: the operation key. STOCK: your own clientOperationId."""
+  correlationId: String
+
+  """
+  eventId of the webhook events that tell of this change, set also when no endpoint listens to them. Empty when the change has no webhook event. One change can close several events and one event can span several changes.
+  """
+  eventIds: [ID!]!
+
+  """
+  Stable for this change. The same id comes with the webhook that lists it, and with a repeated page.
+  """
+  id: ID!
+
+  """
+  STOCK names the product record. STOCK_OPERATION names the operation key.
+  """
+  objectId: ID!
+  occurredAt: DateTime!
+
+  """
+  The price list of a PRICE, the order of a SHIPMENT, RETURN or STOCK_OPERATION.
+  """
+  parentId: ID
+  productId: ID
+
+  """STOCK only: the revision of the stock level after it."""
+  revision: Int
+  source: String!
+  type: ChangeType!
+  variantId: String
+
+  """
+  Grows across the whole workspace. Skip a change whose version is not above the last one applied to the same type, objectId and variantId.
+  """
+  version: Int!
+}
+
+enum ChangeAction {
+  CREATED
+  DELETED
+  UPDATED
+}
+
+type ChangePage {
+  """
+  A page can be empty and still have more: changes this integration cannot see are skipped.
+  """
+  hasMore: Boolean!
+  items: [Change!]!
+
+  """Always set. Store it only after the items of this page are saved."""
+  nextCursor: String!
+}
+
+"""
+What changed, and the scope that shows it: PRODUCT, PRICE_LIST, PRICE products:read; CUSTOMER, COMPANY customers:read; STOCK inventory:read; ORDER, RETURN orders:read; SHIPMENT shipments:read; STOCK_OPERATION inventory:confirm; RESERVATION inventory:reserve. Shipments, stock operations and reservations are shown only to the integration they belong to.
+"""
+enum ChangeType {
+  COMPANY
+  CUSTOMER
+  ORDER
+  PRICE
+  PRICE_LIST
+  PRODUCT
+  RESERVATION
+  RETURN
+  SHIPMENT
+  STOCK
+  STOCK_OPERATION
+}
+
+type ChangesQueries {
+  """
+  The current end of the feed. To rebuild: take this cursor first, read everything, then list the changes after it. Null while the feed is being prepared; ask again in a minute.
+  """
+  cursor(types: [ChangeType!]): String
+
+  """
+  Changes after a cursor, oldest first. Repeating a call with the same cursor returns the same changes. RESYNC_REQUIRED with reason EXPIRED, REBUILT or PERMISSIONS means the cursor no longer covers everything: rebuild.
+  """
+  list(
+    after: String!
+
+    """1 to 100, default 50."""
+    first: Int
+  ): ChangePage!
 }
 
 """
@@ -1751,6 +1892,10 @@ enum ChannelPriceAccess {
 }
 
 input CheckoutInput {
+  """
+  Set true only if the storefront handles PublicOrder.reservation. Where the shop sells stock held by an external system, checkout then returns the order before that system has answered. Without it such a checkout fails with CONFLICT and writes no order. It changes nothing where cmssy holds the stock.
+  """
+  acceptsPendingReservation: Boolean
   channel: String
 
   """
@@ -1777,6 +1922,18 @@ type CommentUser {
   avatarUrl: String
   displayName: String
   userId: ID!
+}
+
+type CommerceOperation {
+  completedAt: DateTime
+  operationId: ID!
+  orderId: ID!
+  status: CommerceOperationStatus!
+}
+
+enum CommerceOperationStatus {
+  EXPIRED
+  SUCCEEDED
 }
 
 """
@@ -1986,9 +2143,10 @@ input CreateShipmentInput {
   deliveredAt: DateTime
 
   """
-  At most one shipment per order carries a given key. A second call with the same key adds nothing and returns the order with the shipment the first call made, so an integration can claim the parcel before buying its label. A keyed shipment counts toward fulfillment only once it has a tracking number, so a claim whose label is never bought does not mark the order fulfilled.
+  At most one shipment per order carries a given key. A second call with the same key adds nothing and returns the order with the shipment the first call made, so an integration can claim the parcel before buying its label. A keyed shipment counts toward fulfillment only once it has a tracking number or is delivered, so a claim whose label is never bought does not mark the order fulfilled.
   """
   idempotencyKey: String
+  integrationId: ID
 
   """
   Order lines and quantities in this parcel. Omitted takes every unit not yet in a live shipment.
@@ -2014,6 +2172,7 @@ input CreateShipmentInput {
 input CreateWebhookEndpointInput {
   description: String
   events: [String!]!
+  integrationId: ID
   url: String!
 }
 
@@ -2486,6 +2645,8 @@ input EditOrderInput {
 }
 
 input EditOrderItemInput {
+  """Persistent variant identity observed by the editor."""
+  expectedVariantId: String
   name: String
   price: Int
   quantity: Int!
@@ -2676,6 +2837,101 @@ enum EmailStatusGQL {
   FAILED
   PENDING
   SENT
+}
+
+"""
+An opaque case-sensitive key in the authenticated integration. Surrounding whitespace is invalid.
+"""
+input ExternalKeyInput {
+  """Up to 256 characters. Preserve leading zeros."""
+  externalId: String!
+
+  """Up to 64 characters."""
+  externalType: String!
+}
+
+"""One stock command sent to the connector that owns the pool."""
+type ExternalOperation {
+  """
+  When the order was canceled with this attempt open. A hold confirmed later is released at once.
+  """
+  abandonedAt: DateTime
+  action: ExternalOperationAction!
+  attemptId: ID!
+  createdAt: DateTime!
+
+  """The first answer of an operation in CONFLICT."""
+  disputedStatus: ExternalOperationStatus
+  epoch: Int!
+  expiresAt: DateTime
+  integrationId: ID!
+  key: String!
+  lines: [ExternalOperationLine!]!
+  resolvedAt: DateTime
+  returnId: ID
+  sentAt: DateTime
+
+  """
+  PENDING was never sent. UNKNOWN was sent and has no answer. CONFLICT got contradicting answers.
+  """
+  status: ExternalOperationStatus!
+}
+
+enum ExternalOperationAction {
+  COMMIT
+  RELEASE
+  RESERVE
+  RESTOCK
+}
+
+type ExternalOperationLine {
+  itemId: ID!
+  quantity: Int!
+}
+
+enum ExternalOperationResult {
+  REJECTED
+  SUCCEEDED
+}
+
+enum ExternalOperationStatus {
+  CONFLICT
+  PENDING
+  REJECTED
+  SUCCEEDED
+  UNKNOWN
+}
+
+type ExternalOperationsPage {
+  items: [ExternalOrderOperations!]!
+  nextCursor: String
+}
+
+type ExternalOrderOperations {
+  commands: [ExternalOperation!]!
+  orderId: ID!
+  poolId: ID!
+
+  """
+  True for commands of a conformance run. They belong to no order and never block a transfer of the stock pool.
+  """
+  qualification: Boolean!
+}
+
+"""The payment of an order whose stock an external system holds."""
+type ExternalOrderPayment {
+  """The current reservation attempt."""
+  attemptId: ID
+
+  """Why requestCapture would be refused now, null when it would not."""
+  captureBlock: OrderPaymentBlock
+
+  """
+  True when the shop holds money for units this order will not get. Refund it, or reserve the units again.
+  """
+  needsRefund: Boolean!
+  operations: [PaymentOperation!]!
+  start: OrderPaymentStart!
 }
 
 """Block field type definition"""
@@ -3004,6 +3260,492 @@ type ImportedRecord {
   action: ImportRecordAction!
   id: ID!
   row: Int!
+}
+
+type Integration {
+  """
+  What the connection may do now: its scopes while enabled, nothing while disabled. It does not depend on the owner.
+  """
+  effectiveScopes: [String!]!
+  enabled: Boolean!
+  history: [IntegrationChange!]!
+  id: String!
+  name: String!
+
+  """
+  The person responsible for the connection. Null once they lost access to the workspace; the connection keeps running.
+  """
+  ownerId: String
+  revision: Int!
+  scopes: [String!]!
+  tokens: [IntegrationToken!]!
+}
+
+type IntegrationChange {
+  action: String!
+  actorId: String
+  at: DateTime!
+  previousTokenId: String
+  tokenId: String
+}
+
+type IntegrationMutations {
+  create(name: String!, scopes: [String!]!): Integration!
+  issueToken(currentPassword: String, id: ID!, mfaCode: String, name: String, replaceId: ID, revision: Int!, scopes: [String!]): IntegrationTokenResult!
+  revokeToken(id: ID!, revision: Int!, tokenId: ID!): Integration!
+  update(enabled: Boolean, id: ID!, name: String, ownerId: ID, revision: Int!, scopes: [String!]): Integration!
+}
+
+type IntegrationOptions {
+  available: [String!]!
+  courier: [String!]!
+  erp: [String!]!
+  scopes: [String!]!
+  warehouse: [String!]!
+}
+
+input IntegrationOrderInput {
+  """
+  The order's currency: the default currency (when omitted) or one of the workspace's additional currencies. Product lines are priced in it - a product with no price in it is refused with NO_PRICE_IN_CURRENCY - and custom line prices are minor units of it.
+  """
+  currency: String
+  customerEmail: String!
+  customerId: ID
+
+  """
+  Unique within this integration and operation. Repeat with identical input to recover the original receipt.
+  """
+  idempotencyKey: String!
+  items: [ManualOrderItemInput!]!
+
+  """
+  Delivery address. Its country decides reverse charge for a verified company buyer.
+  """
+  shippingAddress: ShippingAddressInput
+}
+
+type IntegrationQueries {
+  get(id: ID!): Integration
+  list: [Integration!]!
+  options: IntegrationOptions!
+}
+
+type IntegrationToken {
+  createdAt: DateTime!
+  id: String!
+  lastUsedAt: DateTime
+  name: String!
+  scopes: [String!]!
+}
+
+type IntegrationTokenResult {
+  integration: Integration!
+  secret: String!
+}
+
+"""What a connector last announced about itself."""
+type InventoryConnector {
+  announcedAt: DateTime!
+  contract: Int!
+
+  """
+  The version of the stock command contract this API speaks. A connector on another version cannot be qualified.
+  """
+  supportedContract: Int!
+  version: String!
+}
+
+type InventoryExternalCheckout {
+  """
+  False when the connector no longer matches its qualification: another version, contract or command endpoint, a disabled connector, or lost permissions. Checkout then refuses new orders until the qualified setup is back, or a new qualification is passed and enabled.
+  """
+  active: Boolean!
+  connectorVersion: String!
+  qualificationId: ID!
+}
+
+type InventoryMutations {
+  """
+  Add a signed delta to a tracked target owned by NATIVE. CONFLICT on a stale version, a result below active reservations, an untracked target, a frozen pool, or another owner.
+  """
+  adjustOnHand(
+    """
+    Your own name for this write, 1 to 200 characters, so you can recognise it in the stock history. Unlike idempotencyKey it does not have to be unique. It is part of the input: a repeat has to send the same value.
+    """
+    clientOperationId: String
+    delta: Int!
+
+    """The version last read for this target."""
+    expectedVersion: String!
+
+    """
+    Up to 200 characters, unique per caller and operation. Repeating it with the same input within 30 days returns the first result. Different input, or a repeat after 30 days, gives CONFLICT and writes nothing.
+    """
+    idempotencyKey: String!
+
+    """Why the stock changed, up to 256 characters."""
+    reason: String!
+    target: StockTargetInput!
+  ): StockLevel!
+
+  """
+  Integration only. Announce the running version of your connector and the contract it supports, on every start. An announcement qualifies nothing. A version other than the qualified one stops new external checkouts, while stock commands already sent still settle.
+  """
+  announceConnector(
+    contract: Int!
+
+    """1 to 80 characters. Change it with every release."""
+    version: String!
+  ): InventoryConnector!
+
+  """
+  Integration only. Take the held units out of stock for good. Works while the pool is frozen. CONFLICT from expiresAt on, or when the reservation has already ended.
+  ```graphql
+  mutation {
+    inventory {
+      commitReservation(
+        id: "665f1c2ab7e4d90012ab34cf"
+        idempotencyKey: "basket-42-paid"
+      ) {
+        reservation { status }
+      }
+    }
+  }
+  ```
+  """
+  commitReservation(
+    """
+    Your own name for this write, 1 to 200 characters, so you can recognise it in the stock history. Unlike idempotencyKey it does not have to be unique. It is part of the input: a repeat has to send the same value.
+    """
+    clientOperationId: String
+
+    """Your own reservation."""
+    id: ID!
+
+    """
+    Up to 200 characters, unique within this integration and operation. Repeat it with the same id to recover the original receipt.
+    """
+    idempotencyKey: String!
+  ): InventoryReservationOperation!
+
+  """
+  Session only, with integrations:view and integrations:manage. TRANSFER also needs models:edit and models:publish. FREEZE suspends new stock writes: corrections, synchronizations, product stock edits, new orders and new reservations. Stock that is already held still settles while frozen: an order's hold is released or paid for, units an order gives back are restocked, and an integration's reservation is committed, released or expires. RESUME lifts it. TRANSFER needs a frozen pool with every reservation and outstanding operation settled. It sets every tracked quantity to zero with a movement, changes the owner, starts a new epoch and writes the change to the audit log. A target stays unavailable until the new connector synchronizes it or, back under NATIVE, until its physical quantity is set. Omit integrationId to return the pool to NATIVE.
+  """
+  configurePool(
+    action: InventoryPoolAction!
+
+    """Confirms that no other system sells from this pool in parallel."""
+    exclusive: Boolean
+    expectedRevision: Int!
+
+    """
+    An enabled integration whose effective scopes include inventory:sync. TRANSFER only.
+    """
+    integrationId: ID
+
+    """
+    Confirms that the previous owner's quantities are given up: every tracked target restarts at zero and is counted again under the new owner.
+    """
+    reconciled: Boolean
+  ): InventoryPool!
+
+  """
+  Integration only. Return the held units to stock. Works while the pool is frozen. CONFLICT from expiresAt on, when the units return by themselves, or when the reservation has already ended.
+  ```graphql
+  mutation {
+    inventory {
+      releaseReservation(
+        id: "665f1c2ab7e4d90012ab34cf"
+        idempotencyKey: "basket-42-cancelled"
+      ) {
+        reservation { status }
+      }
+    }
+  }
+  ```
+  """
+  releaseReservation(
+    """
+    Your own name for this write, 1 to 200 characters, so you can recognise it in the stock history. Unlike idempotencyKey it does not have to be unique. It is part of the input: a repeat has to send the same value.
+    """
+    clientOperationId: String
+
+    """Your own reservation."""
+    id: ID!
+
+    """
+    Up to 200 characters, unique within this integration and operation. Repeat it with the same id to recover the original receipt.
+    """
+    idempotencyKey: String!
+  ): InventoryReservationOperation!
+
+  """
+  Integration only. Hold every line or none, from the same available units a checkout sells. CONFLICT when a line lacks units, a target is untracked, the pool is frozen or another owner holds it.
+  ```graphql
+  mutation {
+    inventory {
+      reserve(
+        input: {
+          idempotencyKey: "basket-42"
+          expiresInSeconds: 900
+          lines: [
+            { recordId: "665f1c2ab7e4d90012ab34cd", quantity: 2 }
+            {
+              recordId: "665f1c2ab7e4d90012ab34ce"
+              variantId: "3f0c1a52-7a0e-4a55-9a3b-0c7f4b1d2e60"
+              quantity: 1
+            }
+          ]
+        }
+      ) {
+        reservation { id status expiresAt }
+      }
+    }
+  }
+  ```
+  """
+  reserve(input: ReserveInventoryInput!): InventoryReservationOperation!
+
+  """
+  Session only, with integrations:view and integrations:manage. Allow checkout to sell from the external pool, or stop it by omitting qualificationId. Needs a passed qualification of the current pool epoch whose connector has not changed since, and no later failed run of the same connector version. A later failure does not stop a checkout that is already enabled. Payment and fulfillment of these orders stay blocked. The change is written to the audit log.
+  """
+  setExternalCheckout(
+    """
+    Confirms that every other sales channel takes its units from the same external system. No test can prove this. Required with qualificationId.
+    """
+    exclusive: Boolean
+    expectedRevision: Int!
+    qualificationId: ID
+  ): InventoryPool!
+
+  """
+  Set the physical quantity of a target owned by NATIVE. An untracked target becomes tracked. CONFLICT on a stale version, a quantity below active reservations, a frozen pool, or another owner.
+  """
+  setOnHand(
+    """
+    Your own name for this write, 1 to 200 characters, so you can recognise it in the stock history. Unlike idempotencyKey it does not have to be unique. It is part of the input: a repeat has to send the same value.
+    """
+    clientOperationId: String
+
+    """The version last read for this target."""
+    expectedVersion: String!
+
+    """
+    Up to 200 characters, unique per caller and operation. Repeating it with the same input within 30 days returns the first result. Different input, or a repeat after 30 days, gives CONFLICT and writes nothing.
+    """
+    idempotencyKey: String!
+    onHand: Int!
+
+    """Why the stock changed, up to 256 characters."""
+    reason: String!
+    target: StockTargetInput!
+  ): StockLevel!
+
+  """
+  Session only, with integrations:view and integrations:manage. Run the conformance test against the connector that owns the pool. It sends real stock commands marked qualification: true, with the two names below as itemId and an orderId that belongs to no order. Prepare both items in the external system first and sell them nowhere. The run loses answers and repeats commands on purpose, waits for a hold to expire, and ends within an hour. CONFLICT without an active connector that announced a supported contract and has one command endpoint, or while another run is open. A run left open by a former owner of the pool, or past its hour, is closed as FAILED. The run fails when the connector, its endpoint or the owner of the pool changes before it ends, and waits while the connector or its endpoint is disabled.
+  """
+  startQualification(
+    """A test item with exactly 2 units in stock."""
+    pairItem: String!
+
+    """Another test item with exactly 1 unit in stock."""
+    singleItem: String!
+  ): InventoryQualification!
+
+  """
+  Store the availability measured by the connector that owns the pool. Repeating a sourceVersion with the same input within 30 days returns the first result. CONFLICT on a repeat with different input or after 30 days, a version or measurement older than the stored copy, another epoch or a frozen pool.
+  """
+  syncAvailability(
+    """When the quantity was measured."""
+    asOf: DateTime!
+    available: Int!
+
+    """
+    Your own name for this write, 1 to 200 characters, so you can recognise it in the stock history. Unlike idempotencyKey it does not have to be unique. It is part of the input: a repeat has to send the same value.
+    """
+    clientOperationId: String
+
+    """The pool epoch this copy was measured for."""
+    epoch: Int!
+
+    """
+    Decimal sequence of up to 30 digits without leading zeros, increasing with every change of this target.
+    """
+    sourceVersion: String!
+    target: StockTargetInput!
+  ): StockLevel!
+}
+
+"""
+The stock pool of the workspace. Exactly one owner writes stock at a time.
+"""
+type InventoryPool {
+  epoch: Int!
+
+  """
+  Set while checkout may sell from the external pool. Null refuses checkout of an EXTERNAL pool.
+  """
+  externalCheckout: InventoryExternalCheckout
+
+  """
+  True while new stock writes are suspended. Orders that already hold stock still settle.
+  """
+  frozen: Boolean!
+  integrationId: ID
+  owner: StockOwner!
+
+  """Pass it as expectedRevision."""
+  revision: Int!
+}
+
+enum InventoryPoolAction {
+  FREEZE
+  RESUME
+  TRANSFER
+}
+
+"""One conformance run against the connector that owns the stock pool."""
+type InventoryQualification {
+  connectorVersion: String!
+  contract: Int!
+  createdAt: DateTime!
+  deadline: DateTime!
+  epoch: Int!
+  failure: InventoryQualificationFailure
+  finishedAt: DateTime
+  id: ID!
+  integrationId: ID!
+  passed: [InventoryQualificationCheck!]!
+  status: InventoryQualificationStatus!
+}
+
+enum InventoryQualificationCheck {
+  BASKET_ATOMICITY
+  COMMIT
+  EXPIRY
+  LAST_UNIT
+  LATE_RELEASE
+  PARTIAL_RETURN
+  RELEASE
+}
+
+type InventoryQualificationFailure {
+  check: InventoryQualificationCheck!
+  reason: String!
+}
+
+enum InventoryQualificationStatus {
+  FAILED
+  PASSED
+  RUNNING
+}
+
+type InventoryQueries {
+  get(target: StockTargetInput!): StockLevel!
+
+  """
+  Stock of a product model, 1 to 100 records per page (default 50). A record with variants yields one level per variant. Pass nextCursor as after until null.
+  """
+  list(after: String, first: Int, modelId: ID!): StockLevelPage!
+
+  """
+  History of one target, newest first, 1 to 100 per page (default 50). A variant's history continues with the changes made before it had an identity, when no other variant claims them. Pass nextCursor as after until null.
+  """
+  movements(after: String, first: Int, target: StockTargetInput!): StockMovementPage!
+  pool: InventoryPool!
+
+  """A conformance run by ID, or the latest one without an ID."""
+  qualification(id: ID): InventoryQualification
+
+  """One integration reservation. An integration sees only its own."""
+  reservation(id: ID!): InventoryReservation
+
+  """
+  Find the result of your own operation by its key after a lost response. Null means no finished operation, though one may still be running. Sending it again with the same key and input is safe.
+  ```graphql
+  query {
+    inventory {
+      reservationOperation(action: RESERVE, idempotencyKey: "basket-42") {
+        status
+        reservation { id status expiresAt }
+      }
+    }
+  }
+  ```
+  """
+  reservationOperation(action: InventoryReservationAction!, idempotencyKey: String!): InventoryReservationOperation
+
+  """
+  Integration reservations, newest first, 1 to 100 per page (default 50). An integration sees only its own. Holds of orders are not listed. Pass nextCursor as after until null.
+  """
+  reservations(after: String, first: Int, status: InventoryReservationStatus): InventoryReservationPage!
+}
+
+"""
+Units an integration holds without an order. It leaves HELD once: COMMITTED, RELEASED or EXPIRED.
+"""
+type InventoryReservation {
+  createdAt: DateTime!
+
+  """The pool epoch these units are held in."""
+  epoch: Int!
+  expiresAt: DateTime!
+  id: ID!
+  integrationId: ID!
+  lines: [InventoryReservationLine!]!
+
+  """
+  EXPIRED from expiresAt on. The units return to stock within minutes of it.
+  """
+  status: InventoryReservationStatus!
+  updatedAt: DateTime!
+}
+
+enum InventoryReservationAction {
+  COMMIT
+  RELEASE
+  RESERVE
+}
+
+type InventoryReservationLine {
+  quantity: Int!
+  recordId: ID!
+  variantId: String
+}
+
+input InventoryReservationLineInput {
+  quantity: Int!
+  recordId: ID!
+
+  """Persistent variant UUID. Required when the product has variants."""
+  variantId: String
+}
+
+"""
+Receipt of one reserve, commit or release. A repeat with the same key returns the same receipt with the reservation as it is now.
+"""
+type InventoryReservationOperation {
+  completedAt: DateTime
+  operationId: ID!
+  reservation: InventoryReservation!
+  reservationId: ID!
+
+  """
+  EXPIRED 30 days after the operation. The key stays used and never runs again.
+  """
+  status: CommerceOperationStatus!
+}
+
+type InventoryReservationPage {
+  items: [InventoryReservation!]!
+  nextCursor: String
+}
+
+enum InventoryReservationStatus {
+  COMMITTED
+  EXPIRED
+  HELD
+  RELEASED
 }
 
 type InviteMemberResult {
@@ -3907,6 +4649,8 @@ type Mutation {
   discount: DiscountMutations!
   email: EmailMutations!
   form: FormMutations!
+  integration: IntegrationMutations!
+  inventory: InventoryMutations!
   media: MediaMutations!
   member: MemberMutations!
   model: ModelMutations!
@@ -3924,8 +4668,10 @@ type Mutation {
   public: PublicMutations!
   record: RecordMutations!
   recordImport: RecordImportMutations!
+  reference: ReferenceMutations!
   role: RoleMutations!
   salesChannel: SalesChannelMutations!
+  salesImport: SalesImportMutations!
   siteConfig: SiteConfigMutations!
   siteMember: SiteMemberMutations!
   support: SupportMutations!
@@ -4123,6 +4869,11 @@ type Order {
   """The discount code frozen at order time (CMS-919)"""
   appliedDiscount: OrderDiscount
   balanceDue: Int!
+
+  """
+  What the stock of this order does not allow now. The mutations apply the same rules again. Payment and shipping states can refuse an operation that is not listed. Empty for a caller without orders:view.
+  """
+  blockedOperations: [BlockedOrderOperation!]!
   canceledAt: DateTime
   cartId: String
   channel: OrderChannel
@@ -4164,7 +4915,17 @@ type Order {
 
   """Admin edit trail; empty for a shopper reading their order."""
   edits: [OrderEdit!]!
+
+  """
+  Null when cmssy holds the stock of the order, for a marketplace sale, and for a caller without orders:view.
+  """
+  externalPayment: ExternalOrderPayment
   fulfilledAt: DateTime
+
+  """
+  Why the order cannot be shipped yet. STOCK_SHORTAGE: the stock did not cover an imported sale.
+  """
+  fulfillmentBlock: OrderFulfillmentBlock
 
   """
   unfulfilled, partially_fulfilled, fulfilled or not_required - derived from the items in shipments that have a label or left. Moves back when a shipment is canceled.
@@ -4238,6 +4999,9 @@ type Order {
   """
   removedTax: Int!
   returns: [OrderReturn!]!
+
+  """null for an order that was not imported."""
+  sale: OrderSale
   shipments: [OrderShipment!]!
 
   """Delivery address frozen at checkout (CMS-913)"""
@@ -4282,6 +5046,19 @@ type OrderAddress {
   postalCode: String!
   region: String
   vatId: String
+}
+
+"""
+EXTERNAL_STOCK: an external system holds the stock, and this operation does not support it yet. STOCK_COMMITTED: that system may have taken the units, or took them for a marketplace sale. PAYMENT_UNSETTLED: a payment or refund has no final result. STOCK_NOT_CONFIRMED: that system has not confirmed that it took the units. PAYMENT_INCOMPLETE: the order is not fully paid. STOCK_SHORTAGE: the stock did not cover an imported sale. MARKETPLACE_SALE: the marketplace set the products and prices.
+"""
+enum OrderBlock {
+  EXTERNAL_STOCK
+  MARKETPLACE_SALE
+  PAYMENT_INCOMPLETE
+  PAYMENT_UNSETTLED
+  STOCK_COMMITTED
+  STOCK_NOT_CONFIRMED
+  STOCK_SHORTAGE
 }
 
 """The sales channel an order was placed through, frozen."""
@@ -4377,6 +5154,10 @@ enum OrderFieldType {
   url
 }
 
+enum OrderFulfillmentBlock {
+  STOCK_SHORTAGE
+}
+
 type OrderInventoryShortfall {
   at: DateTime!
   qty: Int!
@@ -4409,7 +5190,7 @@ enum OrderInvoiceKind {
 type OrderItem {
   currency: String!
 
-  """Stable line id; shipments name lines by it."""
+  """Stable line id used by shipments."""
   id: ID!
 
   """
@@ -4456,6 +5237,7 @@ type OrderItem {
   Unit price split into net, VAT and gross, rounded on its own (informational).
   """
   unit: TaxedAmount!
+  variantId: String
   variantKey: String
 }
 
@@ -4472,8 +5254,31 @@ type OrderMutations {
   """
   anonymize(orderId: ID!): Order!
 
+  """
+  Session only. Allow the payment to start although the external system has not confirmed the units, after you checked them there by hand. It applies to one reservation attempt and one version of the order, and is written to the audit log. The money can still be captured only after the external system confirms that it took the units.
+  """
+  approvePayment(
+    """externalPayment.attemptId"""
+    attemptId: ID!
+    orderId: ID!
+
+    """Order.updatedAt as you read it. CONFLICT when the order changed since."""
+    version: DateTime!
+  ): Order!
+
   """Accept a requested return."""
   approveReturn(input: ReturnActionInput!): Order!
+
+  """
+  Record a payment that the provider authorized but did not collect. The reservation is checked again. Once the authorized amount covers the order, the external system is told to take the units in the same transaction. This is not a payment of the order yet. When it is refused, void the authorization at the provider.
+  """
+  authorizePayment(
+    orderId: ID!
+    payment: PaymentOperationInput!
+
+    """Order.updatedAt as you read it. CONFLICT when the order changed since."""
+    version: DateTime!
+  ): PaymentOperation!
   cancel(input: CancelOrderInput!): Order!
 
   """
@@ -4494,6 +5299,7 @@ type OrderMutations {
   """Close a received return without a refund."""
   completeReturn(input: ReturnActionInput!): Order!
   create(input: CreateManualOrderInput!): Order!
+  createForIntegration(input: IntegrationOrderInput!): CommerceOperation!
 
   """
   Open a return on the merchant's side. It starts approved; only handed-over units that are not already returned can be listed.
@@ -4526,6 +5332,11 @@ type OrderMutations {
   receiveReturn(input: ReceiveReturnInput!): Order!
 
   """
+  Record money that the provider already collected without requestCapture, for example an instant transfer. It is never refused because of stock. A payment that covers a reserved order makes the external system take the units. After the deadline passed, the units are reserved again. Money the order cannot take is recorded with applied false.
+  """
+  recordCollectedPayment(orderId: ID!, paidAt: DateTime, payment: PaymentOperationInput!): PaymentOperation!
+
+  """
   Record the invoice an external invoicing system issued for the order. Re-recording the same number is a no-op; a different number is refused.
   """
   recordInvoice(input: RecordOrderInvoiceInput!): Order!
@@ -4555,9 +5366,60 @@ type OrderMutations {
   reopen(input: OrderStateInput!): Order!
 
   """
+  Integration only. Report the final result of a stock command you received. Answering the webhook with HTTP 200 confirms nothing: until this report the command stays UNKNOWN. Repeating the same result is safe. A different result for the same key turns the command into CONFLICT for good. Works while the pool is frozen. A hold reported after the order was canceled or its deadline passed is recorded and answered with a RELEASE command.
+  ```graphql
+  mutation {
+    order {
+      reportExternalOperation(
+        input: {
+          orderId: "665f1c2ab7e4d90012ab34cd"
+          poolId: "665f1c2ab7e4d90012ab34ce"
+          key: "the key from the command"
+          result: SUCCEEDED
+        }
+      ) {
+        status
+      }
+    }
+  }
+  ```
+  """
+  reportExternalOperation(input: ReportExternalOperationInput!): ExternalOperation!
+
+  """
+  Report the final result of a requested capture or refund, or FAILED for an authorization that was voided or expired. Repeating it is safe. While the provider is unsure, report nothing and look the operation up under its ID. A different result for the same operation turns it into CONFLICT.
+  """
+  reportPayment(payment: PaymentOperationInput!, result: PaymentOperationResult!): PaymentOperation!
+
+  """
+  Call it before you capture the money at the provider. It is refused until the external system confirmed that it took every unit. The amount is reserved until reportPayment, so parallel captures cannot exceed the authorization.
+  """
+  requestCapture(authorization: PaymentReferenceInput!, payment: PaymentOperationInput!): PaymentOperation!
+
+  """
+  Call it before you refund the money at the provider. It is refused while a capture or the units taken by the external system have no final result. It returns no units to stock. After a refund of money that the order counted, the order takes no further payment.
+  """
+  requestRefund(capture: PaymentReferenceInput!, payment: PaymentOperationInput!): PaymentOperation!
+
+  """
   Ask the integration that created this parcel to buy its label again, after its booking failed and the order was corrected. The failed parcel becomes canceled and stays as its record; emits shipment.label_requested. cmssy itself buys nothing.
   """
   requestShipmentLabel(input: RequestShipmentLabelInput!): Order!
+
+  """
+  Ask the external system for the units again after it refused them or the deadline passed. Refused while the previous attempt can still hold units.
+  """
+  reserveAgain(
+    orderId: ID!
+
+    """Order.updatedAt as you read it. CONFLICT when the order changed since."""
+    version: DateTime!
+  ): Order!
+
+  """
+  After a full refund of an order that was sent only in part, void its unsent parcels and tell the external system to take the unsent units back. A refund never does it by itself. Cancel an order of which nothing was sent. Repeating it is safe.
+  """
+  restockUndispatched(orderId: ID!): Order!
 
   """
   Continue a stopped anonymization whose `resumable` is true from the order it stopped at. Answers CONFLICT with the running job's id when another job holds the customer.
@@ -4576,6 +5438,11 @@ type OrderMutations {
   setPipelineStage(input: SetOrderPipelineStageInput!): Order!
 
   """
+  Session only. Close an operation in CONFLICT with the result that you checked at the payment provider by hand. It is written to the audit log. After SUCCEEDED, a later report cannot open it again. An operation that already changed the order can be settled only as SUCCEEDED: when the buyer did not get that refund, pay it back in another way.
+  """
+  settlePaymentConflict(payment: PaymentOperationInput!, result: PaymentOperationResult!): PaymentOperation!
+
+  """
   Anonymize every finished order of one customer in a background job: the orders linked to the record plus guest orders placed with its email, as they were when the job started. Irreversible. Needs `orders:view` as well as `orders:manage`, so the caller can follow the job. Answers CONFLICT with the running job's id when one already runs for the customer.
   """
   startCustomerAnonymization(customerId: ID!): CustomerAnonymizationJob!
@@ -4586,10 +5453,22 @@ type OrderMutations {
   updateReturnTracking(input: UpdateReturnTrackingInput!): Order!
 
   """
-  Change a parcel's status or tracking. Sending what is already stored changes nothing and sends no webhook. A parcel the carrier has (in_transit, out_for_delivery, delivered, exception) only moves between those or to returned_to_sender. returned_to_sender puts the parcel's units back on sale, once; moving it out takes them off sale again and fails when they are no longer available (sold or reserved meanwhile). A returned parcel cannot be canceled.
+  Change a parcel's status or tracking. Sending what is already stored changes nothing and sends no webhook. A parcel the carrier has (in_transit, out_for_delivery, delivered, exception) only moves between those or to returned_to_sender. returned_to_sender puts the parcel's units back on sale, once; moving it out takes them off sale again and fails when they are no longer available (sold or reserved meanwhile). A returned parcel cannot be canceled. For an order whose stock an external system holds, returned_to_sender tells that system that the units came back, and the parcel cannot be sent again.
   """
   updateShipment(input: UpdateShipmentInput!): Order!
   upsertPipeline(input: UpsertOrderPipelineInput!): OrderPipeline!
+}
+
+"""
+PAY records a payment. SHIP covers parcels and labels. RETURN covers every step of a return except its refund, which is REFUND.
+"""
+enum OrderOperation {
+  CANCEL
+  EDIT
+  PAY
+  REFUND
+  RETURN
+  SHIP
 }
 
 type OrderPayment {
@@ -4607,6 +5486,35 @@ type OrderPayment {
   """When cmssy recorded the payment (server write time)."""
   recordedAt: DateTime!
   reference: String!
+}
+
+"""
+NOTHING_DUE: nothing is left to pay. MARKETPLACE_SALE: the marketplace collected the money. NEEDS_REVIEW: the external system or the payment provider gave contradicting answers. PAYMENT_PENDING: another operation has no final result. RESERVATION_PENDING: the units are not confirmed yet. RESERVATION_REFUSED: the external system refused them. RESERVATION_EXPIRED: the deadline passed. STOCK_NOT_TAKEN: the external system has not confirmed that it took the units.
+"""
+enum OrderPaymentBlock {
+  CANCELED
+  MARKETPLACE_SALE
+  NEEDS_REVIEW
+  NOTHING_DUE
+  PAYMENT_PENDING
+  RESERVATION_EXPIRED
+  RESERVATION_PENDING
+  RESERVATION_REFUSED
+  STOCK_NOT_TAKEN
+}
+
+"""Whether the shop may start a payment for the order now."""
+type OrderPaymentStart {
+  """
+  Start a payment only while it is true. The server checks it again in authorizePayment.
+  """
+  allowed: Boolean!
+
+  """
+  The payment must be authorized before it. Null when there is no deadline.
+  """
+  expiresAt: DateTime
+  reason: OrderPaymentBlock
 }
 
 type OrderPipeline {
@@ -4679,7 +5587,17 @@ type OrderQueries {
   currencies: [String!]!
   customerAnonymizationJob(id: ID!): CustomerAnonymizationJob
   editPreview(input: EditOrderInput!): OrderEditPreview!
+
+  """
+  Last recorded status of your own ERP command. Missing status never authorizes another deduction.
+  """
+  externalOperationStatus(key: String!, orderId: ID!, poolId: ID!): ExternalOperationStatus
   get(id: ID!): Order
+
+  """
+  Find the result of createForIntegration by its original key. After 30 days EXPIRED preserves the order reference and prevents reuse.
+  """
+  integrationOperation(idempotencyKey: String!): CommerceOperation
 
   """
   The most recently started anonymization of this customer in any status, so a page opened later can offer to resume it.
@@ -4719,6 +5637,11 @@ type OrderQueries {
   The number the workspace's next order will get. Order numbers only ever go up.
   """
   nextNumber: Int!
+
+  """
+  Orders whose stock is not settled with the external system: a command without a final answer, contradicting answers, or units still held. Each of them blocks the transfer of the stock pool, except rows with qualification: true, which only the connector under test sees. An integration sees only its own and can use it to find unanswered commands after a restart. 1 to 100 orders per page (default 50), in a stable order that is not chronological. Pass nextCursor as after until null.
+  """
+  openExternalOperations(after: String, first: Int): ExternalOperationsPage!
   pipeline: OrderPipeline!
   queueCounts: OrderQueueCounts!
 
@@ -4799,6 +5722,52 @@ type OrderQueueCounts {
 }
 
 """
+Stock of an order whose units an external system holds. Charge the buyer only while PublicOrder.payment.allowed is true.
+"""
+type OrderReservation {
+  """
+  Deadline of the reservation. Null once it is refused, canceled, expired or turned into a sale.
+  """
+  expiresAt: DateTime
+
+  """
+  How long to wait before reading the order again with public.order.byToken. Null when no answer is awaited.
+  """
+  pollAfterSeconds: Int
+  status: OrderReservationStatus!
+}
+
+enum OrderReservationStatus {
+  """
+  The order was canceled. Any units still held are given back in the background.
+  """
+  CANCELED
+
+  """
+  The deadline passed. Final for the buyer: units confirmed later are given back, not sold to this order.
+  """
+  EXPIRED
+
+  """
+  The units are held for this order until expiresAt. Read the order again then. Null expiresAt means that the external system already took them for this order.
+  """
+  HELD
+
+  """
+  The external system has not answered yet. Show the order as waiting and read it again after pollAfterSeconds.
+  """
+  PENDING_RESERVATION
+
+  """The units were refused. Final: the buyer starts a new cart."""
+  REJECTED
+
+  """
+  No usable answer arrived in time, so the units may or may not be held. Do not place the order again on the buyer's behalf. Keep reading it: it changes once the shop has an answer, or to EXPIRED at expiresAt.
+  """
+  UNKNOWN
+}
+
+"""
 Items the buyer sends back. Its status moves on its own; the order's payment, fulfillment and delivery do not change because of it.
 """
 type OrderReturn {
@@ -4872,6 +5841,15 @@ enum OrderReturnStatus {
   received
   rejected
   requested
+}
+
+"""The marketplace sale that this order was created from."""
+type OrderSale {
+  account: String!
+  id: ID!
+  marketplace: String!
+  saleId: String!
+  soldAt: DateTime!
 }
 
 """
@@ -5838,6 +6816,7 @@ Partial record update as a JSON merge patch. Fields left out keep their stored v
 input PatchModelRecordInput {
   data: JSON!
   expectedPublished: Boolean
+  expectedStockEpoch: Int
   expectedVersion: String
   id: ID!
 }
@@ -5863,6 +6842,78 @@ type PaymentMethod {
   expMonth: Int
   expYear: Int
   last4: String
+}
+
+"""
+One operation at the payment provider of the shop, recorded once per workspace.
+"""
+type PaymentOperation {
+  account: String!
+  amount: Int!
+
+  """
+  True when it changed the paid or refunded amount of the order. A SUCCEEDED capture that is not applied is money the order could not take: refund it.
+  """
+  applied: Boolean!
+  createdAt: DateTime!
+  currency: String!
+  id: ID!
+  kind: PaymentOperationKind!
+  operationId: String!
+  orderId: ID!
+
+  """
+  The authorization of a capture, or the capture of a refund. Null for money collected without a request.
+  """
+  parentId: ID
+  provider: String!
+  resolvedAt: DateTime
+  status: PaymentOperationStatus!
+}
+
+input PaymentOperationInput {
+  """In minor units."""
+  amount: Int!
+  currency: String!
+  reference: PaymentReferenceInput!
+}
+
+enum PaymentOperationKind {
+  AUTHORIZATION
+  CAPTURE
+  REFUND
+}
+
+enum PaymentOperationResult {
+  FAILED
+  SUCCEEDED
+}
+
+"""
+PENDING: requested, and the provider may or may not have done it. It counts against every limit until it is reported. CONFLICT: it was reported both as SUCCEEDED and as FAILED. It holds back every payment of the order until settlePaymentConflict.
+"""
+enum PaymentOperationStatus {
+  CONFLICT
+  FAILED
+  PENDING
+  SUCCEEDED
+}
+
+input PaymentReferenceInput {
+  """
+  The merchant account at the provider, at most 48 characters, without a slash.
+  """
+  account: String!
+
+  """
+  Your own ID of this operation, at most 120 characters. Send the same one to the provider as its idempotency key, so a lost answer can be looked up.
+  """
+  operationId: String!
+
+  """
+  A stable name of the payment provider, at most 30 characters, without a slash.
+  """
+  provider: String!
 }
 
 type PendingBillingCycleChange {
@@ -6171,11 +7222,12 @@ type ProductBulkDeleteSkip {
 }
 
 """
-Why a selected product survived a bulk delete. `openOrder` is not bypassable - the single-record path refuses it too, even with `force` - and `page` covers content references in page blocks or pending record drafts.
+Why a selected product survived a bulk delete. `openOrder` is not bypassable - the single-record path refuses it too, even with `force`. `reserved` means an integration holds units of it, until that hold ends. `page` covers content references in page blocks or pending record drafts.
 """
 enum ProductBulkDeleteSkipReason {
   openOrder
   page
+  reserved
 }
 
 """
@@ -6284,6 +7336,25 @@ type ProductCatalogList {
 }
 
 """
+One product as the admin editor opens it. The catalog item, its version, the record and the model come from the same read.
+"""
+type ProductEditor {
+  item: CatalogItem!
+  model: ModelDefinition!
+  record: ModelRecord!
+
+  """
+  Pass it as expectedStockEpoch to record.patch when confirming uncountedBehindVariants. Null when there is nothing to confirm.
+  """
+  stockEpoch: Int
+
+  """
+  The product's own quantity, kept behind its variants, while nobody has counted it under the current stock owner. Null once counted, or when there is none.
+  """
+  uncountedBehindVariants: Int
+}
+
+"""
 Which record fields carry the roles the cart reads, resolved server-side: an unset role falls back to the model's displayField (name) or the conventional key.
 """
 type ProductFieldRoles {
@@ -6366,6 +7437,12 @@ type ProductQueries {
   bulkJob(id: ID!): ProductBulkJob
 
   """
+  Products by record id, at most 100 per call. A record that is gone, or is no product, is left out.
+  """
+  byIds(ids: [ID!]!): [CatalogItem!]!
+  editor(id: ID!): ProductEditor
+
+  """
   The most recently started bulk job of this product model in any status, so a screen opened after a job stopped can offer to resume it.
   """
   latestBulkJob(
@@ -6411,6 +7488,7 @@ input ProductStarterLabelsInput {
 type ProductVariant {
   id: String!
   inventory: Int
+  legacyKey: String
   price: Int!
   selectedOptions: [ProductVariantSelection!]!
   sku: String
@@ -6419,6 +7497,8 @@ type ProductVariant {
   Volume breaks for this variant. Empty means the variant is priced by the record's tiers (see ModelRecord.priceTiers).
   """
   tiers: [PriceTier!]!
+  variantId: String
+  withdrawn: Boolean!
 }
 
 input ProductVariantInput {
@@ -6433,6 +7513,12 @@ input ProductVariantInput {
 
   """Omit to keep the variant's existing breaks; send [] to clear them."""
   tiers: [PriceTierInput!]
+
+  """Keep this UUID when editing. Explicit null creates a new variant."""
+  variantId: String
+
+  """Hide from sale without losing identity, stock or references."""
+  withdrawn: Boolean
 }
 
 type ProductVariantSelection {
@@ -6884,6 +7970,11 @@ type PublicOrder {
   items: [PublicOrderItem!]!
   orderNumber: Int
   paidAt: DateTime
+
+  """
+  Whether the shop may start a payment now. Read it right before you send the buyer to the payment provider.
+  """
+  payment: OrderPaymentStart!
   paymentStatus: String!
   poNumber: String
 
@@ -6898,6 +7989,11 @@ type PublicOrder {
   priceListSource: PriceListSource
   pricesIncludeTax: Boolean!
   refundedAmount: Int!
+
+  """
+  Set when an external system holds the stock of this order. Null when cmssy does: such an order has its units from the start.
+  """
+  reservation: OrderReservation
   returns: [ReturnTracking!]!
   shipments: [ShipmentTracking!]!
   shippingAddress: OrderAddress
@@ -7259,6 +8355,11 @@ type Query {
   auditLog: AuditLogQueries!
   blockManifest: BlockManifestQueries!
   cart: CartQueries!
+
+  """
+  Changes of the workspace in one order, kept for 30 days. For integrations with events:read.
+  """
+  changes: ChangesQueries!
   customer: CustomerQueries!
   deliveryLimits: DeliveryLimits!
   discount: DiscountQueries!
@@ -7266,6 +8367,8 @@ type Query {
   fieldType: FieldTypeQueries!
   form: FormQueries!
   health: String!
+  integration: IntegrationQueries!
+  inventory: InventoryQueries!
   maintenanceWindow: MaintenanceWindow
   media: MediaQueries!
   model: ModelQueries!
@@ -7285,8 +8388,10 @@ type Query {
   public: PublicQueries!
   record: RecordQueries!
   recordImport: RecordImportQueries!
+  reference: ReferenceQueries!
   role: RoleQueries!
   salesChannel: SalesChannelQueries!
+  salesImport: SalesImportQueries!
   siteConfig: SiteConfigQueries!
   user: UserQueries!
   version: String!
@@ -7646,6 +8751,11 @@ type RecordQueries {
   referencedBy(id: ID!): [RecordRelationUsage!]!
 
   """
+  The stock of a record outside a product model, while nobody has counted it under the current stock owner. Null once counted, or when there is none.
+  """
+  uncountedStock(id: ID!): UncountedStock
+
+  """
   Pages and records that still use this record, with truncation flags. The admin delete dialog reads it before a forced delete.
   """
   usageSummary(id: ID!): RecordUsageSummary!
@@ -7717,6 +8827,94 @@ enum RecordVisibility {
   unpublished
 }
 
+enum ReferenceKind {
+  CUSTOMER
+  ORDER
+  PRODUCT
+  SHIPMENT
+  VARIANT
+}
+
+type ReferenceMutations {
+  """
+  Repeat the same binding safely. A different target or a detached key gives CONFLICT. Resolve before rebinding.
+  """
+  bind(key: ExternalKeyInput!, target: ReferenceTargetInput!): ReferenceResult!
+
+  """
+  Change a destination within its original kind. Replay the last identical change safely. Resolve again on CONFLICT.
+  """
+  rebind(expectedVersion: String!, key: ExternalKeyInput!, target: ReferenceTargetInput!): ReferenceResult!
+
+  """
+  Detach at the expected version. Replay the last identical change safely. The detached key remains reserved.
+  """
+  unbind(expectedVersion: String!, key: ExternalKeyInput!): ReferenceResult!
+}
+
+type ReferencePage {
+  items: [ReferenceResult!]!
+  nextCursor: String
+}
+
+type ReferenceQueries {
+  """
+  Bindings for a target, 1 to 100 per page (default 50). Pass nextCursor as after until null. Pages reflect live state.
+  """
+  list(after: String, first: Int, target: ReferenceTargetInput!): ReferencePage!
+  resolve(key: ExternalKeyInput!): ReferenceResult!
+
+  """1 to 100 keys. Keeps order, duplicates and per-key misses."""
+  resolveMany(keys: [ExternalKeyInput!]!): [ReferenceResult!]!
+}
+
+"""
+NOT_FOUND also covers inaccessible keys. UNBOUND and TARGET_MISSING retain the version for explicit changes. WITHDRAWN keeps the target for reconciliation.
+"""
+type ReferenceResult {
+  externalId: String!
+  externalType: String!
+
+  """Zero-based request or page position."""
+  index: Int!
+  status: ReferenceStatus!
+  target: ReferenceTarget
+
+  """Opaque mapping version, independent of changes to the target."""
+  version: String
+}
+
+enum ReferenceStatus {
+  ACTIVE
+  NOT_FOUND
+  TARGET_MISSING
+  UNBOUND
+  WITHDRAWN
+}
+
+type ReferenceTarget {
+  id: ID!
+  kind: ReferenceKind!
+  shipmentId: String
+  variantId: String
+}
+
+input ReferenceTargetInput {
+  """
+  Record ID for products, variants and customers. Order ID for orders and shipments.
+  """
+  id: ID!
+  kind: ReferenceKind!
+
+  """
+  UUID of a shipment owned by this integration, required only for SHIPMENT.
+  """
+  shipmentId: String
+
+  """Persistent variant UUID, required only for VARIANT."""
+  variantId: String
+}
+
 input RefundOrderInput {
   amount: Int
   orderId: ID!
@@ -7755,9 +8953,43 @@ enum RelationType {
   hasOne
 }
 
+input ReportExternalOperationInput {
+  """The key of the command, exactly as it was delivered."""
+  key: String!
+  orderId: ID!
+  poolId: ID!
+
+  """
+  Report only what the ERP has recorded. While it is unsure, report nothing and look the key up again.
+  """
+  result: ExternalOperationResult!
+}
+
 input RequestShipmentLabelInput {
   orderId: ID!
   shipmentId: ID!
+}
+
+input ReserveInventoryInput {
+  """
+  Your own name for this write, 1 to 200 characters, so you can recognise it in the stock history. Unlike idempotencyKey it does not have to be unique. It is part of the input: a repeat has to send the same value.
+  """
+  clientOperationId: String
+
+  """
+  Lifetime from the moment the units are held, by the server's clock: 60 to 604800 seconds.
+  """
+  expiresInSeconds: Int!
+
+  """
+  Up to 200 characters, unique within this integration and operation. Repeat it with identical input to recover the original receipt. Different input gives IDEMPOTENCY_CONFLICT.
+  """
+  idempotencyKey: String!
+
+  """
+  1 to 100 lines. A record or variant can appear once: a repeat gives BAD_USER_INPUT.
+  """
+  lines: [InventoryReservationLineInput!]!
 }
 
 type ResolvedLayout {
@@ -7911,6 +9143,286 @@ type RoleQueries {
   list: [WorkspaceRoleType!]!
 }
 
+type SaleDocumentCheck {
+  accountId: ID!
+  channelId: ID!
+
+  """
+  Depends only on the document, not on the integration, its token or the assigned channel.
+  """
+  hash: String!
+
+  """True when this sale was already imported."""
+  imported: Boolean!
+  problems: [SaleLineIssue!]!
+
+  """The status of the imported sale, or the one an import would get now."""
+  status: SaleStatus!
+}
+
+"""
+A sale exactly as the marketplace recorded it. Every amount is an integer in minor units of the currency, from 0 to 2147483647. cmssy never recalculates it from the current catalog.
+"""
+input SaleDocumentInput {
+  currency: String!
+  customerEmail: String
+  lines: [SaleLineInput!]!
+
+  """Applies to unitPrice, discount, total and the shipping price."""
+  pricesIncludeTax: Boolean!
+  saleId: String!
+  shipping: SaleShippingInput
+  shippingAddress: ShippingAddressInput
+  soldAt: DateTime!
+  source: SaleSourceInput!
+  taxRounding: SaleTaxRounding!
+  totals: SaleTotalsInput!
+}
+
+"""
+The one record of a marketplace sale. Its marketplace, account and saleId identify it in the workspace, whichever integration sends it.
+"""
+type SaleImport {
+  account: String!
+
+  """
+  True while the stock does not cover the order. It cannot be shipped until an operator repairs its stock.
+  """
+  blocked: Boolean!
+  channelId: ID!
+  createdAt: DateTime!
+  id: ID!
+  lines: [SaleImportLine!]!
+  marketplace: String!
+  orderId: ID
+
+  """
+  The epoch of the stock pool when the sale was received or last resumed.
+  """
+  poolEpoch: Int!
+
+  """Pass it to resume as expectedRevision."""
+  revision: Int!
+  saleId: String!
+  status: SaleStatus!
+  stock: SaleImportStock!
+  updatedAt: DateTime!
+}
+
+type SaleImportLine {
+  lineId: String!
+  mappedBy: SaleLineMapping!
+  name: String!
+  problem: SaleLineProblem
+  quantity: Int!
+  recordId: ID
+  sku: String
+
+  """Set once the sale has an order."""
+  stock: SaleLineStock
+  variantId: String
+}
+
+type SaleImportPage {
+  items: [SaleImport!]!
+  nextCursor: String
+}
+
+type SaleImportStock {
+  epoch: Int
+  mode: SaleStockMode!
+
+  """The reservation ID or the document of the ERP."""
+  reference: String
+}
+
+input SaleLineInput {
+  """The discount of the whole line, not of one unit."""
+  discount: Int!
+
+  """The line ID on the marketplace, unique in the sale."""
+  id: String!
+  name: String!
+  quantity: Int!
+
+  """Omit it when the marketplace has none."""
+  sku: String
+
+  """The tax of the whole line."""
+  tax: Int!
+
+  """Percent from 0 to 100, at most 4 decimal places."""
+  taxRate: Float!
+
+  """unitPrice * quantity - discount."""
+  total: Int!
+  unitPrice: Int!
+}
+
+type SaleLineIssue {
+  code: SaleLineProblem!
+  lineId: String!
+}
+
+enum SaleLineMapping {
+  OPERATOR
+  SKU
+}
+
+input SaleLineMappingInput {
+  lineId: String!
+  recordId: ID!
+
+  """Required for a product with variants, else omit it."""
+  variantId: String
+}
+
+"""
+MISSING_SKU: the marketplace sent none. UNKNOWN_SKU: no product on sale has it. A withdrawn variant can still be chosen in the mapping. AMBIGUOUS_SKU: several do. VARIANT_REQUIRED: it names a product that is sold in variants. VARIANT_ID_MISSING: the variant has no lasting ID yet. INVALID_MAPPING: the product or variant of this line is gone. A line that was mapped once never moves to another product by itself.
+"""
+enum SaleLineProblem {
+  AMBIGUOUS_SKU
+  INVALID_MAPPING
+  MISSING_SKU
+  UNKNOWN_SKU
+  VARIANT_ID_MISSING
+  VARIANT_REQUIRED
+}
+
+type SaleLineStock {
+  """
+  The assignment of the stock at the import. repairStock takes the units in the current one.
+  """
+  epoch: Int!
+
+  """The line of the order."""
+  itemId: ID!
+  mode: SaleStockMode!
+  owner: StockOwner!
+
+  """The reservation ID or the document of the ERP."""
+  reference: String
+}
+
+"""
+MAPPING: lines without a clear product, fixed with resume. STOCK: orders that the stock does not cover, fixed with repairStock or by canceling the order.
+"""
+enum SaleProblemKind {
+  MAPPING
+  STOCK
+}
+
+input SaleShippingInput {
+  label: String!
+  price: Int!
+  tax: Int!
+
+  """Percent from 0 to 100, at most 4 decimal places."""
+  taxRate: Float!
+}
+
+input SaleSourceInput {
+  account: String!
+  marketplace: String!
+}
+
+"""
+NEEDS_MAPPING waits until an operator maps every line to a product. READY has every line mapped and is only an answer of check. IMPORTED has an order.
+"""
+enum SaleStatus {
+  IMPORTED
+  NEEDS_MAPPING
+  READY
+}
+
+"""
+How the stock of the sale is settled. cmssy never switches to another way by itself. A field that the mode does not use is refused.
+"""
+input SaleStockInput {
+  """ERP only. The epoch of the stock pool in which the ERP took the units."""
+  epoch: Int
+  mode: SaleStockMode!
+
+  """
+  ERP only. The document of the ERP that proves it. One document settles one sale.
+  """
+  reference: String
+
+  """
+  RESERVATION only. It must still be held, with exactly the tracked lines of the sale. One reservation settles one sale.
+  """
+  reservationId: ID
+}
+
+"""
+LOCAL: cmssy takes the units now. RESERVATION: cmssy commits units that the same integration held with inventory.reserve. ERP: the external owner of the stock already took them, and cmssy sends it no command.
+"""
+enum SaleStockMode {
+  ERP
+  LOCAL
+  RESERVATION
+}
+
+"""
+How the marketplace rounded the tax: once per unit, once per line, or once for all lines at the same rate, with or without the shipping at that rate.
+"""
+enum SaleTaxRounding {
+  PER_LINE
+  PER_RATE
+  PER_UNIT
+}
+
+input SaleTotalsInput {
+  """The sum of line discounts."""
+  discount: Int!
+
+  """The shipping price, 0 without shipping."""
+  shipping: Int!
+
+  """The sum of unitPrice * quantity."""
+  subtotal: Int!
+
+  """The tax of all lines and of shipping."""
+  tax: Int!
+
+  """
+  subtotal - discount + shipping, plus tax when prices do not include it.
+  """
+  total: Int!
+}
+
+"""
+A seller account on a marketplace. Its marketplace and account never change, so a sale keeps its identity when the integration is replaced.
+"""
+type SalesAccount {
+  account: String!
+  channelId: ID!
+  createdAt: DateTime!
+  id: ID!
+
+  """The only integration that may import sales of the account."""
+  integrationId: ID
+  marketplace: String!
+  name: String!
+
+  """Pass it as expectedRevision."""
+  revision: Int!
+  updatedAt: DateTime!
+}
+
+input SalesAccountAssignmentInput {
+  """The sales channel that imported orders are recorded in."""
+  channelId: ID!
+
+  """
+  An enabled integration with the sales:import scope. Omit it to stop imports.
+  """
+  integrationId: ID
+
+  """1 to 120 characters."""
+  name: String!
+}
+
 """
 A sales channel (horeca, retail ...): a key a storefront sends to be priced from the price lists published to it.
 """
@@ -7974,6 +9486,79 @@ type SalesChannelQueries {
 
   """Every sales channel of the workspace, by key."""
   list: [SalesChannel!]!
+}
+
+type SalesImportMutations {
+  """
+  Session only, with integrations:view and integrations:manage. Replace the name, channel and integration of an account. Sales imported before keep their identity: the new integration gets the same result for them. The change is written to the audit log.
+  """
+  assignAccount(assignment: SalesAccountAssignmentInput!, expectedRevision: Int!, id: ID!): SalesAccount!
+
+  """
+  Session only, with integrations:view and integrations:manage. Register a marketplace account, at most 100 per workspace. CONFLICT when it is already registered.
+  """
+  createAccount(
+    """
+    The stable ID of the seller account on the marketplace, not its display name.
+    """
+    account: String!
+    assignment: SalesAccountAssignmentInput!
+
+    """
+    A stable name of the marketplace, for example allegro. Lowercase letters, digits, - and _.
+    """
+    marketplace: String!
+  ): SalesAccount!
+
+  """
+  Integration only, with the sales:import scope. Record a sale and, when every line has a product, create its order and settle its stock in one transaction. Safe to retry: the same document and stock always return the same sale. A line without a clear product keeps the sale in NEEDS_MAPPING, without an order and without touching stock. LOCAL without enough stock still creates the order, takes nothing and sets blocked. CONFLICT writes nothing: other content or another stock settlement for a known sale, a reservation that expired or has other lines, a proof used by another sale or from another epoch, or frozen stock. ERP also needs inventory:confirm and the assignment of the stock pool, otherwise FORBIDDEN.
+  """
+  import(document: SaleDocumentInput!, stock: SaleStockInput!): SaleImport!
+
+  """
+  Session only, with orders:view and orders:manage. Take the units of a blocked order, all or none, and allow it to be shipped. CONFLICT while the stock still does not cover it. The change is written to the audit log.
+  """
+  repairStock(orderId: ID!): Order!
+
+  """
+  Session only, with orders:view and orders:manage. Continue a sale in NEEDS_MAPPING. Lines in mappings get the given product, for this sale only. Lines that already have a product keep it, and INVALID_MAPPING always needs a mapping. The other unclear lines are looked up by SKU again, so correct the SKU in the catalog first to fix future sales too. When every line has a product, the order is created as in import. The change is written to the audit log.
+  """
+  resume(
+    """
+    Required when the stock changed owner after the sale was received: its current epoch, also after it returned to the first owner. Check first that no other system settled this sale.
+    """
+    acceptPoolEpoch: Int
+    expectedRevision: Int!
+    id: ID!
+    mappings: [SaleLineMappingInput!]!
+
+    """
+    Omit it to keep the settlement that the integration chose. Give another one only when that one cannot be used any more, for example after the reservation expired. ERP also needs integrations:view and integrations:manage.
+    """
+    stock: SaleStockInput
+  ): SaleImport!
+}
+
+type SalesImportQueries {
+  accounts: [SalesAccount!]!
+
+  """
+  Integration only, with the sales:import scope. Validate a sale and the right to import it without writing anything. BAD_USER_INPUT lists every amount that does not add up in extensions.issues. problems lists the lines that no product matches. FORBIDDEN when the account is not assigned to this integration. CONFLICT when the sale was already imported with different content.
+  """
+  check(document: SaleDocumentInput!): SaleDocumentCheck!
+
+  """
+  Session only, with orders:view. The sales that wait for an operator, oldest first. 1 to 100 per page (default 50). Pass nextCursor as after until null.
+  """
+  problems(after: String, first: Int, kind: SaleProblemKind!): SaleImportPage!
+
+  """
+  Integration only, with the sales:import scope. What became of a sale, for example after a lost answer. null: it was never recorded, so import it. FORBIDDEN when the account is not assigned to this integration.
+  """
+  result(saleId: String!, source: SaleSourceInput!): SaleImport
+
+  """Session only, with orders:view."""
+  sale(id: ID!): SaleImport
 }
 
 type SalesReport {
@@ -8560,10 +10145,103 @@ input StatusTransitionInput {
   to: [String!]!
 }
 
+"""
+Stock of one record or variant. An untracked target has tracked false, null onHand and null available, which means no limit and is not zero, and zero reserved. A withdrawn variant has zero available whether it is tracked or not. Under an EXTERNAL owner the quantities are the copy that owner last synchronized. Until it has, onHand and reserved are null, stale is true, and available is zero for a tracked or withdrawn target and null for an untracked one.
+"""
+type StockLevel {
+  """When the external owner measured this copy."""
+  asOf: DateTime
+  available: Float
+
+  """Pool generation. Every change of owner starts a new one."""
+  epoch: Int!
+
+  """
+  A whole number, unless the quantity was saved before stock was validated. Set a whole quantity to correct it.
+  """
+  onHand: Float
+  owner: StockOwner!
+  recordId: ID!
+  reserved: Int
+
+  """
+  Position of the last recorded change of this target in its history. Of two readings the higher one is newer, also across a change of owner. Zero when nothing was recorded yet. Changes made before a variant had an identity are not counted.
+  """
+  revision: Int!
+
+  """Version of this copy in the external owner's system."""
+  sourceVersion: String
+
+  """
+  True under an EXTERNAL owner when no copy exists or it was measured more than 24 hours ago. The owner stays the same.
+  """
+  stale: Boolean!
+  tracked: Boolean!
+  variantId: String
+
+  """
+  Opaque stock version, independent of content edits. Pass it as expectedVersion.
+  """
+  version: String!
+  withdrawn: Boolean!
+}
+
+type StockLevelPage {
+  items: [StockLevel!]!
+  nextCursor: String
+}
+
+"""
+One immutable stock change. A retried operation keeps its operationId and is recorded once.
+"""
+type StockMovement {
+  after: StockLevel!
+  before: StockLevel!
+
+  """The id the caller gave this change. An integration sees only its own."""
+  clientOperationId: String
+  createdAt: DateTime!
+  operationId: ID!
+
+  """
+  The order behind this change. Null for an integration without orders:read.
+  """
+  orderId: ID
+  reason: String!
+  recordId: ID!
+
+  """The integration reservation behind this change."""
+  reservationId: ID
+
+  """
+  Position in the history of this target, from 1. Changes made before a variant had an identity are numbered separately.
+  """
+  revision: Int!
+  source: String!
+  variantId: String
+}
+
+type StockMovementPage {
+  items: [StockMovement!]!
+  nextCursor: String
+}
+
+enum StockOwner {
+  EXTERNAL
+  NATIVE
+}
+
 enum StockState {
   in
   low
   out
+}
+
+input StockTargetInput {
+  recordId: ID!
+
+  """Persistent variant UUID. Required when the product has variants."""
+  variantId: String
 }
 
 enum StorageLimitSource {
@@ -8710,6 +10388,25 @@ type TrashedPage {
   id: ID!
   name: String!
   slug: String!
+}
+
+"""
+A quantity last counted under an earlier stock owner. It cannot be sold until it is confirmed.
+"""
+type UncountedStock {
+  """
+  Pass it as expectedStockEpoch to record.patch when confirming the quantity.
+  """
+  epoch: Int!
+
+  """The record field that holds the quantity."""
+  field: String!
+  onHand: Int!
+
+  """
+  Pass it as expectedVersion to record.patch when confirming the quantity.
+  """
+  version: String!
 }
 
 input UpdateAiProviderInput {
@@ -9353,6 +11050,7 @@ type WebhookEndpoint {
   enabled: Boolean!
   events: [String!]!
   id: String!
+  integrationId: String
   updatedAt: DateTime!
 
   """

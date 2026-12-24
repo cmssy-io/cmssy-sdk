@@ -2,6 +2,10 @@ import type { CmssyOrderState } from "@cmssy/types";
 import type { CmssyPriceDisplayMode, CmssyTaxedAmount } from "./buyer-prices";
 import type { DeliveryRuntime, RequestOptions } from "./delivery-runtime";
 import { typedOperation } from "./document";
+import {
+  ORDER_PROGRESS_FIELDS,
+  type CmssyOrderProgressState,
+} from "./commerce-orders";
 
 export interface CmssyCartItem {
   id: string;
@@ -98,6 +102,14 @@ export interface CmssyCheckoutOrder {
   accessToken: string | null;
 }
 
+export type CmssyPendingCheckoutInput = CmssyCheckoutInput & {
+  /**
+   * Your shop shows that an order can wait for its stock. Without it, checkout
+   * refuses with `CONFLICT` while an external system owns the stock.
+   */
+  acceptsPendingReservation: true;
+};
+
 interface CartScope {
   workspaceId: string;
   channel?: string;
@@ -166,6 +178,17 @@ export const COMMERCE_CHECKOUT_MUTATION = typedOperation<
   }
 }`);
 
+export const COMMERCE_PENDING_CHECKOUT_MUTATION = typedOperation<
+  { cart: { checkout: CmssyCheckoutOrder & CmssyOrderProgressState } },
+  { input: CartScope & CmssyPendingCheckoutInput }
+>(`mutation CommercePendingCheckout($input: CheckoutInput!) {
+  cart {
+    checkout(input: $input) {
+      id orderNumber state currency total accessToken ${ORDER_PROGRESS_FIELDS}
+    }
+  }
+}`);
+
 function writeOptions(options?: RequestOptions): RequestOptions {
   return { ...options, cache: "no-store", retry: false };
 }
@@ -183,6 +206,41 @@ export function createCart(runtime: DeliveryRuntime) {
       workspaceId: await runtime.resolveWorkspaceId(options),
       channel: runtime.config.channel?.trim() || undefined,
     };
+  }
+
+  /**
+   * With `acceptsPendingReservation` the order comes back at once and may still
+   * wait for its stock. Keep its id and access token, then follow it with
+   * `commerce.orders`. Never call checkout again to learn the result.
+   */
+  function checkout(
+    input: CmssyPendingCheckoutInput,
+    options?: RequestOptions,
+  ): Promise<CmssyCheckoutOrder & CmssyOrderProgressState>;
+  function checkout(
+    input: CmssyCheckoutInput,
+    options?: RequestOptions,
+  ): Promise<CmssyCheckoutOrder>;
+  async function checkout(
+    input: CmssyCheckoutInput | CmssyPendingCheckoutInput,
+    options?: RequestOptions,
+  ) {
+    const request = runtime.bind(options);
+    const variables = { input: { ...input, ...(await scope(request)) } };
+    // A server that does not know the new fields still takes the old operation.
+    const result = await ("acceptsPendingReservation" in input &&
+    input.acceptsPendingReservation === true
+      ? runtime.execute(
+          COMMERCE_PENDING_CHECKOUT_MUTATION,
+          variables as { input: CartScope & CmssyPendingCheckoutInput },
+          writeOptions(request),
+        )
+      : runtime.execute(
+          COMMERCE_CHECKOUT_MUTATION,
+          variables,
+          writeOptions(request),
+        ));
+    return result.cart.checkout;
   }
 
   return {
@@ -243,14 +301,6 @@ export function createCart(runtime: DeliveryRuntime) {
       return result.cart.removeItem;
     },
 
-    async checkout(input: CmssyCheckoutInput, options?: RequestOptions) {
-      const request = runtime.bind(options);
-      const result = await runtime.execute(
-        COMMERCE_CHECKOUT_MUTATION,
-        { input: { ...input, ...(await scope(request)) } },
-        writeOptions(request),
-      );
-      return result.cart.checkout;
-    },
+    checkout,
   };
 }

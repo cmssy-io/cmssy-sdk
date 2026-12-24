@@ -29,12 +29,14 @@ export interface ClientOptions extends CmssyClientConfig, RequestOptions {
 
 export class CmssyError extends Error {
   readonly code: string;
+  /** Why the API refused, more precise than `code`. Set only when it says so. */
+  readonly reason?: string;
   readonly status?: number;
   readonly requestId?: string;
   readonly retryAfterMs?: number;
   readonly retryable: boolean;
 
-  constructor(code: string, message: string, cause?: unknown) {
+  constructor(code: string, message: string, cause?: unknown, reason?: string) {
     super(message, { cause });
     this.name = "CmssyError";
     this.code = code;
@@ -47,6 +49,8 @@ export class CmssyError extends Error {
       cause instanceof CmssyGraphqlError
     )
       this.requestId = cause.requestId;
+    const why = cause instanceof CmssyGraphqlError ? cause.reason : reason;
+    if (why !== undefined) this.reason = why;
     this.retryable = [
       "RATE_LIMITED",
       "UNAVAILABLE",
@@ -68,7 +72,7 @@ export function isCmssyError(
   );
 }
 
-function normalize(error: unknown, signal?: AbortSignal): never {
+export function normalize(error: unknown, signal?: AbortSignal): never {
   if (signal?.aborted) {
     if (signal.reason?.name === "TimeoutError")
       throw new CmssyError("TIMEOUT", "cmssy: request timed out", error);
