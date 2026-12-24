@@ -180,7 +180,10 @@ export function createCommerceApi(options: CommerceApiOptions) {
       const data = await execute(op.COMMERCE_RESERVATION_RELEASE, input, request);
       return data.inventory.releaseReservation;
     },
-    /** What happened to a write with this key. Null when it never happened. */
+    /**
+     * What a write with this key did. Null means that none has finished: one may
+     * still be running, so repeat it with the same key, never with a new one.
+     */
     async operation(input: { action: InventoryReservationAction; idempotencyKey: string }, request?: Request) {
       const data = await execute(op.COMMERCE_RESERVATION_OPERATION, input, request);
       return data.inventory.reservationOperation;
@@ -249,7 +252,10 @@ export function createCommerceApi(options: CommerceApiOptions) {
       const data = await execute(op.COMMERCE_ORDER_CREATE, { input }, request);
       return data.order.createForIntegration;
     },
-    /** Scope `orders:create`. The receipt of `create`, or null when it never happened. */
+    /**
+     * Scope `orders:create`. The receipt of `create`. Null means that none has
+     * finished: one may still be running, so repeat it with the same key.
+     */
     async operation(idempotencyKey: string, request?: Request) {
       const data = await execute(op.COMMERCE_ORDER_OPERATION, { idempotencyKey }, request);
       return data.order.integrationOperation;

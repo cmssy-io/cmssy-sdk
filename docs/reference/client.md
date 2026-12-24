@@ -322,7 +322,7 @@ one read.
 | null | The order as usual. cmssy owns this stock |
 | `PENDING_RESERVATION` | "We are confirming your order" |
 | `UNKNOWN` | The same, and that it takes longer than usual. This is not a refusal |
-| `HELD` | The payment, until `reservation.expiresAt` |
+| `HELD` | The payment while `payment.allowed` is true, until `reservation.expiresAt`. After it: "We have your order" |
 | `REJECTED` | Sold out. The order will not be delivered |
 | `EXPIRED`, `CANCELED` | The order ended |
 

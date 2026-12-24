@@ -24,7 +24,7 @@ export type CmssyOrderReservationStatus =
 
 export interface CmssyOrderReservation {
   status: CmssyOrderReservationStatus;
-  /** When the hold ends. */
+  /** When the hold ends. Null once the units are taken for this order. */
   expiresAt: string | null;
   /** Read the order again after it. Null when the status is final for now. */
   pollAfterSeconds: number | null;

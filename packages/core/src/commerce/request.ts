@@ -54,6 +54,7 @@ export function createExecute(input: CommerceApiOptions): CommerceExecute {
         throw error;
       }
     };
+    const read = isGraphqlRead(document);
     try {
       signal.throwIfAborted();
       return await postGraphql(url, document, variables, {
@@ -62,12 +63,18 @@ export function createExecute(input: CommerceApiOptions): CommerceExecute {
         headers: { authorization: `Bearer ${token}` },
         // A write is sent once. After a lost answer only you know whether to
         // repeat it, with the same key, or to read its result.
-        retry: isGraphqlRead(document)
+        retry: read
           ? (options.retry ?? input.retry ?? "interactive")
           : false,
         label: "commerce request",
       });
     } catch (error) {
+      if (!read && signal.aborted && signal.reason?.name !== "TimeoutError")
+        throw new CmssyError(
+          "ABORTED",
+          "cmssy: the write was canceled before its answer came",
+          signal.reason,
+        );
       return normalize(error, signal);
     }
   };
@@ -76,6 +83,7 @@ export function createExecute(input: CommerceApiOptions): CommerceExecute {
 const NO_ANSWER: ReadonlySet<string> = new Set([
   "NETWORK_ERROR",
   "TIMEOUT",
+  "ABORTED",
   "INVALID_RESPONSE",
   "INTERNAL_SERVER_ERROR",
 ]);

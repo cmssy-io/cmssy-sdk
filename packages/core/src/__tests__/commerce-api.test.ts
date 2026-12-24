@@ -201,8 +201,14 @@ describe("commerce API errors", () => {
     const work = createCommerceApi({ token: "t", fetch: hang })
       .references.bind({ key, target: place }, { signal: stop.signal })
       .catch((e) => e);
-    stop.abort();
-    expect(isOutcomeUnknown(await work)).toBe(true);
+    const reason = new Error("shutdown");
+    stop.abort(reason);
+    const canceled = await work;
+    expect(isCmssyError(canceled, "ABORTED"), "The reason of the caller says nothing about the write.").toBe(true);
+    expect(canceled.cause).toBe(reason);
+    expect(isOutcomeUnknown(canceled)).toBe(true);
+    const read = createCommerceApi({ token: "t", fetch: hang }).orders.get("o", { signal: stop.signal });
+    expect(await read.catch((e) => e), "A canceled read ends as the caller asked.").toBe(reason);
     expect(isOutcomeUnknown(new Error("mine"))).toBe(false);
   });
 });

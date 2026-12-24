@@ -47,8 +47,10 @@ pages for you and takes `maxItems`. For anything else, pass your own
 
 ## When a write gets no answer
 
-Reads are repeated after a 429 or a 503. **A write is sent once.** When its
-answer is lost, only you can tell what to do next:
+Reads are repeated after a 429 or a 503 that asks to wait a second at most.
+In a job that can wait, pass `retry: "build"` and a longer `timeout`.
+**A write is sent once.** When its answer is lost, only you can tell what to do
+next:
 
 ```ts
 import { isOutcomeUnknown } from "@cmssy/core/commerce";
@@ -63,9 +65,10 @@ try {
 ```
 
 Repeat it later with the same key and the same input: cmssy returns the first
-result. Or ask `orders.operation(key)` or `reservations.operation(...)`, which
-answer null when the write never happened. Save the key before the first
-attempt. A new key could do the write twice.
+result. `orders.operation(key)` and `reservations.operation(...)` return what a
+finished write did. Null is not a "no": the write may still be running, so
+repeat it with the same key. Save the key before the first attempt. A new key
+could do the write twice.
 
 Errors are `CmssyError` with a `code`, and a more precise `reason` when the API
 gives one. `isCmssyError(error, "CONFLICT")` checks the code. A
