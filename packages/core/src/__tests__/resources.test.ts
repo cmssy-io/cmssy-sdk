@@ -492,10 +492,112 @@ describe("delivery client", () => {
       .graphql.query(
         "query Q($workspaceId:String!){public{model{definitions(workspaceId:$workspaceId){slug}}}}",
       );
+    expect(new Headers(received[0]).has("x-workspace-id")).toBe(false);
     const headers = new Headers(received.at(-1));
     expect(headers.get("x-workspace-id")).toBe("demo");
     expect(headers.get("x-trace")).toBe("one");
     expect(headers.get("x-extra")).toBe("two");
+  });
+  describe("headers of a client and the clients derived from it", () => {
+    const carried: Record<string, { session: string | null; trace: string }> =
+      {
+        a: { session: "a", trace: "a" },
+        b: { session: "b", trace: "b" },
+        c: { session: "c", trace: "c" },
+        root: { session: null, trace: "root" },
+        plain: { session: null, trace: "root" },
+      };
+    const order = ["c", "root", "a", "plain", "b"];
+    const clear =
+      "mutation Clear($workspaceId: ID!, $by: String) { cart { clear(workspaceId: $workspaceId) { id } } }";
+
+    function shop() {
+      const requests: Array<{
+        by: string;
+        session: string | null;
+        trace: string | null;
+      }> = [];
+      const writes: Array<{
+        by: string;
+        id: string;
+        workspace: string | null;
+      }> = [];
+      const turn: { of?: string } = {};
+      const fetch: FetchLike = async (_, init) => {
+        const { variables } = JSON.parse(init.body);
+        const headers = new Headers(init.headers);
+        const id = variables.workspaceId ?? variables.input?.workspaceId;
+        const by = variables.by ?? variables.input?.recordId ?? turn.of;
+        requests.push({
+          by,
+          session: headers.get("x-cart-session"),
+          trace: headers.get("x-trace"),
+        });
+        if (id)
+          writes.push({ by, id, workspace: headers.get("x-workspace-id") });
+        const data = {
+          public: { siteConfig: { workspaceId: "demo" } },
+          cart: { clear: { id: "cart" }, addItem: { id: "cart" } },
+        };
+        return { ok: true, status: 200, json: async () => ({ data }) };
+      };
+      const root = createClient({
+        ...config,
+        fetch,
+        headers: { "x-trace": "root" },
+      });
+      const derived = (session: string) =>
+        root.with({ headers: { "x-cart-session": session, "x-trace": session } });
+      const clients: Record<string, typeof root> = {
+        a: derived("a"),
+        b: derived("b"),
+        c: derived("c"),
+        root,
+        plain: root.with({ locale: "pl" }),
+      };
+      const send = (by: string) =>
+        Promise.all([
+          clients[by]!.graphql.mutate(clear, { by }),
+          clients[by]!.commerce.cart.addItem({ recordId: by, quantity: 1 }),
+        ]);
+      return { requests, writes, turn, send };
+    }
+    const expectedWrites = (names: string[]) =>
+      names.flatMap((by) => [
+        { by, id: "demo", workspace: "demo" },
+        { by, id: "demo", workspace: null },
+      ]);
+    const sorted = <Row>(rows: Row[]) =>
+      [...rows].sort((left, right) =>
+        JSON.stringify(left).localeCompare(JSON.stringify(right)),
+      );
+
+    it("go with every request of that client, one client after another", async () => {
+      const { requests, writes, turn, send } = shop();
+      for (const by of order) {
+        turn.of = by;
+        await send(by);
+      }
+      expect(requests).toEqual(
+        requests.map(({ by }) => ({ by, ...carried[by] })),
+      );
+      expect(sorted(writes)).toEqual(
+        sorted(expectedWrites(order)),
+      );
+      expect(requests.length).toBeGreaterThan(writes.length);
+    });
+
+    it("stay with their own client while the requests of all overlap", async () => {
+      const { requests, writes, send } = shop();
+      await Promise.all(order.map(send));
+      const attributed = requests.filter(({ by }) => by !== undefined);
+      expect(attributed).toEqual(
+        attributed.map(({ by }) => ({ by, ...carried[by] })),
+      );
+      expect(sorted(writes)).toEqual(
+        sorted(expectedWrites(order)),
+      );
+    });
   });
   it("rejects invalid offset and built-in sort before any network call", async () => {
     const { cms, calls } = fixture();

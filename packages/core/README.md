@@ -1,7 +1,7 @@
 # @cmssy/core
 
 Use one [cmssy](https://cmssy.com) client per workspace. It works in any
-framework, a browser or a script. Install `@cmssy/core@20.0.0`.
+framework, a browser or a script. Install `@cmssy/core@20.3.1`.
 
 ```ts
 import { createClient } from "@cmssy/core";
@@ -12,7 +12,7 @@ const posts = await cms.pages.list({ parent: "/blog", locale: "pl", limit: 9 });
 const more = await posts.next();
 ```
 
-Run `npx @cmssy/cli@20.0.0 types` with `CMSSY_ORG_SLUG` and
+Run `npx @cmssy/cli@20.3.1 types` with `CMSSY_ORG_SLUG` and
 `CMSSY_WORKSPACE_SLUG` to generate `Models` for `createClient<Models>`.
 The [delivery client guide](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md)
 covers records, page types, forms, commerce, preview and custom GraphQL.
