@@ -13,6 +13,8 @@ Nothing to do.
 - When an API token lacks the permissions a CLI command needs, the command says
   so and tells you to create a token with Full access. `cmssy link` used to blame
   the role of the token's user.
+- `cmssy link --preview-url` names the permission it really needs,
+  `SITE_CONFIG_EDIT`, when the token's user may not change the preview URL.
 
 ## 20.3.0
 

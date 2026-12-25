@@ -505,7 +505,7 @@ moment the build is live:
 }
 ```
 
-Set `CMSSY_API_TOKEN` in the deploy environment; the token's user needs
-`PAGES_EDIT` in the workspace. The command loads `cmssy/blocks.ts` and
-`cmssy.config.ts` themselves and serializes them with the handshake's own
+Set `CMSSY_API_TOKEN` in the deploy environment. The token needs **Full access**
+and its user `PAGES_EDIT` in the workspace. The command loads `cmssy/blocks.ts`
+and `cmssy.config.ts` themselves and serializes them with the handshake's own
 functions - see [the CLI](cli.md#cmssy-sync-manifest-cmssycli).

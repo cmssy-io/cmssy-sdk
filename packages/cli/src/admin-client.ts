@@ -30,6 +30,11 @@ export const NEEDS_PAGES_EDIT_HINT: DeniedHint = {
   fix: "the token's user needs the PAGES_EDIT permission in the selected workspace",
 };
 
+const NEEDS_SITE_CONFIG_EDIT_HINT: DeniedHint = {
+  message: "the token's user cannot change this workspace's preview URL",
+  fix: "the token's user needs the SITE_CONFIG_EDIT permission in the selected workspace - or run cmssy link without --preview-url",
+};
+
 const TOKEN_PERMISSIONS_HINT: DeniedHint = {
   message: "this API token's permissions do not cover the command",
   fix: "create a token with Full access under API Tokens in the cmssy dashboard sidebar - the permissions of an existing token cannot be changed",
@@ -210,7 +215,7 @@ export async function setPreviewUrl(
   await adminGraphql<{ siteConfig: { update: { previewUrl: string | null } } }>(
     UPDATE_PREVIEW_URL_MUTATION,
     { input: { previewUrl } },
-    { ...options, denied: NEEDS_PAGES_EDIT_HINT },
+    { ...options, denied: NEEDS_SITE_CONFIG_EDIT_HINT },
   );
 }
 
