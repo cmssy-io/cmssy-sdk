@@ -5,7 +5,7 @@ Define blocks, render published pages and connect the live editor for a
 [`@cmssy/next`](https://www.npmjs.com/package/@cmssy/next).
 
 ```bash
-pnpm add @cmssy/core@20.0.0 @cmssy/react@20.0.0
+pnpm add @cmssy/core@20.3.1 @cmssy/react@20.3.1
 ```
 
 ## Define a block and render a page
