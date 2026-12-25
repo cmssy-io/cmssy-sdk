@@ -781,6 +781,28 @@ describe("cmssy sync-manifest", () => {
     expect(lines[2]).toContain("PAGES_EDIT");
   });
 
+  it.each([
+    "Read-only API token cannot run mutations",
+    "Operation outside API token preset",
+  ])("asks for a Full access token when the API answers %j", async (message) => {
+    const { deps, lines } = makeDeps({
+      respond: (call) =>
+        call.body.query.includes("CliWorkspacesMine")
+          ? jsonResponse({ data: { workspace: { mine: WORKSPACES } } })
+          : jsonResponse({
+              errors: [{ message, extensions: { code: "FORBIDDEN" } }],
+            }),
+    });
+
+    const code = await runSyncManifest({}, deps);
+
+    expect(code).toBe(1);
+    expect(lines[1]).toBe(
+      "cmssy: this API token's permissions do not cover the command",
+    );
+    expect(lines[2]).toContain("Full access");
+  });
+
   it("surfaces the backend's validation message when the manifest is refused", async () => {
     const { deps, lines } = makeDeps({
       respond: (call) =>
