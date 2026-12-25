@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -9,12 +9,17 @@ const { version } = JSON.parse(
   readFileSync(resolve(repoRoot, "packages/core/package.json"), "utf8"),
 ) as { version: string };
 
+const major = Number(version.split(".")[0]);
+const currentMigration = `v${major - 1}-to-v${major}.md`;
+
 function markdownFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = join(dir, name);
-    if (statSync(full).isDirectory())
-      return name === "migrations" ? [] : markdownFiles(full);
-    return full.endsWith(".md") ? [full] : [];
+    if (statSync(full).isDirectory()) return markdownFiles(full);
+    if (!name.endsWith(".md")) return [];
+    return basename(dir) === "migrations" && name !== currentMigration
+      ? []
+      : [full];
   });
 }
 
@@ -26,7 +31,8 @@ const guides = [
   ...markdownFiles(resolve(repoRoot, "docs")),
 ];
 
-const PIN = /@cmssy\/[a-z-]+@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g;
+const PIN =
+  /@cmssy\/(?:core|react|next|astro|remix|cli|codemod|eslint-plugin)@(?:next|[~^]?\d+(?:\.\d+)*(?:-[0-9A-Za-z.-]+)?)/g;
 const HISTORICAL = new Set(["packages/core/README.md: @cmssy/core@16.9.0"]);
 
 const pins = guides

@@ -9,9 +9,16 @@ a manual release tag. The GitHub workflow is inactive.
 1. Set the same version on Core, React, Next, Astro, Remix, CLI, codemod and
    the ESLint plugin. Update their SDK peer ranges together. `@cmssy/types`
    has an independent version.
-   For a stable version, move the version pinned in the READMEs and in
-   `docs/` too: `docs-version-pins.test.ts` in `packages/core` names every
-   pin that still says another version. A beta leaves the guides alone.
+   For a stable version, move the version the guides pin too: the READMEs,
+   `docs/` and the migration guide of the current major. Older migration
+   guides are history and stay. `docs-version-pins.test.ts` in
+   `packages/core` fails on a guide that names another version, a range or
+   `@next` for one of the eight packages. For a major, also change the
+   wording around the pins that names the major, such as "for v20". A beta
+   leaves the guides on the stable version.
+   A pull request that adds a pinned command while a release is open must
+   move to the new version before it merges. Otherwise `main` turns red and
+   the release service publishes nothing from it.
 2. Run `node scripts/check-peer-ranges.mjs`, `pnpm install --frozen-lockfile`,
    `pnpm lint`, `pnpm -r build`, `pnpm -r typecheck`, `pnpm -r test` and
    `pnpm check-packaging`. Build before checking types because adapters read
