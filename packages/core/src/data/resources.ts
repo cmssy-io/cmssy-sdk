@@ -5,7 +5,7 @@ import {
   createRuntime,
   type ClientOptions,
   type DeliveryRuntime,
-  type WorkspaceIdentity,
+  type SharedIdentity,
   type RequestOptions,
 } from "./delivery-runtime";
 import { documentText, type CmssyOperationInput } from "./document";
@@ -39,7 +39,7 @@ export function createClient<Models = DefaultModels, PageTypes = DefaultModels>(
 
 function buildClient<Models, PageTypes>(
   options: ClientOptions,
-  identity?: WorkspaceIdentity,
+  identity?: SharedIdentity,
 ): Client<Models, PageTypes> {
   const input = { ...options, headers: { ...options.headers } };
   const runtime = createRuntime(input, identity);
@@ -59,7 +59,7 @@ function buildClient<Models, PageTypes>(
         },
         "fetch" in context && context.fetch !== input.fetch
           ? undefined
-          : runtime.snapshot(),
+          : runtime.sharedIdentity,
       );
     },
   };

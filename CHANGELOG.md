@@ -6,6 +6,14 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.3.2
+
+Nothing to do.
+
+- A client made with `client.with()` and the client it came from share one
+  workspace lookup. A server that derives a client for each request, to carry a
+  visitor's session, used to repeat the lookup before every request.
+
 ## 20.3.1
 
 Nothing to do.

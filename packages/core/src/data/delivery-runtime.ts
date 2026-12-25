@@ -107,12 +107,13 @@ export function normalize(error: unknown, signal?: AbortSignal): never {
   );
 }
 
-export type WorkspaceIdentity = Readonly<{
+type WorkspaceIdentity = Readonly<{
   transport: FetchLike;
   id: string;
   defaultLanguage: string;
   expires: number;
 }>;
+export type SharedIdentity = { workspace?: WorkspaceIdentity };
 type PageScope = {
   identity?: Pick<WorkspaceIdentity, "id" | "defaultLanguage">;
 };
@@ -206,7 +207,7 @@ type ReadOperation<T> = (
 export interface DeliveryRuntime {
   bind(options?: RequestOptions): RequestOptions;
   readonly devToken?: string;
-  snapshot(): WorkspaceIdentity | undefined;
+  readonly sharedIdentity: SharedIdentity;
   readonly config: CmssyClientConfig;
   readonly locale?: string;
   readonly previewSecret?: string;
@@ -231,7 +232,7 @@ export interface DeliveryRuntime {
 
 export function createRuntime(
   input: ClientOptions,
-  initial?: WorkspaceIdentity,
+  sharedIdentity: SharedIdentity = {},
 ): DeliveryRuntime {
   const { org, workspaceSlug, apiUrl, apiToken, channel, locale } = input;
   if (!org?.trim() || !workspaceSlug?.trim())
@@ -251,9 +252,8 @@ export function createRuntime(
       ? input.devToken?.trim() || undefined
       : undefined;
   const defaultHeaders = { ...input.headers };
-  // Keep the resolved value local to this immutable client. Never cache promises
-  // with a caller's signal, member context or failures.
-  let workspace = initial;
+  // Share the resolved value with the clients derived on the same fetch. Never
+  // cache promises with a caller's signal, member context or failures.
   let revision = 0;
   let pending: {
     transport: FetchLike;
@@ -327,7 +327,7 @@ export function createRuntime(
       throw new CmssyError("INVALID_RESPONSE", "cmssy: missing site config");
     const site = data.public.siteConfig;
     if (version === revision)
-      workspace = site?.workspaceId
+      sharedIdentity.workspace = site?.workspaceId
         ? {
             id: site.workspaceId,
             transport: options.transport,
@@ -362,6 +362,7 @@ export function createRuntime(
     return site;
   }
   async function currentIdentity(options: DeliveryRequest) {
+    const { workspace } = sharedIdentity;
     if (
       workspace &&
       workspace.transport === options.transport &&
@@ -414,7 +415,7 @@ export function createRuntime(
     locale,
     previewSecret,
     devToken,
-    snapshot: () => workspace,
+    sharedIdentity,
     // Keep multi-step operations on the fetch they started with.
     bind: (options = {}) => ({
       signal: options.signal,

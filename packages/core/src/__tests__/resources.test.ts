@@ -218,6 +218,35 @@ describe("delivery client", () => {
     }
   });
 
+  it("resolves the workspace once for a client and the clients derived from it", async () => {
+    const requests: string[] = [];
+    const fetch: FetchLike = async (_, init) => {
+      const { variables } = JSON.parse(init.body);
+      requests.push(variables.workspaceId ? "operation" : "config");
+      const data = {
+        public: { siteConfig: { workspaceId: "demo" } },
+        cart: { clear: { id: "cart" } },
+      };
+      return { ok: true, status: 200, json: async () => ({ data }) };
+    };
+    const clear =
+      "mutation Clear($workspaceId: ID!) { cart { clear(workspaceId: $workspaceId) { id } } }";
+    const cms = createClient({ ...config, fetch });
+    for (const session of ["a", "b", "c"]) {
+      await cms
+        .with({ headers: { "x-cart-session": session } })
+        .graphql.mutate(clear);
+    }
+    await cms.graphql.mutate(clear);
+    expect(requests).toEqual([
+      "config",
+      "operation",
+      "operation",
+      "operation",
+      "operation",
+    ]);
+  });
+
   it("keeps a cart write on the transport that resolved its workspace", async () => {
     const replacement = vi.fn();
     const original = vi.fn(async (_url: string, init: RequestInit) => {
