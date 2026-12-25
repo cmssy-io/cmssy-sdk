@@ -497,6 +497,42 @@ describe("delivery client", () => {
     expect(headers.get("x-trace")).toBe("one");
     expect(headers.get("x-extra")).toBe("two");
   });
+  it("keeps the headers of a derived client away from its siblings and its parent", async () => {
+    const writes: Array<Record<string, string | null>> = [];
+    const fetch: FetchLike = async (_, init) => {
+      const { variables } = JSON.parse(init.body);
+      if (variables.workspaceId) {
+        const headers = new Headers(init.headers);
+        writes.push({
+          session: headers.get("x-cart-session"),
+          workspace: headers.get("x-workspace-id"),
+          id: variables.workspaceId,
+        });
+      }
+      const data = {
+        public: { siteConfig: { workspaceId: "demo" } },
+        cart: { clear: { id: "cart" } },
+      };
+      return { ok: true, status: 200, json: async () => ({ data }) };
+    };
+    const clear =
+      "mutation Clear($workspaceId: ID!) { cart { clear(workspaceId: $workspaceId) { id } } }";
+    const cms = createClient({ ...config, fetch });
+    for (const session of ["a", "b", "c"]) {
+      await cms
+        .with({ headers: { "x-cart-session": session } })
+        .graphql.mutate(clear);
+    }
+    await cms.with({ locale: "pl" }).graphql.mutate(clear);
+    await cms.graphql.mutate(clear);
+    expect(writes).toEqual(
+      ["a", "b", "c", null, null].map((session) => ({
+        session,
+        workspace: "demo",
+        id: "demo",
+      })),
+    );
+  });
   it("rejects invalid offset and built-in sort before any network call", async () => {
     const { cms, calls } = fixture();
     await expect(
