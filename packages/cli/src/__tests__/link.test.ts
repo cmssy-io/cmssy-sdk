@@ -451,6 +451,49 @@ describe("runLink", () => {
     expect(lines.join("\n")).toContain("PAGES_EDIT");
   });
 
+  it("names the site settings permission when the preview URL is forbidden", async () => {
+    const { fetch } = adminFetch({
+      setPreviewUrl: {
+        errors: [
+          {
+            message: "Missing permission: site_config:edit",
+            extensions: { code: "FORBIDDEN" },
+          },
+        ],
+      },
+    });
+    const { deps, lines } = makeDeps(fetch);
+    const code = await runLink(
+      {
+        token: "cs_test",
+        workspace: "shop",
+        previewUrl: "https://shop.example.com",
+      },
+      deps,
+    );
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain("SITE_CONFIG_EDIT");
+    expect(lines.join("\n")).not.toContain("PAGES_EDIT");
+  });
+
+  it("names the token's permissions, not the user's role, when a read-only token is refused", async () => {
+    const { fetch } = adminFetch({
+      draftSecret: {
+        errors: [
+          {
+            message: "Permission outside API token preset",
+            extensions: { code: "FORBIDDEN" },
+          },
+        ],
+      },
+    });
+    const { deps, lines } = makeDeps(fetch);
+    const code = await runLink({ token: "cs_test", workspace: "shop" }, deps);
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain("Full access");
+    expect(lines.join("\n")).not.toContain("PAGES_EDIT");
+  });
+
   it("refuses a bare slug two organizations share and names both", async () => {
     const { fetch, calls } = adminFetch({
       mine: {

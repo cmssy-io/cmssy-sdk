@@ -30,6 +30,16 @@ export const NEEDS_PAGES_EDIT_HINT: DeniedHint = {
   fix: "the token's user needs the PAGES_EDIT permission in the selected workspace",
 };
 
+const NEEDS_SITE_CONFIG_EDIT_HINT: DeniedHint = {
+  message: "the token's user cannot change this workspace's preview URL",
+  fix: "the token's user needs the SITE_CONFIG_EDIT permission in the selected workspace - or run cmssy link without --preview-url",
+};
+
+const TOKEN_PERMISSIONS_HINT: DeniedHint = {
+  message: "this API token's permissions do not cover the command",
+  fix: "create a token with Full access under API Tokens in the cmssy dashboard sidebar - the permissions of an existing token cannot be changed",
+};
+
 export class CliError extends Error {
   readonly fix?: string;
   readonly code?: string;
@@ -59,6 +69,12 @@ function isDenied(errors: AdminGraphqlError[], status: number): boolean {
           error.message ?? "",
         ),
     )
+  );
+}
+
+function isOutsideTokenPermissions(errors: AdminGraphqlError[]): boolean {
+  return errors.some((error) =>
+    /outside API token preset|read-only API token/i.test(error.message ?? ""),
   );
 }
 
@@ -99,7 +115,9 @@ export async function adminGraphql<T>(
   }
   const errors = Array.isArray(envelope?.errors) ? envelope.errors : [];
   if (isDenied(errors, response.status)) {
-    const denied = options.denied ?? BAD_TOKEN_HINT;
+    const denied = isOutsideTokenPermissions(errors)
+      ? TOKEN_PERMISSIONS_HINT
+      : (options.denied ?? BAD_TOKEN_HINT);
     throw new CliError(denied.message, denied.fix);
   }
   if (errors.length > 0) {
@@ -197,7 +215,7 @@ export async function setPreviewUrl(
   await adminGraphql<{ siteConfig: { update: { previewUrl: string | null } } }>(
     UPDATE_PREVIEW_URL_MUTATION,
     { input: { previewUrl } },
-    { ...options, denied: NEEDS_PAGES_EDIT_HINT },
+    { ...options, denied: NEEDS_SITE_CONFIG_EDIT_HINT },
   );
 }
 
