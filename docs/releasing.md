@@ -9,6 +9,9 @@ a manual release tag. The GitHub workflow is inactive.
 1. Set the same version on Core, React, Next, Astro, Remix, CLI, codemod and
    the ESLint plugin. Update their SDK peer ranges together. `@cmssy/types`
    has an independent version.
+   For a stable version, move the version pinned in the READMEs and in
+   `docs/` too: `docs-version-pins.test.ts` in `packages/core` names every
+   pin that still says another version. A beta leaves the guides alone.
 2. Run `node scripts/check-peer-ranges.mjs`, `pnpm install --frozen-lockfile`,
    `pnpm lint`, `pnpm -r build`, `pnpm -r typecheck`, `pnpm -r test` and
    `pnpm check-packaging`. Build before checking types because adapters read

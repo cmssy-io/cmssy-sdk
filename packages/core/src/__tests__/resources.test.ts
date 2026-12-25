@@ -505,6 +505,7 @@ describe("delivery client", () => {
         const headers = new Headers(init.headers);
         writes.push({
           session: headers.get("x-cart-session"),
+          trace: headers.get("x-trace"),
           workspace: headers.get("x-workspace-id"),
           id: variables.workspaceId,
         });
@@ -517,17 +518,23 @@ describe("delivery client", () => {
     };
     const clear =
       "mutation Clear($workspaceId: ID!) { cart { clear(workspaceId: $workspaceId) { id } } }";
-    const cms = createClient({ ...config, fetch });
-    for (const session of ["a", "b", "c"]) {
-      await cms
-        .with({ headers: { "x-cart-session": session } })
-        .graphql.mutate(clear);
-    }
-    await cms.with({ locale: "pl" }).graphql.mutate(clear);
-    await cms.graphql.mutate(clear);
+    const cms = createClient({ ...config, fetch, headers: { "x-trace": "root" } });
+    const [a, b, c] = ["a", "b", "c"].map((session) =>
+      cms.with({ headers: { "x-cart-session": session, "x-trace": session } }),
+    );
+    const plain = cms.with({ locale: "pl" });
+    for (const client of [c, cms, a, plain, b])
+      await client!.graphql.mutate(clear);
     expect(writes).toEqual(
-      ["a", "b", "c", null, null].map((session) => ({
+      [
+        ["c", "c"],
+        [null, "root"],
+        ["a", "a"],
+        [null, "root"],
+        ["b", "b"],
+      ].map(([session, trace]) => ({
         session,
+        trace,
         workspace: "demo",
         id: "demo",
       })),

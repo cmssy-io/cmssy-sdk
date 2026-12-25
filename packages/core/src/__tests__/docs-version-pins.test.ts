@@ -8,7 +8,6 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const { version } = JSON.parse(
   readFileSync(resolve(repoRoot, "packages/core/package.json"), "utf8"),
 ) as { version: string };
-const major = version.split(".")[0];
 
 function markdownFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -27,23 +26,26 @@ const guides = [
   ...markdownFiles(resolve(repoRoot, "docs")),
 ];
 
-const PIN = /@cmssy\/[a-z-]+@(\d+)\.\d+\.\d+/g;
+const PIN = /@cmssy\/[a-z-]+@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g;
+const HISTORICAL = new Set(["packages/core/README.md: @cmssy/core@16.9.0"]);
 
-const pins = guides.flatMap((file) =>
-  [...readFileSync(file, "utf8").matchAll(PIN)]
-    .filter(([, pinnedMajor]) => pinnedMajor === major)
-    .map(([pin]) => `${relative(repoRoot, file)}: ${pin}`),
-);
+const pins = guides
+  .flatMap((file) =>
+    (readFileSync(file, "utf8").match(PIN) ?? []).map(
+      (pin) => `${relative(repoRoot, file)}: ${pin}`,
+    ),
+  )
+  .filter((pin) => !HISTORICAL.has(pin));
 
-describe("version pins in the guides", () => {
+describe.skipIf(version.includes("-"))("version pins in the guides", () => {
   it("finds the commands that pin a version", () => {
     expect(pins.length).toBeGreaterThan(10);
   });
 
-  it.skipIf(version.includes("-"))(
-    "pins the stable version this repository publishes",
-    () => {
-      expect(pins.filter((pin) => !pin.endsWith(`@${version}`))).toEqual([]);
-    },
-  );
+  it("pins the stable version this repository publishes", () => {
+    expect(
+      pins.filter((pin) => !pin.endsWith(`@${version}`)),
+      `the guides must pin ${version}`,
+    ).toEqual([]);
+  });
 });
