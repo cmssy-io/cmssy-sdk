@@ -24,11 +24,14 @@ its organization**.
 > Add a required **`org`** (org slug) to your config / set `CMSSY_ORG_SLUG`. No
 > other code changes are needed - the fetch helpers build the path for you.
 
-The org-scoped route identifies the workspace. Resource methods supply the
-variables they need. For custom documents, pass `workspaceSlug` when the
-query declares it. `cms.graphql.query` resolves a declared `$workspaceId`
-and sets the matching `x-workspace-id` header. The lower-level
-`createCmssyClient` exposes this through `queryScoped`.
+The org-scoped route identifies the workspace, so a request needs no
+`workspaceId`. Since 20.4.0 the resource methods of `createClient` send none,
+and a custom document can leave the variable and its argument out. Resource
+methods supply the variables they need. For custom documents, pass
+`workspaceSlug` when the query declares it. `cms.graphql.query` still resolves a
+declared `$workspaceId` and sets the matching `x-workspace-id` header, and in
+development warns once per operation that declares it. The lower-level
+`createCmssyClient` does the same through `queryScoped`.
 
 A storefront can set `channel` on the client for operations that declare
 `$channel`. See [sales channels](../auth/member-auth.md#sales-channels).

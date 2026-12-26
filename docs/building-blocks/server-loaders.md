@@ -213,10 +213,12 @@ export const PUBLIC_PAGES_QUERY = typedOperation<
 }`);
 ```
 
-`$workspaceId` has to be declared even though you never pass it: `queryScoped`
-injects it only into a document whose text names it.
+`$workspaceId` is no longer needed: the delivery route names the workspace, so
+a new document can leave out the variable and the `workspaceId` argument. A
+document that still declares it keeps working - the client fills it, you never
+pass it - and in development the client warns once per operation.
 
-Without it the call still works - a plain string infers nothing, so you supply
+Without `typedOperation` the call still works - a plain string infers nothing, so you supply
 your own generic as before - but a renamed variable is then a 400 at runtime
 instead of a build error.
 
@@ -233,9 +235,10 @@ loader: async ({ content }) => {
 ## Calling the delivery API
 
 For a simple list, a site loader can use the request-scoped client directly.
-See [`createSite`](../reference/client.md#use-a-site-adapter). For a custom
-document, `client.graphql.query` resolves a declared `$workspaceId` from the
-client workspace and fills in the `x-workspace-id` header.
+See [`createSite`](../reference/client.md#use-a-site-adapter). A custom
+document needs no workspace variable. `client.graphql.query` still resolves a
+declared `$workspaceId` from the client workspace and fills in the
+`x-workspace-id` header, and warns about it once per operation in development.
 
 ## Hybrid: SSR first page, client interactivity after
 

@@ -6,6 +6,27 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.4.0
+
+Nothing to do. Your own documents, the exported documents and their types,
+`createCmssyClient`, the price functions and the CLI behave as in 20.3.1.
+
+- `createClient` no longer names the workspace in the requests of its own
+  resource methods: no `workspaceId` variable or cart input field, no
+  `x-workspace-id` header, and no site config request to learn the id. The
+  delivery route already names the workspace.
+- `cms.pages.list`, `cms.pages.iterate` and `cms.pages.tree` read the site's
+  default language in the same request as the pages. A changed default language
+  shows on the next read.
+- A document of yours that declares `$workspaceId` keeps working through
+  `cms.graphql` and `queryScoped`: the client still fills it. In development it
+  warns once per operation that the variable and its argument can be removed.
+- Needs the cmssy API as deployed on 2026-12-25 or later. `api.cmssy.io` has it.
+  An older API still requires `workspaceId` and rejects these requests.
+- A workspace with no site config is now served records, page lists, products,
+  prices, the cart and orders through `createClient`, with `en` as the fallback
+  language of page titles. 20.3.1 refused these reads with `NOT_FOUND`.
+
 ## 20.3.1
 
 Nothing to do.

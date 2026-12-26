@@ -54,8 +54,8 @@ Run [`cmssy types`](../cli.md#cmssy-types-cmssycli) with `CMSSY_ORG_SLUG` and
 a server-side `CMSSY_API_TOKEN` with `PAGE_TYPES_VIEW` in the same workspace.
 
 ```bash
-npx @cmssy/cli@20.3.1 types --include-pages
-npx @cmssy/cli@20.3.1 types --include-pages --check
+npx @cmssy/cli@20.4.0 types --include-pages
+npx @cmssy/cli@20.4.0 types --include-pages --check
 ```
 
 This example assumes a `product` model with a `slug`, translated `title`,
@@ -370,7 +370,9 @@ export async function pageId(slug: string) {
 ```
 
 `graphql.query` and `graphql.mutate` accept generated typed documents too.
-The client fills a declared `$workspaceId`. Supply other operation variables
+A document needs no `$workspaceId`: the route names the workspace. The client
+still fills a declared one and, in development, warns once per operation that
+it can be removed. Supply other operation variables
 such as `workspaceSlug`, `locale` and `previewSecret` explicitly. Reads default
 to interactive retries. Use `retry: "build"` for prerendering, `retry: false`
 for a single attempt, or pass `signal` and `timeout` in milliseconds. Use
