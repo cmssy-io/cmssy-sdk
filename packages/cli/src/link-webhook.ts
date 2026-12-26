@@ -9,6 +9,7 @@ import {
   fetchWebhooks,
   type AdminRequestOptions,
 } from "./admin-client";
+import { loadEnvFiles } from "./env-load";
 import { writeEnvLocal } from "./env-write";
 import { nextSrcPrefix } from "./framework";
 import type { LinkDeps, PreviewUrlChoice } from "./link";
@@ -31,18 +32,23 @@ export async function ensurePublishWebhook(
   { cwd, env }: Pick<LinkDeps, "cwd" | "env">,
 ): Promise<PreflightResult | null> {
   if (previewUrl.kind !== "deployed") return null;
-  const route = join(cwd, nextSrcPrefix(cwd), "app/api/revalidate/route");
-  if (
-    !["ts", "tsx", "js", "jsx"].some((ext) =>
-      statSync(`${route}.${ext}`, { throwIfNoEntry: false })?.isFile(),
-    )
-  ) {
-    return null;
-  }
-
   const url = `${previewUrl.origin}/api/revalidate`;
-  const hasSecret = Boolean(env.CMSSY_WEBHOOK_SECRET?.trim());
+  let created = false;
   try {
+    const route = join(cwd, nextSrcPrefix(cwd), "app/api/revalidate/route");
+    if (
+      !["ts", "tsx", "js", "jsx"].some((ext) =>
+        statSync(`${route}.${ext}`, { throwIfNoEntry: false })?.isFile(),
+      )
+    ) {
+      return null;
+    }
+
+    const stored: LinkDeps["env"] = {};
+    loadEnvFiles(cwd, stored);
+    const hasSecret = [env, stored].some((vars) =>
+      vars.CMSSY_WEBHOOK_SECRET?.trim(),
+    );
     const matches = (await fetchWebhooks(admin)).filter((endpoint) =>
       matchesTarget(endpoint.url, url),
     );
@@ -91,6 +97,7 @@ export async function ensurePublishWebhook(
       },
       admin,
     );
+    created = true;
     writeEnvLocal(cwd, { CMSSY_WEBHOOK_SECRET: secret });
     env.CMSSY_WEBHOOK_SECRET = secret;
     return {
@@ -98,12 +105,19 @@ export async function ensurePublishWebhook(
       message: `created the webhook for ${url}, wrote CMSSY_WEBHOOK_SECRET to .env.local - set the same value on your host and redeploy; until then a publish is refused by the site`,
     };
   } catch (error) {
-    if (error instanceof CliError) {
+    const message = error instanceof Error ? error.message : String(error);
+    const fix = error instanceof CliError ? error.fix : undefined;
+    if (created) {
       return {
         status: "unknown",
-        message: error.fix ? `${error.message} - ${error.fix}` : error.message,
+        message: `created the webhook for ${url}, but could not save its signing secret (${message}) - rotate the secret under Settings -> Webhooks and set it as CMSSY_WEBHOOK_SECRET`,
       };
     }
-    throw error;
+    return {
+      status: "unknown",
+      message: fix
+        ? `${message} - ${fix}`
+        : `could not set up the publish webhook: ${message}`,
+    };
   }
 }

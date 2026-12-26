@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -718,7 +724,13 @@ describe("runLink publish webhook", () => {
     secret = false,
     list = [],
     overrides = {},
+    env = {},
+    prepare,
+    onCreate,
   }: {
+    env?: Record<string, string>;
+    prepare?: (cwd: string) => void;
+    onCreate?: (cwd: string) => void;
     route?: string;
     previewUrl?: string | null;
     secret?: boolean;
@@ -729,7 +741,11 @@ describe("runLink publish webhook", () => {
       webhooks: { data: { webhook: { list } } },
       ...overrides,
     });
-    const { deps, lines, cwd } = makeDeps(fetch);
+    const { deps, lines, cwd } = makeDeps(((url, init) => {
+      if (String(init?.body).includes("CliCreateWebhook")) onCreate?.(cwd);
+      return fetch(url, init);
+    }) as typeof fetch);
+    Object.assign(deps.env, env);
     if (route) {
       mkdirSync(dirname(join(cwd, route)), { recursive: true });
       writeFileSync(join(cwd, route), "");
@@ -737,6 +753,7 @@ describe("runLink publish webhook", () => {
     const path = join(cwd, ".env.local");
     const existing = secret ? "CMSSY_WEBHOOK_SECRET=old-signing-secret\n" : "";
     writeFileSync(path, `# keep\nOTHER=value\n${existing}`);
+    prepare?.(cwd);
     const code = await runLink(
       {
         token: "cs_test",
@@ -876,6 +893,45 @@ describe("runLink publish webhook", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.query).toContain("CliWebhooks");
     expect(output).toMatch(options.message);
+  });
+
+  it("keeps a stored secret that an empty shell variable hides", async () => {
+    const { requests, output } = await link({
+      secret: true,
+      env: { CMSSY_WEBHOOK_SECRET: "" },
+    });
+    expect(requests).toHaveLength(1);
+    expect(output).toMatch(/\?.*no webhook created.*Remove the variable/);
+  });
+
+  it("creates nothing when the secret is set only in the shell", async () => {
+    const { requests, written } = await link({
+      env: { CMSSY_WEBHOOK_SECRET: "old-signing-secret" },
+    });
+    expect(requests).toHaveLength(1);
+    expect(written).not.toContain("CMSSY_WEBHOOK_SECRET");
+  });
+
+  it("continues when the new secret cannot be saved", async () => {
+    const { output, written } = await link({
+      onCreate: (cwd) => chmodSync(join(cwd, ".env.local"), 0o444),
+    });
+    expect(output).toMatch(
+      /\?.*created the webhook.*could not save its signing secret.*EACCES.*rotate the secret under Settings -> Webhooks/,
+    );
+    expect(written).not.toContain("CMSSY_WEBHOOK_SECRET");
+  });
+
+  it("continues when the route folder cannot be read", async () => {
+    let folder = "";
+    const { requests, output } = await link({
+      prepare: (cwd) => {
+        folder = join(cwd, "app/api/revalidate");
+        chmodSync(folder, 0o000);
+      },
+    }).finally(() => chmodSync(folder, 0o755));
+    expect(requests).toHaveLength(0);
+    expect(output).toMatch(/\?.*could not set up the publish webhook.*EACCES/);
   });
 
   it("continues after creation is denied", async () => {
