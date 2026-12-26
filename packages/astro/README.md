@@ -6,8 +6,8 @@ loader, sitemap and robots. Blocks are React components from
 through [`@cmssy/core`](https://www.npmjs.com/package/@cmssy/core).
 
 ```bash
-npm install --save-exact @cmssy/core@20.6.0 @cmssy/react@20.6.0 @cmssy/astro@20.6.0
-npx @cmssy/cli@20.6.0 init
+npm install --save-exact @cmssy/core@20.7.0 @cmssy/react@20.7.0 @cmssy/astro@20.7.0
+npx @cmssy/cli@20.7.0 init
 ```
 
 `init` writes the config, the middleware, the page route, the editor route and a

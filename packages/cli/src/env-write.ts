@@ -34,7 +34,10 @@ export function mergeEnvContent(
   return `${merged.join("\n")}\n`;
 }
 
-export function writeEnvLocal(cwd: string, updates: Record<string, string>): void {
+export function writeEnvLocal(
+  cwd: string,
+  updates: Record<string, string>,
+): void {
   const path = join(cwd, ".env.local");
   const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
   writeFileSync(path, mergeEnvContent(existing, updates));

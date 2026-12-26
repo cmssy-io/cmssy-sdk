@@ -16,16 +16,17 @@ Create a Next.js project with TypeScript and App Router.
 ```bash
 npx create-next-app@latest my-site --yes
 cd my-site
-npx @cmssy/cli@20.6.0 init --move-root
+npx @cmssy/cli@20.7.0 init --move-root
 npm install
-npx @cmssy/cli@20.6.0 link
-npx @cmssy/cli@20.6.0 doctor
+npx @cmssy/cli@20.7.0 link
+npx @cmssy/cli@20.7.0 doctor
 npm run dev
 ```
 
 Supply `CMSSY_API_TOKEN` in your shell for `link`. Select a workspace to
 write its slugs and draft secret to `.env.local`. To change the workspace's
-shared preview URL, pass `--preview-url` with your deployed origin.
+shared preview URL, pass `--preview-url` with your deployed origin. In a Next.js
+app this also creates the [publish webhook](../cli.md#the-publish-webhook).
 `doctor` checks installed versions, delivery and the configured draft secret.
 See [CLI setup](../cli.md#running-the-cli) for pnpm and `esbuild`.
 
@@ -159,7 +160,8 @@ prints this URL ready to open.
 `cmssy init` also writes `app/api/revalidate/route.ts`. Once your page passes
 `cache: { revalidate }` (the [wiring guide](../wiring.md) §5 shows where) and a
 `content.changed` webhook points at that route, a publish shows up on the next
-request instead of after `revalidate` seconds.
+request instead of after `revalidate` seconds. `cmssy link --preview-url`
+[creates that webhook](../cli.md#the-publish-webhook).
 
 ## 6. Give the editor its own route
 

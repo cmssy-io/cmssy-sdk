@@ -15,7 +15,7 @@ and `.env.example`.
 ```bash
 npx create-next-app@latest my-site
 cd my-site
-npx @cmssy/cli@20.6.0 init --move-root
+npx @cmssy/cli@20.7.0 init --move-root
 npm install
 ```
 
@@ -25,7 +25,7 @@ so the generated routes can serve `/`.
 
 ## Running the CLI
 
-Use `npx @cmssy/cli@20.6.0` for v20. Use the same version for the runtime packages. Commands
+Use `npx @cmssy/cli@20.7.0` for v20. Use the same version for the runtime packages. Commands
 shown with `@latest` elsewhere in this guide target the stable channel.
 
 `npx @cmssy/cli@latest` always runs the current release - a bare
@@ -89,9 +89,9 @@ wiring. It never grants permission to move root files.
 ## Add routes to an existing app
 
 ```bash
-npx @cmssy/cli@20.6.0 routes --dry-run
-npx @cmssy/cli@20.6.0 routes
-npx @cmssy/cli@20.6.0 doctor --offline
+npx @cmssy/cli@20.7.0 routes --dry-run
+npx @cmssy/cli@20.7.0 routes
+npx @cmssy/cli@20.7.0 doctor --offline
 ```
 
 Run in your Next, Astro or React Router project after configuring the site
@@ -106,7 +106,7 @@ to `doctor` to compare the expected origin with the workspace setting.
 ## Check the installation
 
 ```bash
-npx @cmssy/cli@20.6.0 doctor
+npx @cmssy/cli@20.7.0 doctor
 ```
 
 Run from the app directory. `doctor` checks that the declared SDK runtime
@@ -204,7 +204,10 @@ cmssy link --token cs_... --workspace acme/shop --preview-url https://shop.examp
 5. Writes `CMSSY_ORG_SLUG`, `CMSSY_WORKSPACE_SLUG` and `CMSSY_DRAFT_SECRET`
    into `.env.local`, merging with what is already there - existing lines,
    comments and unrelated variables are preserved.
-6. Pushes the block manifest when the app has a `cmssy/blocks.ts` (the same
+6. Creates the publish webhook in a Next.js app, when `--preview-url` names your
+   deployed site and the app has `app/api/revalidate/route.ts`. See
+   [The publish webhook](#the-publish-webhook).
+7. Pushes the block manifest when the app has a `cmssy/blocks.ts` (the same
    files and rules as `cmssy sync-manifest`), so the editor palette knows
    your blocks before the first deploy. No blocks module: nothing happens. A
    module that does not load is reported as a `?` line with the reason and the
@@ -213,10 +216,33 @@ cmssy link --token cs_... --workspace acme/shop --preview-url https://shop.examp
    checkout may register only some of the deployed blocks, and replacing the
    manifest from it breaks media on the live site. Run `cmssy sync-manifest`
    from the deployed code to replace it.
-7. Runs the preflight checks and prints one line per check.
-8. Prints the editor deep link and, when the workspace has a preview URL, a ready-to-open draft preview link.
+8. Runs the preflight checks and prints one line per check.
+9. Prints the editor deep link and, when the workspace has a preview URL, a ready-to-open draft preview link.
 
 Every failure prints a concrete fix instruction, never a stacktrace.
+
+## The publish webhook
+
+A cached Next.js page shows a publish at once only when cmssy calls the site's
+`/api/revalidate` route. With `--preview-url`, `cmssy link` creates that webhook:
+the event `content.changed`, sent to `<preview URL>/api/revalidate`. It writes the
+signing secret to `CMSSY_WEBHOOK_SECRET` in `.env.local` and never prints it.
+
+**One step stays yours:** set the same `CMSSY_WEBHOOK_SECRET` on your host and
+redeploy. Until then the site refuses the webhook, and a publish waits for the
+cache to expire.
+
+The token's user needs the `WEBHOOKS_MANAGE` permission. A problem here is a `?`
+line and never fails the link. An existing webhook is never changed:
+
+| What `cmssy link` finds                                        | What it does                                                                                                |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| A working webhook for the URL and a `CMSSY_WEBHOOK_SECRET`     | Nothing to do.                                                                                              |
+| A working webhook, but no secret in the environment            | Creates nothing. cmssy shows a secret once: copy it from your host, or rotate it under Settings → Webhooks. |
+| A webhook for the URL that is disabled or misses the event     | Tells you what to change under Settings → Webhooks.                                                         |
+| No webhook for the URL, but a `CMSSY_WEBHOOK_SECRET` is set    | Creates nothing, because the secret belongs to another webhook. Remove the variable and run it again.       |
+
+Astro and React Router apps render on every request, so they need no webhook.
 
 ## The checks
 
@@ -245,6 +271,13 @@ Edit this site visually:
 Preview drafts without the editor (the /api/draft path also works on your local dev server):
   https://shop.example.com/api/draft?secret=...&redirect=%2F
   exit draft mode: https://shop.example.com/api/draft?disable=1
+```
+
+With `--preview-url https://shop.example.com` in a Next.js app, two lines differ:
+
+```
+✓ set the workspace preview URL to https://shop.example.com
+✓ created the webhook for https://shop.example.com/api/revalidate, wrote CMSSY_WEBHOOK_SECRET to .env.local - set the same value on your host and redeploy; until then a publish is refused by the site
 ```
 
 Statuses:
@@ -294,8 +327,8 @@ definitions and writes `cmssy/models.ts` and `cmssy/operations.graphql`.
 A new workspace with no visible models skips the models file.
 
 ```bash
-npx @cmssy/cli@20.6.0 types
-npx @cmssy/cli@20.6.0 types --check
+npx @cmssy/cli@20.7.0 types
+npx @cmssy/cli@20.7.0 types --check
 ```
 
 Import `Models` and pass it to `createClient<Models>` for typed record data,
@@ -314,8 +347,8 @@ needs a token with `PAGE_TYPES_VIEW`. Supply it with `CMSSY_API_TOKEN` or
 `--token`. Use the same flags when checking generated files in CI.
 
 ```bash
-npx @cmssy/cli@20.6.0 types --include-pages
-npx @cmssy/cli@20.6.0 types --include-pages --check
+npx @cmssy/cli@20.7.0 types --include-pages
+npx @cmssy/cli@20.7.0 types --include-pages --check
 ```
 
 See [typed catalog reads](reference/client.md#generate-types-for-a-catalog)
@@ -489,8 +522,8 @@ without a merge. It changes nothing in your project and needs no token, no
 workspace and no `.env`.
 
 ```bash
-npx @cmssy/cli@20.6.0 template
-npx @cmssy/cli@20.6.0 template --files
+npx @cmssy/cli@20.7.0 template
+npx @cmssy/cli@20.7.0 template --files
 ```
 
 Run it in the shop's git repository. It needs `git` and access to
@@ -556,7 +589,7 @@ names the last template commit you have dealt with, taken or decided against,
 so only later changes count:
 
 ```yaml
-- run: npx @cmssy/cli@20.6.0 template --check --since 8179350
+- run: npx @cmssy/cli@20.7.0 template --check --since 8179350
 ```
 
 Use a commit hash from the report, for example the last change it names. A change you ported by hand can stay on the
