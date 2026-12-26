@@ -91,7 +91,9 @@ function editedSummary(files: Comparison[]) {
       const match = closest
         ? `closest to ${dated(closest)}`
         : "unlike every template version";
-      return `  ${path} - ${count(missing.length, "missing change")}, ${match}${deleted ? ", deleted in the template" : ""}`;
+      const last = missing.at(-1);
+      const upTo = last ? ` up to ${dated(last)}` : "";
+      return `  ${path} - ${count(missing.length, "missing change")}${upTo}, ${match}${deleted ? ", deleted in the template" : ""}`;
     }),
   ].join("\n");
 }

@@ -171,7 +171,7 @@ ${date}  ${short(latest)}  Move file
   3 files you can take as they are
 
 Files you edited: 1, with missing changes in 1
-  cart - 1 missing change, closest to ${short(base)} (${date})
+  cart - 1 missing change up to ${short(merge)} (${date}), closest to ${short(base)} (${date})
 
 Files: 10 current, 1 older, 1 new, 1 changed, 1 removed, 1 retired
 
@@ -218,11 +218,11 @@ Starting commit: ${short(latest)} (${date}), this project still has 13 of its 14
     text: `${header}
 
 Files you edited: 1, with missing changes in 1
-  cart - 1 missing change, closest to ${short(base)} (${date})
+  cart - 1 missing change up to ${short(merge)} (${date}), closest to ${short(base)} (${date})
 
 Files: 13 current, 1 changed`,
   });
-  const cleared = await run(cwd, { check: true, since: short(latest) });
+  const cleared = await run(cwd, { check: true, since: short(merge) });
   expect(cleared.code).toBe(0);
   expect(cleared.text).toContain("cart - 0 missing changes");
 });
@@ -248,7 +248,7 @@ it("leaves the starting commit out when only an edited file misses it", async ()
   expect(text).toContain(`Starting commit: ${short(merge)}`);
   expect(text.match(/commit\/[a-f0-9]+/g)).toEqual([`commit/${latest}`]);
   expect(text).toContain(
-    `cart - 1 missing change, closest to ${short(base)} (${date})`,
+    `cart - 1 missing change up to ${short(merge)} (${date}), closest to ${short(base)} (${date})`,
   );
 });
 
@@ -443,7 +443,7 @@ it("names an unrecognised deleted file and lists its entire history", async () =
   const result = await run(cwd, { check: true, files: true });
   expect(result.code).toBe(1);
   expect(result.text).toContain(
-    "old name - 2 missing changes, unlike every template version, deleted in the template",
+    `old name - 2 missing changes up to ${short(latest)} (${date}), unlike every template version, deleted in the template`,
   );
   expect(
     result.text.split("Missing changes of the files you edited\n")[1],

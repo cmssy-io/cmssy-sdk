@@ -492,8 +492,8 @@ temporary folder and removes it at the end.
    in your project.
 2. The template changes you do not have, oldest first: how many files you can
    take as they are, and which files you edited yourself.
-3. Every template file you edited, with the template version it is closest to
-   and the number of later changes.
+3. Every template file you edited, with the template version it is closest to,
+   the number of later changes and the last of them. `--files` lists each one.
 4. How many files are in each state:
 
 | State          | Meaning                                                                                                                                                                       |
@@ -546,7 +546,7 @@ so only later changes count:
 - run: npx @cmssy/cli@20.5.0 template --check --since 8179350
 ```
 
-Use a commit hash from the report. A change you ported by hand can stay on the
+Use a commit hash from the report, for example the last change it names. A change you ported by hand can stay on the
 list until `--since` covers it.
 
 An edited file is matched to the template version it resembles most. If you made
