@@ -1,8 +1,10 @@
 import {
-  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -769,7 +771,7 @@ describe("runLink publish webhook", () => {
     );
     expect(output).toContain("Edit this site visually");
     const requests = calls.filter((call) => call.query.includes("Webhook"));
-    const written = readFileSync(path, "utf8");
+    const written = statSync(path).isFile() ? readFileSync(path, "utf8") : "";
     if (secret) expect(written).toContain(existing);
     return { requests, output, written, env: deps.env };
   }
@@ -914,24 +916,27 @@ describe("runLink publish webhook", () => {
 
   it("continues when the new secret cannot be saved", async () => {
     const { output, written } = await link({
-      onCreate: (cwd) => chmodSync(join(cwd, ".env.local"), 0o444),
+      onCreate: (cwd) => {
+        rmSync(join(cwd, ".env.local"));
+        mkdirSync(join(cwd, ".env.local"));
+      },
     });
     expect(output).toMatch(
-      /\?.*created the webhook.*could not save its signing secret.*EACCES.*rotate the secret under Settings -> Webhooks/,
+      /\?.*created the webhook.*could not save its signing secret.*EISDIR.*rotate the secret under Settings -> Webhooks/,
     );
-    expect(written).not.toContain("CMSSY_WEBHOOK_SECRET");
+    expect(written).toBe("");
   });
 
-  it("continues when the route folder cannot be read", async () => {
-    let folder = "";
+  it("continues when the route file cannot be read", async () => {
     const { requests, output } = await link({
       prepare: (cwd) => {
-        folder = join(cwd, "app/api/revalidate");
-        chmodSync(folder, 0o000);
+        const route = join(cwd, "app/api/revalidate/route.ts");
+        rmSync(route);
+        symlinkSync(route, route);
       },
-    }).finally(() => chmodSync(folder, 0o755));
+    });
     expect(requests).toHaveLength(0);
-    expect(output).toMatch(/\?.*could not set up the publish webhook.*EACCES/);
+    expect(output).toMatch(/\?.*could not set up the publish webhook.*ELOOP/);
   });
 
   it("continues after creation is denied", async () => {
