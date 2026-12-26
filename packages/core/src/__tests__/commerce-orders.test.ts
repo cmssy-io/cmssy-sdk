@@ -210,7 +210,7 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
       asked.push(Date.now() - started);
       signals.push(signal);
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(
+        const timer = ms < Infinity && setTimeout(
           () => resolve(typeof answer === "number"
             ? new Response("{}", { status: answer })
             : Response.json({ data: { public: { order: { byToken: { id: "o1", ...answer } } } } })),
@@ -218,7 +218,7 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
         );
         if (obeysSignal)
           signal?.addEventListener("abort", () => {
-            clearTimeout(timer);
+            if (timer) clearTimeout(timer);
             reject(signal.reason);
           });
       });
@@ -324,6 +324,13 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
     expect(await wait({ maxWaitMs: 15_000 })).toEqual({ status: "PENDING_RESERVATION", at: 15_000 });
     expect(asked.length).toBeGreaterThan(2);
     expect(Math.max(...asked)).toBeLessThan(15_000);
+  });
+
+  it("keeps a limit that is longer than one timer can run", async () => {
+    const day = 86_400_000;
+    const { wait } = slowShop([[Infinity, held]]);
+    const { error, at } = await wait({ maxWaitMs: 60 * day }, undefined, 90 * day) as { error: unknown; at: number };
+    expect([isCmssyError(error, "TIMEOUT"), at]).toEqual([true, 60 * day]);
   });
 
   it("looks as long as it takes without a limit, also longer than one timer can run", async () => {

@@ -163,9 +163,15 @@ export function createOrders(runtime: DeliveryRuntime) {
       const limit = new AbortController();
       const stop = () =>
         limit.abort(new DOMException("maxWaitMs is over", "TimeoutError"));
-      const timer =
-        maxWaitMs <= MAX_TIMER_MS ? setTimeout(stop, maxWaitMs) : undefined;
-      if (maxWaitMs <= 0) stop();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = (left: number) => {
+        timer = setTimeout(
+          () => (left > MAX_TIMER_MS ? arm(left - MAX_TIMER_MS) : stop()),
+          Math.min(left, MAX_TIMER_MS),
+        );
+      };
+      if (maxWaitMs > 0) arm(maxWaitMs);
+      else stop();
       const signal = options.signal
         ? AbortSignal.any([options.signal, limit.signal])
         : limit.signal;
