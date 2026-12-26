@@ -15,6 +15,18 @@ export function typedOperation<Result, Variables>(
   return text as CmssyOperation<Result, Variables>;
 }
 
+export function withoutWorkspaceId(text: string): string {
+  return text
+    .replace(
+      /^[ \t]*\$workspaceId\s*:\s*(?:String|ID)!?,?[ \t]*\r?\n|\$workspaceId\s*:\s*(?:String|ID)!?\s*,[ \t]*/gm,
+      "",
+    )
+    .replace(
+      /^[ \t]*workspaceId\s*:\s*\$workspaceId,?[ \t]*\r?\n|\bworkspaceId\s*:\s*\$workspaceId\s*,[ \t]*/gm,
+      "",
+    );
+}
+
 interface AstNode {
   kind: string;
   [key: string]: unknown;
