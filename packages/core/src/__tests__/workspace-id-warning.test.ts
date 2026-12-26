@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as commerce from "../commerce";
 import { CMSSY_DELIVERY_OPERATIONS } from "../data/delivery-operations";
 import {
+  SDK_OPERATIONS,
   resetWorkspaceIdWarnings,
   warnWorkspaceIdDeclared,
 } from "../data/workspace-id-warning";
@@ -112,6 +113,16 @@ describe("a caller's document that declares $workspaceId, in development", () =>
       "Block",
     ],
     [
+      "past an escaped quote and an escaped triple quote",
+      'query Escaped($q:String="a \\" # b",$r:String="""a \\""" # b""",$workspaceId:String!){a(workspaceId:$workspaceId,q:$q,r:$r)}',
+      "Escaped",
+    ],
+    [
+      "past a variable with a directive",
+      "query Directed($limit:Int @range(max:5),$workspaceId:String!){a(workspaceId:$workspaceId,limit:$limit)}",
+      "Directed",
+    ],
+    [
       "when it is a subscription",
       "subscription Watch($workspaceId:String!){a(workspaceId:$workspaceId)}",
       "Watch",
@@ -144,10 +155,27 @@ describe("a caller's document that declares $workspaceId, in development", () =>
     expect(warnings()).toHaveLength(1);
   });
 
-  it("is not named once the variable is only in a comment", () => {
-    warnWorkspaceIdDeclared(
-      "# $workspaceId: gone\nquery Clean($limit:Int # $workspaceId: String!\n){a(limit:$limit)}",
+  it("costs no lookup and no warning once the variable is only in a comment or a string", async () => {
+    const sent: { variables: unknown; id: string | null }[] = [];
+    const recorded: root.FetchLike = async (url, init) => {
+      const id = new Headers(init.headers).get("x-workspace-id");
+      sent.push({ variables: JSON.parse(init.body).variables, id });
+      return fetch(url, init);
+    };
+    const clean =
+      '# $workspaceId: gone\nquery Clean($limit:Int # $workspaceId: String!\n){a(limit:$limit,q:"$workspaceId")}';
+    const cms = createClient({ ...config, fetch: recorded });
+    await cms.graphql.query(clean, { limit: 1 });
+    await createCmssyClient(config).queryScoped(
+      clean,
+      { limit: 1 },
+      { fetch: recorded, workspaceId: "demo" },
     );
+    expect(sent.map(({ variables }) => variables)).toEqual([
+      { limit: 1 },
+      { limit: 1 },
+    ]);
+    expect(sent[0]?.id).toBeNull();
     expect(warnings()).toEqual([]);
   });
 
@@ -187,6 +215,10 @@ describe("the documents the SDK exports or vendors", () => {
     /\$workspaceId\b/.test(text),
   );
   const names = scoped.map((text) => getOperationAST(parse(text))!.name!.value);
+
+  it("are exactly the operations the warning leaves out", () => {
+    expect([...SDK_OPERATIONS].sort()).toEqual([...names].sort());
+  });
 
   it("are the seven a consumer cannot edit", () => {
     expect([...names].sort()).toEqual([

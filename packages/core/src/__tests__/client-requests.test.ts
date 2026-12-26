@@ -477,7 +477,9 @@ describe("what a v20 client sends for its own resource methods", () => {
     async (_name, call) => {
       const { cms, sent } = shop({}, paged);
       await call(cms);
-      expect(sent.length).toBeGreaterThan(1);
+      expect(
+        sent.filter(({ variables }) => variables.after || variables.offset),
+      ).not.toEqual([]);
       expect(sent.flatMap(workspaceIdentifiers)).toEqual([]);
       expect(sent.map(({ name }) => name)).not.toContain("PublicSiteConfig");
     },

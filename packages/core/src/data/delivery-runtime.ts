@@ -5,7 +5,11 @@ import {
   type FetchLike,
 } from "../content/content-client";
 import type { ScopedVariables } from "./client";
-import { isGraphqlRead, type CmssyOperation } from "./document";
+import {
+  declaresWorkspaceId,
+  isGraphqlRead,
+  type CmssyOperation,
+} from "./document";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
 import { CmssyGraphqlError, CmssyRequestError, type RetryOption } from "./http";
 import { SITE_CONFIG_QUERY, type CmssySiteConfig } from "./queries";
@@ -363,7 +367,7 @@ export function createRuntime(
     return read(
       async (transport) => {
         const scoped = { ...variables };
-        if (/\$workspaceId\b/.test(document)) {
+        if (declaresWorkspaceId(document)) {
           warnWorkspaceIdDeclared(document);
           const id = await resolveId(transport);
           if (scoped.workspaceId != null && scoped.workspaceId !== id)

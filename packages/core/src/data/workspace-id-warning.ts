@@ -1,6 +1,7 @@
 import { isDevelopment } from "../config";
+import { withoutCommentsAndStrings } from "./document";
 
-const sdkOperations = new Set([
+export const SDK_OPERATIONS = new Set([
   "PublicModelRecords",
   "PublicRecordsByIds",
   "BuyerPrices",
@@ -10,18 +11,15 @@ const sdkOperations = new Set([
   "PublicModelDefinitions",
 ]);
 
-const commentOrString = /"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|#.*/g;
 const declaration =
-  /\b(?:query|mutation|subscription)\b\s*([_A-Za-z]\w*)?\s*\([^)]*\$workspaceId\s*:/;
+  /\b(?:query|mutation|subscription)\b\s*([_A-Za-z]\w*)?\s*\((?:[^()]|\([^()]*\))*\$workspaceId\s*:/;
 
 const warned = new Set<string>();
 
 export function warnWorkspaceIdDeclared(document: string): void {
   if (!isDevelopment()) return;
-  const declared = declaration.exec(document.replace(commentOrString, ""));
-  if (!declared) return;
-  const name = declared[1];
-  if (name && sdkOperations.has(name)) return;
+  const name = declaration.exec(withoutCommentsAndStrings(document))?.[1];
+  if (name && SDK_OPERATIONS.has(name)) return;
   const key = name ?? document;
   if (warned.has(key)) return;
   warned.add(key);

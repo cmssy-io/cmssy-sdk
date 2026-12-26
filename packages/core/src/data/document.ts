@@ -15,6 +15,18 @@ export function typedOperation<Result, Variables>(
   return text as CmssyOperation<Result, Variables>;
 }
 
+export function withoutCommentsAndStrings(text: string): string {
+  return text.replace(
+    /"""(?:\\"""|[\s\S])*?"""|"(?:\\.|[^"\\\n])*"|#.*/g,
+    "",
+  );
+}
+
+export function declaresWorkspaceId(text: string): boolean {
+  const variable = /\$workspaceId\b/;
+  return variable.test(text) && variable.test(withoutCommentsAndStrings(text));
+}
+
 export function withoutWorkspaceId(text: string): string {
   const result = text
     .replace(
