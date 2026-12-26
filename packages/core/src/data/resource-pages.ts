@@ -60,13 +60,18 @@ export interface PageRows {
   hasMore: boolean;
   nextCursor?: string | null;
 }
-type PageResponse = { public: { page: { byType: PageRows } } };
+type PageResponse = {
+  public: {
+    siteConfig: { defaultLanguage: string } | null;
+    page: { byType: PageRows };
+  };
+};
 export const PAGES_BY_TYPE_QUERY = typedOperation<
   PageResponse,
   PageVariables & { offset: number }
 >(
   `query DeliveryPages($parentSlug:String, $pageType:String, $limit:Int!, $offset:Int!, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
- public { page { byType(parentSlug:$parentSlug,pageType:$pageType,limit:$limit,offset:$offset,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
+ public { siteConfig { defaultLanguage } page { byType(parentSlug:$parentSlug,pageType:$pageType,limit:$limit,offset:$offset,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
  items { id slug fullSlug pageType displayName seoTitle seoDescription publishedAt customFields }
  total hasMore
  } } }
@@ -77,7 +82,7 @@ export const PAGES_BY_TYPE_CURSOR_QUERY = typedOperation<
   PageVariables & { after?: string }
 >(
   `query DeliveryPagesCursor($parentSlug:String, $pageType:String, $limit:Int!, $after:String, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
- public { page { byType(parentSlug:$parentSlug,pageType:$pageType,limit:$limit,after:$after,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
+ public { siteConfig { defaultLanguage } page { byType(parentSlug:$parentSlug,pageType:$pageType,limit:$limit,after:$after,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
  items { id slug fullSlug pageType displayName seoTitle seoDescription publishedAt customFields }
  total hasMore nextCursor
  } } }
@@ -98,7 +103,10 @@ async function readWindow(
         request,
       )
     : await runtime.execute(PAGES_BY_TYPE_QUERY, { ...vars, offset }, request);
-  return data.public.page.byType;
+  return {
+    rows: data.public.page.byType,
+    language: data.public.siteConfig?.defaultLanguage,
+  };
 }
 
 type PageSort =
@@ -176,12 +184,11 @@ export function createPages<T>(runtime: DeliveryRuntime) {
   function one(read: typeof fetchPageById) {
     return (value: string, options: RequestOptions = {}) =>
       runtime.read(
-        async (o, workspaceId) =>
+        (o) =>
           read(runtime.config, value, {
             ...o,
             devToken: runtime.devToken,
             devPreview: Boolean(runtime.devToken),
-            workspaceId: runtime.devToken ? await workspaceId() : undefined,
             previewSecret: runtime.previewSecret,
           }),
         options,
@@ -256,7 +263,6 @@ export function createPages<T>(runtime: DeliveryRuntime) {
           return { fieldKey, value };
         })
       : undefined;
-    const site = await runtime.identity(request);
     const vars: PageVariables = {
       parentSlug: parent,
       pageType: type,
@@ -274,7 +280,7 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       skip: number,
       token?: string,
     ): Promise<ListResult<PageItem<Fields<T, K>>>> {
-      const result = await readWindow(
+      const { rows: result, language } = await readWindow(
         runtime,
         request,
         vars,
@@ -289,7 +295,7 @@ export function createPages<T>(runtime: DeliveryRuntime) {
           ? nextCursor(result.nextCursor ?? null, token)
           : null;
       const items = result.items.map((row) =>
-        pageItem<Fields<T, K>>(row, locale, site.defaultLanguage ?? "en"),
+        pageItem<Fields<T, K>>(row, locale, language ?? "en"),
       );
       return nextPage({ ...result, items, nextCursor: next }, async () => {
         if (next !== null) return read(0, next);

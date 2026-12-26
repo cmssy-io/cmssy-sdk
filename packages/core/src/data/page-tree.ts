@@ -43,7 +43,12 @@ type BranchVariables = Pick<
   include2: boolean;
   include3: boolean;
 };
-type BranchResponse = { public: { page: Record<string, PageRows> } };
+type BranchResponse = {
+  public: {
+    siteConfig: { defaultLanguage: string } | null;
+    page: Record<string, PageRows>;
+  };
+};
 
 function branchesDocument(cursor: boolean) {
   return `query DeliveryTree${cursor ? "Cursor" : "Offset"}(
@@ -51,7 +56,7 @@ function branchesDocument(cursor: boolean) {
     $include2:Boolean!, $include3:Boolean!, $pageType:String, $limit:Int!, $locale:String,
     $sortBy:PageSortBy, $includeDrafts:Boolean!, $previewSecret:String
   ) {
-    public { page {
+    public { siteConfig { defaultLanguage } page {
       ${[0, 1, 2, 3]
         .map(
           (i) => `${i ? `branch${i}: ` : ""}byType(
@@ -82,7 +87,7 @@ type ReadWindow = (
   cursor: boolean,
   offset: number,
   after?: string,
-) => Promise<PageRows>;
+) => Promise<{ rows: PageRows; language?: string }>;
 
 function paginationError(reason: string): never {
   throw new CmssyError("PAGINATION_ERROR", "cmssy: " + reason);
@@ -122,7 +127,7 @@ export async function pageTree<F>(
   if (limit !== undefined) checkLimit("limit", limit, 1000);
   const cursor = pagination === "cursor";
   const request = runtime.bind(options);
-  const site = await runtime.identity(request);
+  let language: string | undefined;
   const vars = {
     locale,
     pageType: options.type,
@@ -132,8 +137,8 @@ export async function pageTree<F>(
     limit: Math.min(50, limit ?? maxNodes, maxNodes),
   };
 
-  function one(slug: string, offset = 0, after?: string) {
-    return read(
+  async function one(slug: string, offset = 0, after?: string) {
+    const window = await read(
       runtime,
       request,
       {
@@ -145,6 +150,8 @@ export async function pageTree<F>(
       offset,
       after,
     );
+    language ??= window.language;
+    return window.rows;
   }
 
   async function first(slugs: string[]) {
@@ -162,6 +169,7 @@ export async function pageTree<F>(
       },
       request,
     );
+    language ??= response.public.siteConfig?.defaultLanguage;
     return slugs.map(
       (_, i) => response.public.page[i ? "branch" + i : "byType"],
     );
@@ -248,7 +256,7 @@ export async function pageTree<F>(
           paths.add(route(row.fullSlug));
           const { displayName, seoTitle, seoDescription } = row;
           const node: PageTreeNode<F> = {
-            ...item(row, locale, site.defaultLanguage),
+            ...item(row, locale, language ?? "en"),
             translations: { displayName, seoTitle, seoDescription },
             children: [],
           };

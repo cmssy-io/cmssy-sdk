@@ -42,9 +42,10 @@ function client(
       cache: (init as RequestInit).cache,
     };
     calls.push(call);
-    const data = call.query.includes("siteConfig")
-      ? { siteConfig: { workspaceId: "demo", defaultLanguage: "en" } }
-      : { page: page(call) };
+    const data = {
+      siteConfig: { workspaceId: "demo", defaultLanguage: "en" },
+      page: page(call),
+    };
     return Response.json({ data: { public: data } });
   };
   return {
@@ -71,7 +72,7 @@ describe("page windows", () => {
       (id: string): FetchLike =>
       async (_url, init) => {
         const { query, variables } = JSON.parse(init.body);
-        if (query.includes("siteConfig"))
+        if (!query.includes("byType("))
           return Response.json({
             data: {
               public: {
@@ -242,7 +243,7 @@ describe("page windows", () => {
 });
 
 describe("navigation", () => {
-  it("batches sibling reads, follows cursors, and preserves editorial order, locale and raw translations", async () => {
+  it("batches sibling reads, follows cursors, asks for the site language in every read, and preserves editorial order, locale and raw translations", async () => {
     const { cms, calls } = client(({ variables }) => {
       if (variables.parentSlug === "/docs")
         return {
@@ -280,8 +281,9 @@ describe("navigation", () => {
         sortBy: "order_asc",
       });
       expect(read.cache).toBe("no-store");
+      expect(read.query).toContain("siteConfig { defaultLanguage }");
     }
-    expect(calls.filter((c) => c.query.includes("siteConfig"))).toHaveLength(1);
+    expect(calls).toHaveLength(reads.length);
   });
 
   it("checks a paginated legacy prefix twice, caps each request and omits cursor fields", async () => {
@@ -362,6 +364,108 @@ describe("navigation", () => {
   });
 });
 
+describe("the site's default language", () => {
+  const texts = {
+    displayName: { de: "Titel", pl: "Tytuł" },
+    seoTitle: { pl: "Tytuł SEO", de: "SEO-Titel" },
+    seoDescription: { pl: "Opis", en: "Description" },
+  };
+  const polish = { displayName: "Tytuł", seoTitle: "Tytuł SEO" };
+  const german = { displayName: "Titel", seoTitle: "SEO-Titel" };
+  const english = { seoDescription: "Description" };
+
+  function site(page: (variables: Record<string, unknown>) => unknown) {
+    const answers: { languages: (string | null)[] } = { languages: ["pl"] };
+    const fetch: FetchLike = async (_url, init) => {
+      const { variables } = JSON.parse(init.body);
+      const { languages } = answers;
+      const language = languages.length > 1 ? languages.shift() : languages[0];
+      const siteConfig = language
+        ? { workspaceId: "demo", defaultLanguage: language }
+        : null;
+      return Response.json({
+        data: { public: { siteConfig, page: page(variables) } },
+      });
+    };
+    const cms = createClient({ org: "acme", workspaceSlug: "knowledge", fetch });
+    return { cms, answers };
+  }
+  const titled = (ids: string[], total = ids.length) => ({
+    items: ids.map((id) => ({ ...row(id), ...texts })),
+    total,
+    hasMore: false,
+  });
+
+  it("resolves a list through the language its own response names, else English", async () => {
+    const { cms, answers } = site(() => ({ byType: titled(["a"]) }));
+    const first = async () =>
+      (await cms.pages.list({ parent: "/docs", locale: "fr" })).items[0];
+    expect(await first()).toMatchObject(polish);
+    answers.languages = ["de"];
+    expect(await first()).toMatchObject(german);
+    answers.languages = [null];
+    expect(await first()).toMatchObject(english);
+  });
+
+  it("resolves each later window through its own response", async () => {
+    const { cms, answers } = site(({ offset }) => ({
+      byType: { ...titled([String(offset)], 3), hasMore: Number(offset) < 2 },
+    }));
+    const first = await cms.pages.list({
+      parent: "/docs",
+      locale: "fr",
+      limit: 1,
+    });
+    expect(first.items[0]).toMatchObject(polish);
+    answers.languages = ["de"];
+    const second = await first.next();
+    expect(second?.items[0]).toMatchObject({ id: "1", ...german });
+    answers.languages = [null];
+    const third = await second?.next();
+    expect(third?.items[0]).toMatchObject({ id: "2", ...english });
+  });
+
+  it("resolves every item of an iteration through the response that carried it", async () => {
+    const { cms, answers } = site(({ offset }) => ({
+      byType: { ...titled([String(offset)], 2), hasMore: Number(offset) < 1 },
+    }));
+    answers.languages = ["pl", "de"];
+    const names: string[] = [];
+    for await (const item of cms.pages.iterate({
+      parent: "/docs",
+      locale: "fr",
+      limit: 1,
+    }))
+      names.push(item.displayName);
+    expect(names).toEqual(["Tytuł", "Titel"]);
+  });
+
+  it("resolves a tree through the language its response names, else English", async () => {
+    const { cms, answers } = site(() => ({ byType: titled(["a"]) }));
+    const first = async () =>
+      (await cms.pages.tree({ parent: "/docs", locale: "fr" }))[0];
+    expect(await first()).toMatchObject(polish);
+    answers.languages = ["de"];
+    expect(await first()).toMatchObject(german);
+    answers.languages = [null];
+    expect(await first()).toMatchObject(english);
+  });
+
+  it("resolves a whole tree through the language of its first response", async () => {
+    const { cms, answers } = site(({ parentSlug }) => ({
+      byType: titled(parentSlug === "/docs" ? ["a"] : ["a/leaf"]),
+    }));
+    answers.languages = ["pl", "de"];
+    const [node] = await cms.pages.tree({
+      parent: "/docs",
+      locale: "fr",
+      depth: 2,
+    });
+    expect(node).toMatchObject(polish);
+    expect(node?.children[0]).toMatchObject({ id: "a/leaf", ...polish });
+  });
+});
+
 describe("preview by ID", () => {
   const page = {
     id: "p",
@@ -401,14 +505,12 @@ describe("preview by ID", () => {
     );
     expect((await cms.pages.getById("p"))?.blocks[0]?.id).toBe("draft");
     expect((await cms.pages.getById("refused"))?.blocks[0]?.id).toBe("live");
-    const ids = calls.filter((c) => c.query.includes("getById("));
-    expect(ids).toHaveLength(2);
-    for (const call of ids) {
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.query).toContain("getById(");
       expect(call.variables.devPreview).toBe(true);
-      expect(call.headers).toMatchObject({
-        authorization: "Bearer cs_dev",
-        "x-workspace-id": "demo",
-      });
+      expect(call.headers).toMatchObject({ authorization: "Bearer cs_dev" });
+      expect(call.headers).not.toHaveProperty("x-workspace-id");
       expect(call.cache).toBe("no-store");
     }
   });

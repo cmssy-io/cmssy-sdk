@@ -293,7 +293,7 @@ describe("delivery client", () => {
         expect(new Headers(calls[0]?.headers).has("authorization")).toBe(false);
         const headers = new Headers(calls[1]?.headers);
         expect(headers.get("authorization")).toBe(dev ? "Bearer cs_dev" : null);
-        expect(headers.get("x-workspace-id")).toBe(dev ? "demo" : null);
+        expect(headers.has("x-workspace-id")).toBe(false);
         if (dev) expect(calls[1]?.cache).toBe("no-store");
       } finally {
         vi.unstubAllEnvs();
@@ -441,10 +441,10 @@ describe("delivery client", () => {
     expect(data.public.siteConfig.workspaceId).toBe("demo");
     expect(calls).toHaveLength(1);
   });
-  it("uses the workspace language across page reads and skips count for findOne", async () => {
+  it("looks the workspace up once across a caller's scoped reads and skips count for findOne", async () => {
     const { cms, calls } = fixture();
-    await cms.pages.list({ parent: "blog" });
-    await cms.pages.list({ parent: "news" });
+    await cms.graphql.query(scoped, { offset: 0 });
+    await cms.graphql.query(scoped, { offset: 1 });
     await cms.records.findOne("person");
     expect(calls.filter((c) => c.query.includes("siteConfig("))).toHaveLength(
       1,

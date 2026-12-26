@@ -359,7 +359,7 @@ describe("site rendering", () => {
   });
 
   it.each([false, true])(
-    "reads workspace-scoped dev overlays without caching (draft %s)",
+    "reads dev overlays without caching or a workspace header (draft %s)",
     async (preview) => {
       vi.stubEnv("NODE_ENV", "development");
       const { options, calls } = fixture();
@@ -369,19 +369,18 @@ describe("site rendering", () => {
       }).resolve({ path: ["pl", "about"], preview });
       expect(route?.page.blocks[0]?.id).toBe("overlay");
       expect(route?.locale).toBe("pl");
-      expect(calls.filter((call) => call.variables.devPreview)).toMatchObject([
+      const overlays = calls.filter((call) => call.variables.devPreview);
+      expect(overlays).toMatchObject([
         {
           variables: {
             slug: "/about",
             previewSecret: preview ? "local" : null,
           },
-          headers: {
-            authorization: "Bearer cs_developer",
-            "x-workspace-id": "demo",
-          },
+          headers: { authorization: "Bearer cs_developer" },
           cache: "no-store",
         },
       ]);
+      expect(overlays[0]?.headers).not.toHaveProperty("x-workspace-id");
       expect(
         calls.filter((c) => c.headers.authorization === "Bearer cs_developer"),
       ).toHaveLength(1);

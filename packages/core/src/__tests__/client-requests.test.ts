@@ -1,5 +1,5 @@
 import { getOperationAST, parse, visit } from "graphql";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient, type Client, type FetchLike } from "../index";
 
 interface Sent {
@@ -39,7 +39,13 @@ const record = {
   variantCount: 0,
   variants: [],
 };
-const page = { id: "page", slug: "/about", blocks: [], publishedBlocks: [] };
+const page = {
+  id: "page",
+  slug: "/about",
+  blocks: [],
+  publishedBlocks: [],
+  devPreviewApplied: true,
+};
 const catalog = { items: [], total: 0, hasMore: false };
 const cart = { id: "cart" };
 
@@ -94,13 +100,14 @@ function recorder() {
   return { sent, fetch };
 }
 
-function shop() {
+function shop(devToken?: string) {
   const { sent, fetch } = recorder();
   const cms = createClient({
     org: "acme",
     workspaceSlug: "shop",
     channel: "retail",
     fetch,
+    devToken,
   });
   return { sent, cms };
 }
@@ -241,9 +248,6 @@ const methods: Array<[string, Call, string[]]> = [
     (cms) => cms.commerce.orders.get({ orderId: "order", accessToken: "t" }),
     ["CommerceOrderByToken"],
   ],
-];
-
-const walks: Array<[string, Call, string[]]> = [
   [
     "pages.list",
     (cms) => cms.pages.list({ parent: "/docs" }),
@@ -276,27 +280,70 @@ const walks: Array<[string, Call, string[]]> = [
   ],
 ];
 
+const overlays: Array<[string, Call, string[]]> = [
+  ["pages.get", (cms) => cms.pages.get("/about"), ["PublicPage"]],
+  [
+    "pages.getById",
+    (cms) => cms.pages.getById("page"),
+    ["PublicPageByIdPreview"],
+  ],
+];
+
+async function sendsNoIdentifier(call: Call, expected: string[], devToken?: string) {
+  const { cms, sent } = shop(devToken);
+  await call(cms);
+  expect(sent.map((request) => request.name)).toEqual(expected);
+  expect(sent.flatMap(workspaceIdentifiers)).toEqual([]);
+  return sent;
+}
+
+async function sendsOnlyItsOwnReads(
+  call: Call,
+  expected: string[],
+  devToken?: string,
+) {
+  const parent = shop(devToken);
+  const request = recorder();
+  await call(parent.cms.with({ fetch: request.fetch }));
+  expect(request.sent.map((sent) => sent.name)).toEqual(expected);
+  expect(parent.sent).toEqual([]);
+  return request.sent;
+}
+
 describe("what a v20 client sends for its own resource methods", () => {
-  it.each([...methods, ...walks])(
+  it.each(methods)(
     "%s names no workspace in a variable, an argument, an input or a header",
     async (_name, call, expected) => {
-      const { cms, sent } = shop();
-      await call(cms);
-      expect(
-        sent.map((request) => request.name).filter((name) => name !== "PublicSiteConfig"),
-      ).toEqual(expected);
-      expect(sent.flatMap(workspaceIdentifiers)).toEqual([]);
+      await sendsNoIdentifier(call, expected);
     },
   );
 
   it.each(methods)(
     "%s on a client derived for one request sends its own reads and no lookup",
     async (_name, call, expected) => {
-      const parent = shop();
-      const request = recorder();
-      await call(parent.cms.with({ fetch: request.fetch }));
-      expect(request.sent.map((sent) => sent.name)).toEqual(expected);
-      expect(parent.sent).toEqual([]);
+      await sendsOnlyItsOwnReads(call, expected);
     },
   );
+
+  describe("with a dev token in development", () => {
+    beforeEach(() => void vi.stubEnv("NODE_ENV", "development"));
+    afterEach(() => void vi.unstubAllEnvs());
+
+    it.each(overlays)(
+      "%s authorizes the overlay and names no workspace",
+      async (_name, call, expected) => {
+        const [read] = await sendsNoIdentifier(call, expected, "cs_dev");
+        expect(read?.headers.get("authorization")).toBe("Bearer cs_dev");
+        expect(read?.variables.devPreview).toBe(true);
+      },
+    );
+
+    it.each(overlays)(
+      "%s on a client derived for one request sends its own read and no lookup",
+      async (_name, call, expected) => {
+        const [read] = await sendsOnlyItsOwnReads(call, expected, "cs_dev");
+        expect(read?.headers.get("authorization")).toBe("Bearer cs_dev");
+      },
+    );
+  });
 });
