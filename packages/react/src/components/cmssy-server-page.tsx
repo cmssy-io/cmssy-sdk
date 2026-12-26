@@ -64,7 +64,7 @@ export async function CmssyServerPage({
     defaultLocale,
     context,
     enabledLocales,
-    { schemas: blocksToSchemas(blocks), config, workspaceId: workspace?.id },
+    { schemas: blocksToSchemas(blocks), config },
   );
 
   return (

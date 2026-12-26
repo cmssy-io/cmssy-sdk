@@ -26,14 +26,15 @@ its organization**.
 > other code changes are needed - the fetch helpers build the path for you.
 
 The org-scoped route identifies the workspace, so a request needs no
-`workspaceId`. Since 20.4.0 the resource methods of `createClient` send none,
-and a custom document can leave the variable and its argument out. Resource
+`workspaceId`. Since 20.9.0 no read of the SDK sends one or looks it up, and a
+custom document can leave the variable and its argument out. Resource
 methods supply the variables they need. For custom documents, pass
 `workspaceSlug` when the query declares it. `cms.graphql.query` still resolves a
-declared `$workspaceId` and sets the matching `x-workspace-id` header. In
-development it warns once per operation that declares it, except for the
-operations the SDK exports or `cmssy types` writes. The lower-level
-`createCmssyClient` does the same through `queryScoped`.
+declared `$workspaceId`, at the cost of one more request, and sets the matching
+`x-workspace-id` header. In development it warns once per operation that
+declares it, except for the operations the SDK exports or `cmssy types` writes.
+The lower-level `createCmssyClient` does the same through `queryScoped`. Both
+stop filling it in [v21](./support.md#leaving-in-v21).
 
 A storefront can set `channel` on the client for operations that declare
 `$channel`. See [sales channels](../auth/member-auth.md#sales-channels).

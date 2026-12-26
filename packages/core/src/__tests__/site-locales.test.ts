@@ -2,12 +2,13 @@ import { describe, it, expect, vi } from "vitest";
 import {
   localesFromSiteConfig,
   resolveSiteLocales,
+  resolveSiteSettings,
   resolveCmssyLocale,
   splitLocaleFromPath,
   type CmssySiteLocales,
 } from "../data/site-locales";
 import { createCmssyClient } from "../data/client";
-import { FORM_QUERY } from "../data/queries";
+import { MODEL_RECORDS_QUERY } from "../data/queries";
 
 describe("localesFromSiteConfig", () => {
   it("maps the workspace languages", () => {
@@ -224,8 +225,8 @@ describe("the site-config read a render already pays for (CMS-1618)", () => {
 
     await resolveSiteLocales(config, { fetch });
     await createCmssyClient(config).queryScoped(
-      FORM_QUERY,
-      { formId: "f1" },
+      MODEL_RECORDS_QUERY,
+      { modelSlug: "posts" },
       { fetch },
     );
 
@@ -233,5 +234,45 @@ describe("the site-config read a render already pays for (CMS-1618)", () => {
       siteConfigCalls,
       "Astro and Remix already fetch the site config for the locales; the workspace id in that answer is what queryScoped would otherwise fetch again.",
     ).toBe(1);
+  });
+});
+
+describe("resolveSiteSettings", () => {
+  const settings = (siteConfig: unknown) =>
+    vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { public: { siteConfig } } }),
+    }));
+
+  it("answers the languages and the workspace id from one read", async () => {
+    const config = { apiUrl: "https://api.test", org: "acme", workspaceSlug: "one-read" };
+    const fetch = settings({
+      id: "sc",
+      workspaceId: "w-one",
+      defaultLanguage: "pl",
+      enabledLanguages: ["pl", "en"],
+    });
+    const expected = {
+      siteLocales: { defaultLocale: "pl", locales: ["pl", "en"] },
+      workspaceId: "w-one",
+    };
+
+    expect(await resolveSiteSettings(config, { fetch })).toEqual(expected);
+    expect(await resolveSiteSettings(config, { fetch })).toEqual(expected);
+    expect(await resolveSiteLocales(config, { fetch })).toEqual(expected.siteLocales);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("names no workspace when the read fails", async () => {
+    const config = { apiUrl: "https://api.test", org: "acme", workspaceSlug: "down" };
+    const fetch = vi.fn(async () => {
+      throw new Error("network down");
+    });
+
+    expect(await resolveSiteSettings(config, { fetch, retry: false })).toEqual({
+      siteLocales: { defaultLocale: "en", locales: ["en"] },
+      workspaceId: undefined,
+    });
   });
 });

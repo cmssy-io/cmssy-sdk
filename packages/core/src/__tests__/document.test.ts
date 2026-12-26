@@ -1,19 +1,24 @@
 import { parse, print } from "graphql";
 import { describe, expect, it } from "vitest";
 
-import { RECORDS_BY_IDS_QUERY } from "../data/block-content";
-import { BUYER_PRICES_QUERY } from "../data/buyer-prices";
-import {
-  COMMERCE_BUYER_PRICES_QUERY,
-  COMMERCE_PUBLIC_PRICES_QUERY,
-} from "../data/commerce";
-import { documentText, withoutWorkspaceId } from "../data/document";
-import { PUBLIC_PRICES_QUERY } from "../data/public-prices";
-import { MODEL_RECORDS_QUERY } from "../data/queries";
 import {
   DELIVERY_RECORDS_BY_IDS_QUERY,
-  DELIVERY_RECORDS_QUERY,
-} from "../data/resource-records";
+  RECORDS_BY_IDS_QUERY,
+} from "../data/block-content";
+import {
+  BUYER_CATALOG_PRICES_QUERY,
+  BUYER_PRICES_QUERY,
+  DELIVERY_BUYER_CATALOG_PRICES_QUERY,
+  DELIVERY_BUYER_PRICES_QUERY,
+} from "../data/buyer-prices";
+import { documentText, withoutWorkspaceId } from "../data/document";
+import {
+  DELIVERY_PUBLIC_CATALOG_PRICES_QUERY,
+  DELIVERY_PUBLIC_PRICES_QUERY,
+  PUBLIC_CATALOG_PRICES_QUERY,
+  PUBLIC_PRICES_QUERY,
+} from "../data/public-prices";
+import { DELIVERY_RECORDS_QUERY, MODEL_RECORDS_QUERY } from "../data/queries";
 
 function inlined(source: string): unknown {
   return JSON.parse(JSON.stringify(parse(source)));
@@ -109,13 +114,25 @@ const DERIVED: Array<[string, string, string, [string, string]]> = [
   [
     "PublicPrices",
     PUBLIC_PRICES_QUERY,
-    COMMERCE_PUBLIC_PRICES_QUERY,
+    DELIVERY_PUBLIC_PRICES_QUERY,
     ["  $workspaceId: String!\n", "        workspaceId: $workspaceId\n"],
   ],
   [
     "BuyerPrices",
     BUYER_PRICES_QUERY,
-    COMMERCE_BUYER_PRICES_QUERY,
+    DELIVERY_BUYER_PRICES_QUERY,
+    ["  $workspaceId: ID!\n", "      workspaceId: $workspaceId\n"],
+  ],
+  [
+    "PublicCatalogPrices",
+    PUBLIC_CATALOG_PRICES_QUERY,
+    DELIVERY_PUBLIC_CATALOG_PRICES_QUERY,
+    ["  $workspaceId: String!\n", "        workspaceId: $workspaceId\n"],
+  ],
+  [
+    "BuyerCatalogPrices",
+    BUYER_CATALOG_PRICES_QUERY,
+    DELIVERY_BUYER_CATALOG_PRICES_QUERY,
     ["  $workspaceId: ID!\n", "      workspaceId: $workspaceId\n"],
   ],
 ];

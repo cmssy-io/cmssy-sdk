@@ -15,6 +15,7 @@ export interface QueryScopedOptions extends Omit<
   GraphqlRequestOptions,
   "public"
 > {
+  /** @deprecated The delivery route names the workspace, so leave it out. Removed in v21. */
   workspaceId?: string;
 }
 
@@ -43,6 +44,7 @@ export interface CmssyClient {
     document: CmssyOperationInput<Result, Variables>,
     ...rest: VariablesParameter<ScopedVariables<Variables>, QueryScopedOptions>
   ): Promise<Result>;
+  /** @deprecated The delivery route names the workspace, so no request needs the id. `cms.site.settings()` returns it. Removed in v21. */
   resolveWorkspaceId(options?: GraphqlRequestOptions): Promise<string>;
 }
 
@@ -79,12 +81,15 @@ export function createCmssyClient(input: CmssyClientConfig): CmssyClient {
     const declared = declaresWorkspaceId(document);
     if (declared) warnWorkspaceIdDeclared(document);
     const { workspaceId: provided, headers, ...rest } = options;
+    const unfilled =
+      declared &&
+      (variables.workspaceId === undefined || variables.workspaceId === null);
     const workspaceId =
-      provided ?? (await resolveWorkspaceId({ ...rest, headers }));
-    const hasWorkspaceId =
-      variables.workspaceId !== undefined && variables.workspaceId !== null;
-    const scopedVariables =
-      declared && !hasWorkspaceId ? { ...variables, workspaceId } : variables;
+      provided ??
+      (unfilled ? await resolveWorkspaceId({ ...rest, headers }) : undefined);
+    const scopedVariables = unfilled
+      ? { ...variables, workspaceId }
+      : variables;
     return graphqlRequest<T>(
       config,
       document,
@@ -92,7 +97,10 @@ export function createCmssyClient(input: CmssyClientConfig): CmssyClient {
       {
         ...rest,
         public: true,
-        headers: { ...headers, "x-workspace-id": workspaceId },
+        headers:
+          workspaceId === undefined
+            ? headers
+            : { ...headers, "x-workspace-id": workspaceId },
       },
       "graphql operation",
     );

@@ -1,8 +1,6 @@
 import {
-  BUYER_PRICES_QUERY,
   CMSSY_BUYER_PRICES_MAX_ITEMS,
-  type BuyerPricesResult,
-  type BuyerPricesVariables,
+  DELIVERY_BUYER_PRICES_QUERY,
   type CmssyPriceQueryItem,
 } from "./buyer-prices";
 import { createCart } from "./commerce-cart";
@@ -13,12 +11,9 @@ import {
   type DeliveryRuntime,
   type RequestOptions,
 } from "./delivery-runtime";
-import { typedOperation, withoutWorkspaceId } from "./document";
 import {
   CMSSY_PUBLIC_PRICES_MAX_ITEMS,
-  PUBLIC_PRICES_QUERY,
-  type PublicPricesResult,
-  type PublicPricesVariables,
+  DELIVERY_PUBLIC_PRICES_QUERY,
 } from "./public-prices";
 
 import type { DefaultModels } from "./resource-records";
@@ -67,16 +62,6 @@ export interface CmssyBuyerPricesOptions extends RequestOptions {
   accessToken: string;
 }
 
-export const COMMERCE_PUBLIC_PRICES_QUERY = typedOperation<
-  PublicPricesResult,
-  Omit<PublicPricesVariables, "workspaceId">
->(withoutWorkspaceId(PUBLIC_PRICES_QUERY));
-
-export const COMMERCE_BUYER_PRICES_QUERY = typedOperation<
-  BuyerPricesResult,
-  Omit<BuyerPricesVariables, "workspaceId">
->(withoutWorkspaceId(BUYER_PRICES_QUERY));
-
 function priceItems(items: readonly CmssyPriceQueryItem[], limit: number) {
   if (items.length > limit) {
     throw new CmssyError(
@@ -107,7 +92,7 @@ export function createCommerce<Models = DefaultModels>(
           );
         }
         const result = await runtime.execute(
-          COMMERCE_PUBLIC_PRICES_QUERY,
+          DELIVERY_PUBLIC_PRICES_QUERY,
           {
             items: priceItems(items, CMSSY_PUBLIC_PRICES_MAX_ITEMS),
             channel: channel.trim(),
@@ -134,7 +119,7 @@ export function createCommerce<Models = DefaultModels>(
         }
         if (!items.length) return [];
         const result = await runtime.execute(
-          COMMERCE_BUYER_PRICES_QUERY,
+          DELIVERY_BUYER_PRICES_QUERY,
           {
             items: priceItems(items, CMSSY_BUYER_PRICES_MAX_ITEMS),
             channel: channel?.trim(),

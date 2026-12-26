@@ -1,13 +1,17 @@
-import { RECORDS_BY_IDS_QUERY, type RecordsByIdsResult, type RecordsByIdsVariables } from "./block-content";
+import {
+  DELIVERY_RECORDS_BY_IDS_QUERY,
+  type RecordsByIdsResult,
+  type RecordsByIdsVariables,
+} from "./block-content";
 import {
   bindList,
   CmssyError,
   type DeliveryRuntime,
   type RequestOptions,
 } from "./delivery-runtime";
-import { typedOperation, withoutWorkspaceId } from "./document";
+import { typedOperation } from "./document";
 import {
-  MODEL_RECORDS_QUERY,
+  DELIVERY_RECORDS_QUERY,
   type CmssyModelRecord,
   type ModelRecordsVariables,
   type ModelRecordsResult,
@@ -90,16 +94,6 @@ interface Identity {
   slug: string;
   productRoles: { price: string } | null;
 }
-
-export const DELIVERY_RECORDS_QUERY = typedOperation<
-  ModelRecordsResult,
-  Omit<ModelRecordsVariables, "workspaceId">
->(withoutWorkspaceId(MODEL_RECORDS_QUERY));
-
-export const DELIVERY_RECORDS_BY_IDS_QUERY = typedOperation<
-  RecordsByIdsResult,
-  Omit<RecordsByIdsVariables, "workspaceId">
->(withoutWorkspaceId(RECORDS_BY_IDS_QUERY));
 
 export const SINGLE_RECORD_QUERY = typedOperation<
   { public: { model: { records: { items: CmssyModelRecord[] } } } },

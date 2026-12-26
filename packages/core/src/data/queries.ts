@@ -1,5 +1,5 @@
 import { brandingFieldNames } from "@cmssy/types";
-import { typedOperation } from "./document";
+import { typedOperation, withoutWorkspaceId } from "./document";
 import type {
   CmssyBranding,
   CmssySiteConfig,
@@ -116,6 +116,11 @@ export const MODEL_RECORDS_QUERY = typedOperation<
     }
   }
 }`);
+
+export const DELIVERY_RECORDS_QUERY = typedOperation<
+  ModelRecordsResult,
+  Omit<ModelRecordsVariables, "workspaceId">
+>(withoutWorkspaceId(MODEL_RECORDS_QUERY));
 
 export interface FormVariables {
   formId: string;

@@ -12,9 +12,15 @@ export type { CmssySiteLocales };
 const TTL_MS = 60_000;
 const FAILURE_TTL_MS = 5_000;
 const MAX_ENTRIES = 64;
+
+interface SiteSettings {
+  siteLocales: CmssySiteLocales;
+  workspaceId: string | undefined;
+}
+
 const cache = new Map<
   string,
-  { value: CmssySiteLocales | null; expires: number }
+  { value: SiteSettings | null; expires: number }
 >();
 
 export function localesFromSiteConfig(
@@ -31,16 +37,16 @@ export function localesFromSiteConfig(
   };
 }
 
-async function loadSiteLocales(
+async function loadSiteSettings(
   config: CmssyClientConfig,
   options?: GraphqlRequestOptions,
-): Promise<CmssySiteLocales | null> {
+): Promise<SiteSettings | null> {
   const key = `${resolveApiUrl(config.apiUrl)}::${config.org}::${config.workspaceSlug}`;
   const cached = cache.get(key);
   if (cached && cached.expires > Date.now()) return cached.value;
   cache.delete(key);
 
-  let value: CmssySiteLocales | null;
+  let value: SiteSettings | null;
   try {
     const { commit } = beginWorkspaceIdLookup(config);
     const data = await graphqlRequest(
@@ -52,7 +58,10 @@ async function loadSiteLocales(
     );
     const siteConfig = data.public?.siteConfig ?? null;
     if (siteConfig?.workspaceId) commit(siteConfig.workspaceId);
-    value = localesFromSiteConfig(siteConfig);
+    value = {
+      siteLocales: localesFromSiteConfig(siteConfig),
+      workspaceId: siteConfig?.workspaceId || undefined,
+    };
   } catch {
     value = null;
   }
@@ -65,16 +74,23 @@ async function loadSiteLocales(
   return value;
 }
 
+export async function resolveSiteSettings(
+  config: CmssyClientConfig,
+  options?: GraphqlRequestOptions,
+): Promise<SiteSettings> {
+  return (
+    (await loadSiteSettings(config, options)) ?? {
+      siteLocales: { defaultLocale: "en", locales: ["en"] },
+      workspaceId: undefined,
+    }
+  );
+}
+
 export async function resolveSiteLocales(
   config: CmssyClientConfig,
   options?: GraphqlRequestOptions,
 ): Promise<CmssySiteLocales> {
-  return (
-    (await loadSiteLocales(config, options)) ?? {
-      defaultLocale: "en",
-      locales: ["en"],
-    }
-  );
+  return (await resolveSiteSettings(config, options)).siteLocales;
 }
 
 export async function resolveCmssyLocale(
@@ -82,9 +98,9 @@ export async function resolveCmssyLocale(
   path: string[] | undefined,
   options?: GraphqlRequestOptions,
 ): Promise<string | undefined> {
-  const siteLocales = await loadSiteLocales(config, options);
-  if (!siteLocales) return undefined;
-  return splitLocaleFromPath(path, siteLocales).locale;
+  const settings = await loadSiteSettings(config, options);
+  if (!settings) return undefined;
+  return splitLocaleFromPath(path, settings.siteLocales).locale;
 }
 
 export function splitLocaleFromPath(

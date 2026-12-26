@@ -22,6 +22,7 @@ export interface ResolvedBlock {
 export interface ResolveBlocksOptions {
   schemas?: BlockSchemaMap;
   config?: CmssyClientConfig;
+  /** @deprecated The delivery route names the workspace, so leave it out. Removed in v21. */
   workspaceId?: string;
   previewSecret?: string;
   requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry" | "signal">;

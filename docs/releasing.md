@@ -57,6 +57,15 @@ see. Before a major is merged to `main`:
 3. In cmssy, replace the frozen operations of the previous major that
    `apps/backend/src/graphql/delivery-support.test.ts` reads with those of the
    last minor before the new major.
+4. Remove everything whose `@deprecated` tag names the new major, and what
+   `GONE_IN` in `packages/core/src/__tests__/next-major.test.ts` lists for it.
+   That test fails on a version that still ships them, so the major is not
+   published before they are gone. Move the "Leaving in" list of
+   `docs/reference/support.md` into the migration guide.
+
+Every `@deprecated` tag ends with the major it is removed in: `Removed in v21.`
+The same test fails on a tag without one. Something that must leave but has no
+tag, such as a variable in an exported document, goes into `GONE_IN`.
 
 ## Release a critical fix for the previous major
 

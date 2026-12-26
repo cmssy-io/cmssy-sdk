@@ -84,6 +84,7 @@ export interface FetchPageOptions {
   previewSecret?: string;
   devPreview?: boolean;
   devToken?: string;
+  /** @deprecated The delivery route names the workspace, so leave it out. Removed in v21. */
   workspaceId?: string;
   fetch?: FetchLike;
   signal?: AbortSignal;

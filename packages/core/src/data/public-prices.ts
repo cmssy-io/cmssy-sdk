@@ -5,9 +5,10 @@ import type {
   CmssyPriceDisplayMode,
   CmssyPriceQueryItem,
 } from "./buyer-prices";
-import { typedOperation } from "./document";
+import { typedOperation, withoutWorkspaceId } from "./document";
 import { graphqlRequest } from "./graphql-request";
 import type { RetryOption } from "./http";
+import { scopedRequest } from "./workspace-scope";
 
 export const CMSSY_PUBLIC_PRICES_MAX_ITEMS = 50;
 
@@ -253,8 +254,19 @@ export const PUBLIC_CATALOG_PRICES_QUERY = typedOperation<
   }
 }`);
 
+export const DELIVERY_PUBLIC_PRICES_QUERY = typedOperation<
+  PublicPricesResult,
+  Omit<PublicPricesVariables, "workspaceId">
+>(withoutWorkspaceId(PUBLIC_PRICES_QUERY));
+
+export const DELIVERY_PUBLIC_CATALOG_PRICES_QUERY = typedOperation<
+  PublicCatalogPricesResult,
+  Omit<PublicCatalogPricesVariables, "workspaceId">
+>(withoutWorkspaceId(PUBLIC_CATALOG_PRICES_QUERY));
+
 export interface GetPublicPricesOptions {
-  workspaceId: string;
+  /** @deprecated The delivery route names the workspace, so leave it out. Removed in v21. */
+  workspaceId?: string;
   channel?: string;
   locale?: string | null;
   previewSecret?: string;
@@ -280,7 +292,7 @@ function requireChannel(
 export async function getPublicPrices(
   config: CmssyClientConfig,
   items: readonly CmssyPriceQueryItem[],
-  options: GetPublicPricesOptions,
+  options: GetPublicPricesOptions = {},
 ): Promise<CmssyPublicPriceResult> {
   const channel = requireChannel(config, options, "getPublicPrices");
   if (items.length > CMSSY_PUBLIC_PRICES_MAX_ITEMS) {
@@ -288,11 +300,16 @@ export async function getPublicPrices(
       `cmssy: getPublicPrices takes at most ${CMSSY_PUBLIC_PRICES_MAX_ITEMS} items, got ${items.length} - split the request`,
     );
   }
+  const scope = scopedRequest(
+    options.workspaceId,
+    PUBLIC_PRICES_QUERY,
+    DELIVERY_PUBLIC_PRICES_QUERY,
+  );
   const data = await graphqlRequest(
     config,
-    PUBLIC_PRICES_QUERY,
+    scope.document,
     {
-      workspaceId: options.workspaceId,
+      ...scope.variables,
       channel,
       items: items.map(({ recordId, variantKey }) =>
         variantKey ? { recordId, variantKey } : { recordId },
@@ -307,7 +324,7 @@ export async function getPublicPrices(
       fetch: options.fetch,
       signal: options.signal,
       retry: options.retry,
-      headers: { "x-workspace-id": options.workspaceId },
+      headers: scope.headers,
     },
     "channel prices",
   );
@@ -322,15 +339,20 @@ export type GetPublicCatalogPricesQuery = Omit<
 export async function getPublicCatalogPrices(
   config: CmssyClientConfig,
   query: GetPublicCatalogPricesQuery,
-  options: Omit<GetPublicPricesOptions, "locale">,
+  options: Omit<GetPublicPricesOptions, "locale"> = {},
 ): Promise<CmssyPublicCatalogPage> {
   const channel = requireChannel(config, options, "getPublicCatalogPrices");
+  const scope = scopedRequest(
+    options.workspaceId,
+    PUBLIC_CATALOG_PRICES_QUERY,
+    DELIVERY_PUBLIC_CATALOG_PRICES_QUERY,
+  );
   const data = await graphqlRequest(
     config,
-    PUBLIC_CATALOG_PRICES_QUERY,
+    scope.document,
     {
       ...query,
-      workspaceId: options.workspaceId,
+      ...scope.variables,
       channel,
       ...(options.previewSecret
         ? { previewSecret: options.previewSecret }
@@ -341,7 +363,7 @@ export async function getPublicCatalogPrices(
       fetch: options.fetch,
       signal: options.signal,
       retry: options.retry,
-      headers: { "x-workspace-id": options.workspaceId },
+      headers: scope.headers,
     },
     "channel catalogue prices",
   );

@@ -4,9 +4,10 @@ import {
   type CmssyTaxTreatmentKind,
 } from "@cmssy/types";
 import type { CmssyClientConfig, FetchLike } from "../content/content-client";
-import { typedOperation } from "./document";
+import { typedOperation, withoutWorkspaceId } from "./document";
 import { graphqlRequest } from "./graphql-request";
 import type { RetryOption } from "./http";
+import { scopedRequest } from "./workspace-scope";
 
 export const CMSSY_BUYER_PRICES_MAX_ITEMS = 100;
 
@@ -137,8 +138,14 @@ export const BUYER_PRICES_QUERY = typedOperation<
   }
 }`);
 
+export const DELIVERY_BUYER_PRICES_QUERY = typedOperation<
+  BuyerPricesResult,
+  Omit<BuyerPricesVariables, "workspaceId">
+>(withoutWorkspaceId(BUYER_PRICES_QUERY));
+
 export interface GetBuyerPricesOptions {
-  workspaceId: string;
+  /** @deprecated The delivery route names the workspace, so leave it out. Removed in v21. */
+  workspaceId?: string;
   accessToken: string;
   channel?: string | null;
   previewSecret?: string;
@@ -163,11 +170,16 @@ export async function getBuyerPrices(
       "cmssy: getBuyerPrices needs the signed-in member's accessToken - an anonymous visitor reads the catalogue price",
     );
   }
+  const scope = scopedRequest(
+    options.workspaceId,
+    BUYER_PRICES_QUERY,
+    DELIVERY_BUYER_PRICES_QUERY,
+  );
   const data = await graphqlRequest(
     config,
-    BUYER_PRICES_QUERY,
+    scope.document,
     {
-      workspaceId: options.workspaceId,
+      ...scope.variables,
       items: items.map(({ recordId, variantKey }) =>
         variantKey ? { recordId, variantKey } : { recordId },
       ),
@@ -180,7 +192,7 @@ export async function getBuyerPrices(
       signal: options.signal,
       retry: options.retry,
       headers: {
-        "x-workspace-id": options.workspaceId,
+        ...scope.headers,
         authorization: `Bearer ${options.accessToken}`,
       },
     },
@@ -321,6 +333,11 @@ export const BUYER_CATALOG_PRICES_QUERY = typedOperation<
   }
 }`);
 
+export const DELIVERY_BUYER_CATALOG_PRICES_QUERY = typedOperation<
+  BuyerCatalogPricesResult,
+  Omit<BuyerCatalogPricesVariables, "workspaceId">
+>(withoutWorkspaceId(BUYER_CATALOG_PRICES_QUERY));
+
 export type GetBuyerCatalogPricesQuery = Omit<
   BuyerCatalogPricesVariables,
   "workspaceId" | "channel" | "previewSecret"
@@ -336,12 +353,17 @@ export async function getBuyerCatalogPrices(
       "cmssy: getBuyerCatalogPrices needs the signed-in member's accessToken - an anonymous visitor reads the catalogue",
     );
   }
+  const scope = scopedRequest(
+    options.workspaceId,
+    BUYER_CATALOG_PRICES_QUERY,
+    DELIVERY_BUYER_CATALOG_PRICES_QUERY,
+  );
   const data = await graphqlRequest(
     config,
-    BUYER_CATALOG_PRICES_QUERY,
+    scope.document,
     {
       ...query,
-      workspaceId: options.workspaceId,
+      ...scope.variables,
       ...channelVariable(options.channel),
       ...previewSecretVariable(options.previewSecret),
     },
@@ -351,7 +373,7 @@ export async function getBuyerCatalogPrices(
       signal: options.signal,
       retry: options.retry,
       headers: {
-        "x-workspace-id": options.workspaceId,
+        ...scope.headers,
         authorization: `Bearer ${options.accessToken}`,
       },
     },

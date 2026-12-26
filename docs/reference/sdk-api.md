@@ -166,6 +166,7 @@ interface CmssyClient {
     document: CmssyOperationInput<Result, Variables>,
     ...rest: VariablesParameter<ScopedVariables<Variables>, QueryScopedOptions>
   ): Promise<Result>;
+  /** @deprecated Removed in v21. */
   resolveWorkspaceId(options?): Promise<string>;
 }
 ```
@@ -181,7 +182,8 @@ still works there exactly as before.
 declares a variable you must supply, and optional when it does not -
 `client.query(FormDocument)` on a document with `$formId: ID!` is a build error,
 while a document whose only variable is `$workspaceId` needs no argument at all
-because `queryScoped` injects it. `ScopedVariables` lets you pass `workspaceId`
+because `queryScoped` looks it up and injects it. A document that does not
+declare it is sent as it is, with no lookup. `ScopedVariables` lets you pass `workspaceId`
 yourself on the documents that declare it; on a document that does not, passing
 it is a build error rather than an undeclared variable on the wire.
 
@@ -470,7 +472,7 @@ satisfy as they come. All from `@cmssy/core`.
 
 ### Buyer prices
 
-`await getBuyerPrices(config, items, { workspaceId, accessToken, channel?, previewSecret?, fetch?, signal?, retry? })`
+`await getBuyerPrices(config, items, { accessToken, channel?, previewSecret?, fetch?, signal?, retry? })`
 reads the signed-in member's prices - `account.prices` on the delivery route,
 with the member's token. `items` is up to `CMSSY_BUYER_PRICES_MAX_ITEMS` (100)
 `CmssyPriceQueryItem`s - `{ recordId, variantKey? }`; an empty list sends
@@ -495,7 +497,7 @@ secret as `previewSecret` to price it for the member in a preview.
 sellerCountry, shipToCountry }`), the treatment the listed prices were taxed
 under. See [Reverse charge and VAT exemptions](../auth/member-auth.md#reverse-charge-and-vat-exemptions).
 
-`await getPublicPrices(config, items, { workspaceId, channel?, locale?, previewSecret?, fetch?, signal?, retry? })`
+`await getPublicPrices(config, items, { channel?, locale?, previewSecret?, fetch?, signal?, retry? })`
 reads a sales channel's prices for an anonymous visitor - `public.pricing.prices`,
 no member token, cacheable. `items` is up to `CMSSY_PUBLIC_PRICES_MAX_ITEMS`
 (50); the channel comes from the options, else the config, and a missing one

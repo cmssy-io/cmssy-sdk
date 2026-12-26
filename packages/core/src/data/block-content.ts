@@ -2,8 +2,8 @@ import type { CmssyModelRecord, FieldDefinition, PageRef } from "@cmssy/types";
 import type { CmssyClientConfig } from "../content/content-client";
 import { createCmssyClient } from "./client";
 import type { QueryScopedOptions } from "./client";
-import { typedOperation } from "./document";
-import { MODEL_RECORDS_QUERY, type CmssyRecordSort } from "./queries";
+import { typedOperation, withoutWorkspaceId } from "./document";
+import { DELIVERY_RECORDS_QUERY, type CmssyRecordSort } from "./queries";
 
 export interface RecordsByIdsVariables {
   workspaceId: string;
@@ -28,6 +28,11 @@ export const RECORDS_BY_IDS_QUERY = typedOperation<
     }
   }
 }`);
+
+export const DELIVERY_RECORDS_BY_IDS_QUERY = typedOperation<
+  RecordsByIdsResult,
+  Omit<RecordsByIdsVariables, "workspaceId">
+>(withoutWorkspaceId(RECORDS_BY_IDS_QUERY));
 
 const BY_IDS_CHUNK = 50;
 const COLLECTION_DEFAULT_LIMIT = 50;
@@ -392,7 +397,7 @@ async function fetchPickedRecords(
   await Promise.all(
     chunks.map(async (chunk) => {
       const result = await client.queryScoped(
-        RECORDS_BY_IDS_QUERY,
+        DELIVERY_RECORDS_BY_IDS_QUERY,
         {
           ids: chunk,
           locale: locale ?? null,
@@ -419,7 +424,7 @@ async function fetchCollections(
   await Promise.all(
     [...collections.entries()].map(async ([key, { model, sort, limit }]) => {
       const result = await client.queryScoped(
-        MODEL_RECORDS_QUERY,
+        DELIVERY_RECORDS_QUERY,
         {
           modelSlug: model,
           sort: sort ?? null,

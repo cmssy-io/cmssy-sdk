@@ -29,25 +29,14 @@ vi.mock("next/navigation", () => ({
 }));
 
 const fetchPage = vi.hoisted(() => vi.fn());
-const resolveSiteLocales = vi.hoisted(() => vi.fn());
-const resolveWorkspaceId = vi.hoisted(() => vi.fn());
+const resolveSiteSettings = vi.hoisted(() => vi.fn());
 const resolveForms = vi.hoisted(() => vi.fn());
-const createCmssyClient = vi.hoisted(() =>
-  vi.fn((_config: unknown) => ({ resolveWorkspaceId })),
-);
-vi.mock("@cmssy/core", async (importActual) => {
-  const actual = await importActual<typeof import("@cmssy/core")>();
-  return {
-    ...actual,
-    createCmssyClient,
-  };
-});
 vi.mock("@cmssy/core/internal", async (importActual) => {
   const actual = await importActual<typeof import("@cmssy/core/internal")>();
   return {
     ...actual,
     fetchPage,
-    resolveSiteLocales,
+    resolveSiteSettings,
     resolveForms,
   };
 });
@@ -145,13 +134,11 @@ describe("createCmssyPage", () => {
     vi.stubEnv("NODE_ENV", "production");
     draftEnabled = false;
     fetchPage.mockReset();
-    resolveSiteLocales.mockReset();
-    resolveSiteLocales.mockResolvedValue({
-      defaultLocale: "en",
-      locales: ["en"],
+    resolveSiteSettings.mockReset();
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "en", locales: ["en"] },
+      workspaceId: "ws_123",
     });
-    resolveWorkspaceId.mockReset();
-    resolveWorkspaceId.mockResolvedValue("ws_123");
     resolveForms.mockReset();
     resolveForms.mockResolvedValue({});
   });
@@ -161,9 +148,9 @@ describe("createCmssyPage", () => {
   });
 
   it("strips a non-default locale prefix from the workspace site config", async () => {
-    resolveSiteLocales.mockResolvedValue({
-      defaultLocale: "pl",
-      locales: ["pl", "en"],
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "pl", locales: ["pl", "en"] },
+      workspaceId: "ws_123",
     });
     fetchPage.mockResolvedValue(PAGE);
     const Page = createCmssyPage(CONFIG, BLOCKS);
@@ -179,9 +166,9 @@ describe("createCmssyPage", () => {
   });
 
   it("renders the default locale at the root path", async () => {
-    resolveSiteLocales.mockResolvedValue({
-      defaultLocale: "pl",
-      locales: ["pl", "en"],
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "pl", locales: ["pl", "en"] },
+      workspaceId: "ws_123",
     });
     fetchPage.mockResolvedValue(PAGE);
     const Page = createCmssyPage(CONFIG, BLOCKS);
@@ -218,7 +205,7 @@ describe("createCmssyPage", () => {
     );
   });
 
-  it("carries the server apiToken to the page read and the client (CMS-2272)", async () => {
+  it("carries the server apiToken to the page read and the site read (CMS-2272)", async () => {
     fetchPage.mockResolvedValue(PAGE);
     const Page = createCmssyPage({ ...CONFIG, apiToken: "cs_server" }, BLOCKS);
     await Page({ params: params(["about"]) });
@@ -227,8 +214,9 @@ describe("createCmssyPage", () => {
       ["about"],
       expect.anything(),
     );
-    expect(createCmssyClient).toHaveBeenCalledWith(
+    expect(resolveSiteSettings).toHaveBeenCalledWith(
       expect.objectContaining({ apiToken: "cs_server" }),
+      expect.anything(),
     );
   });
 
@@ -430,7 +418,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: true,
       devToken: "cs_devtoken",
-      workspaceId: "ws_123",
     });
   });
 
@@ -457,7 +444,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: true,
       devToken: "cs_devtoken",
-      workspaceId: "ws_123",
     });
   });
 
@@ -474,7 +460,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: undefined,
       devToken: undefined,
-      workspaceId: undefined,
     });
   });
 
@@ -495,7 +480,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: undefined,
       devToken: undefined,
-      workspaceId: undefined,
     });
   });
 
@@ -731,9 +715,9 @@ describe("createCmssyPage", () => {
   });
 
   it("still strips the language prefix off the slug when resolveLocale is set", async () => {
-    resolveSiteLocales.mockResolvedValue({
-      defaultLocale: "en",
-      locales: ["en", "no"],
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "en", locales: ["en", "no"] },
+      workspaceId: "ws_123",
     });
     fetchPage.mockResolvedValue(PAGE);
     const Page = createCmssyPage(
@@ -751,9 +735,9 @@ describe("createCmssyPage", () => {
   });
 
   it("edits a prefixed URL rather than 404ing on it", async () => {
-    resolveSiteLocales.mockResolvedValue({
-      defaultLocale: "en",
-      locales: ["en", "no"],
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "en", locales: ["en", "no"] },
+      workspaceId: "ws_123",
     });
     fetchPage.mockResolvedValue(PAGE);
     const Page = createCmssyEditPage(
@@ -775,14 +759,13 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: undefined,
       devToken: undefined,
-      workspaceId: undefined,
     });
   });
 
   it("leaves a slug that only looks prefixed alone", async () => {
-    resolveSiteLocales.mockResolvedValue({
-      defaultLocale: "en",
-      locales: ["en", "no"],
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "en", locales: ["en", "no"] },
+      workspaceId: "ws_123",
     });
     fetchPage.mockResolvedValue(PAGE);
     const Page = createCmssyPage(
@@ -914,7 +897,10 @@ describe("createCmssyPage", () => {
 
   it("degrades workspace to undefined on failure", async () => {
     fetchPage.mockResolvedValue(PAGE);
-    resolveWorkspaceId.mockRejectedValue(new Error("ws boom"));
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "en", locales: ["en"] },
+      workspaceId: undefined,
+    });
     const Page = createCmssyPage(CONFIG, BLOCKS);
     const element = unwrap(await Page({ params: params(["about"]) }));
     expect(element.props.auth).toBeUndefined();
@@ -923,17 +909,27 @@ describe("createCmssyPage", () => {
 });
 
 describe("createCmssyPage sales channel (CMS-2123)", () => {
-  it("hands the config's channel to the client its block loaders query through", () => {
-    createCmssyClient.mockClear();
-
-    createCmssyPage({ ...CONFIG, channel: "horeca" }, []);
-
-    expect(createCmssyClient).toHaveBeenCalledWith({
-      apiUrl: CONFIG.apiUrl,
-      org: "acme",
-      workspaceSlug: "pilot",
-      channel: "horeca",
+  it("hands the config's channel to every read of the page", async () => {
+    draftEnabled = false;
+    for (const read of [fetchPage, resolveSiteSettings, resolveForms])
+      read.mockReset();
+    fetchPage.mockResolvedValue(PAGE);
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "en", locales: ["en"] },
+      workspaceId: "ws_123",
     });
+    resolveForms.mockResolvedValue({});
+
+    const Page = createCmssyPage({ ...CONFIG, channel: "horeca" }, BLOCKS);
+    await Page({ params: params(["about"]) });
+
+    for (const read of [fetchPage, resolveSiteSettings, resolveForms])
+      expect(read.mock.calls[0]?.[0]).toEqual({
+        apiUrl: CONFIG.apiUrl,
+        org: "acme",
+        workspaceSlug: "pilot",
+        channel: "horeca",
+      });
   });
 });
 
@@ -944,13 +940,11 @@ describe("createCmssyPage retry policy (CMS-1446)", () => {
     draftEnabled = false;
     fetchPage.mockReset();
     fetchPage.mockResolvedValue(PAGE);
-    resolveSiteLocales.mockReset();
-    resolveSiteLocales.mockResolvedValue({
-      defaultLocale: "en",
-      locales: ["en"],
+    resolveSiteSettings.mockReset();
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "en", locales: ["en"] },
+      workspaceId: "ws_123",
     });
-    resolveWorkspaceId.mockReset();
-    resolveWorkspaceId.mockResolvedValue("ws_123");
     resolveForms.mockReset();
     resolveForms.mockResolvedValue({});
   });
@@ -963,10 +957,9 @@ describe("createCmssyPage retry policy (CMS-1446)", () => {
     const Page = createCmssyPage(CONFIG, BLOCKS);
     await Page({ params: params(["about"]) });
 
-    expect(resolveSiteLocales).toHaveBeenCalledWith(expect.anything(), {
+    expect(resolveSiteSettings).toHaveBeenCalledWith(expect.anything(), {
       retry: "interactive",
     });
-    expect(resolveWorkspaceId).toHaveBeenCalledWith({ retry: "interactive" });
     expect(fetchPage).toHaveBeenCalledWith(
       expect.anything(),
       ["about"],
@@ -987,10 +980,9 @@ describe("createCmssyPage retry policy (CMS-1446)", () => {
     const Page = createCmssyPage(CONFIG, BLOCKS, { retry });
     await Page({ params: params(["about"]) });
 
-    expect(resolveSiteLocales).toHaveBeenCalledWith(expect.anything(), {
+    expect(resolveSiteSettings).toHaveBeenCalledWith(expect.anything(), {
       retry,
     });
-    expect(resolveWorkspaceId).toHaveBeenCalledWith({ retry });
     expect(fetchPage).toHaveBeenCalledWith(
       expect.anything(),
       ["about"],
@@ -1010,10 +1002,9 @@ describe("createCmssyPage retry policy (CMS-1446)", () => {
     const Page = createCmssyPage(CONFIG, BLOCKS, { retry: false });
     await Page({ params: params(["about"]) });
 
-    expect(resolveSiteLocales).toHaveBeenCalledWith(expect.anything(), {
+    expect(resolveSiteSettings).toHaveBeenCalledWith(expect.anything(), {
       retry: false,
     });
-    expect(resolveWorkspaceId).toHaveBeenCalledWith({ retry: false });
     expect(fetchPage).toHaveBeenCalledWith(
       expect.anything(),
       ["about"],
@@ -1040,7 +1031,7 @@ describe("createCmssyPage retry policy (CMS-1446)", () => {
       }),
     });
 
-    expect(resolveSiteLocales).toHaveBeenCalledWith(expect.anything(), {
+    expect(resolveSiteSettings).toHaveBeenCalledWith(expect.anything(), {
       retry,
     });
     expect(fetchPage).toHaveBeenCalledWith(
@@ -1061,13 +1052,11 @@ describe("createCmssyPage data cache (CMS-952)", () => {
     draftEnabled = false;
     fetchPage.mockReset();
     fetchPage.mockResolvedValue(PAGE);
-    resolveSiteLocales.mockReset();
-    resolveSiteLocales.mockResolvedValue({
-      defaultLocale: "en",
-      locales: ["en"],
+    resolveSiteSettings.mockReset();
+    resolveSiteSettings.mockResolvedValue({
+      siteLocales: { defaultLocale: "en", locales: ["en"] },
+      workspaceId: "ws_123",
     });
-    resolveWorkspaceId.mockReset();
-    resolveWorkspaceId.mockResolvedValue("ws_123");
     resolveForms.mockReset();
     resolveForms.mockResolvedValue({});
   });
@@ -1081,7 +1070,7 @@ describe("createCmssyPage data cache (CMS-952)", () => {
     const Page = createCmssyPage(CONFIG, BLOCKS, { cache });
     await Page({ params: params(["about"]) });
 
-    expect(resolveSiteLocales).toHaveBeenCalledWith(expect.anything(), cached);
+    expect(resolveSiteSettings).toHaveBeenCalledWith(expect.anything(), cached);
     expect(fetchPage).toHaveBeenCalledWith(expect.anything(), ["about"], {
       previewSecret: undefined,
       ...cached,
@@ -1094,7 +1083,6 @@ describe("createCmssyPage data cache (CMS-952)", () => {
       "en",
       { ...cached, enabledLocales: ["en"] },
     );
-    expect(resolveWorkspaceId).toHaveBeenCalledWith(cached);
 
     const globalFetch = vi.fn(async () => new Response("{}"));
     vi.stubGlobal("fetch", globalFetch);
@@ -1120,9 +1108,8 @@ describe("createCmssyPage data cache (CMS-952)", () => {
     await Page({ params: params(["about"]) });
 
     const fromPage = fetchPage.mock.calls[0]?.[2].fetch;
-    expect(resolveSiteLocales.mock.calls[0]?.[1].fetch).toBe(fromPage);
+    expect(resolveSiteSettings.mock.calls[0]?.[1].fetch).toBe(fromPage);
     expect(resolveForms.mock.calls[0]?.[5].fetch).toBe(fromPage);
-    expect(resolveWorkspaceId.mock.calls[0]?.[0].fetch).toBe(fromPage);
   });
 
   it("keeps a draft-mode read out of the data cache - a preview must show the draft as it is now", async () => {
@@ -1134,10 +1121,9 @@ describe("createCmssyPage data cache (CMS-952)", () => {
       previewSecret: CONFIG.draftSecret,
       retry: "interactive",
     });
-    expect(resolveSiteLocales).toHaveBeenCalledWith(expect.anything(), {
+    expect(resolveSiteSettings).toHaveBeenCalledWith(expect.anything(), {
       retry: "interactive",
     });
-    expect(resolveWorkspaceId).toHaveBeenCalledWith({ retry: "interactive" });
   });
 
   it("keeps the editor's read out of the data cache", async () => {
@@ -1169,10 +1155,8 @@ describe("createCmssyPage data cache (CMS-952)", () => {
       previewSecret: undefined,
       devPreview: true,
       devToken: "cs_devtoken",
-      workspaceId: "ws_123",
       retry: "interactive",
     });
-    expect(resolveWorkspaceId).toHaveBeenCalledWith({ retry: "interactive" });
   });
 
   it("passes no fetch at all when the page opts out of the cache", async () => {
@@ -1183,7 +1167,7 @@ describe("createCmssyPage data cache (CMS-952)", () => {
       previewSecret: undefined,
       retry: false,
     });
-    expect(resolveSiteLocales).toHaveBeenCalledWith(expect.anything(), {
+    expect(resolveSiteSettings).toHaveBeenCalledWith(expect.anything(), {
       retry: false,
     });
   });

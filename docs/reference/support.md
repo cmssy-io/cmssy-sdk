@@ -30,6 +30,21 @@ This covers the eight packages that share one version: `core`, `react`, `next`,
 `astro`, `remix`, `cli`, `codemod` and `eslint-plugin`. `@cmssy/types` has its
 own version and is supported in the version your `@cmssy/core` requires.
 
+### Leaving in v21
+
+Nothing has to change before v21. What you change now is one thing less to do
+then.
+
+- **The SDK stops filling `$workspaceId`** in `cms.graphql.query` and
+  `queryScoped`. Remove the variable and its argument from your documents: the
+  delivery route names the workspace. In development the SDK warns about each
+  one.
+- **`resolveWorkspaceId()`** on the client of `createCmssyClient`. Read
+  `workspaceId` from `cms.site.settings()` if you need the id itself.
+- **The `workspaceId` option** of `queryScoped`, `getBuyerPrices`,
+  `getBuyerCatalogPrices`, `getPublicPrices`, `getPublicCatalogPrices`,
+  `fetchPage` and the block data handlers. Leave it out.
+
 ## Delivery API
 
 The API has no version to pin. A deploy reaches every site at once, so the

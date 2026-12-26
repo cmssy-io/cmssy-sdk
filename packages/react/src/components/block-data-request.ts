@@ -46,6 +46,7 @@ export interface ResolveBlockDataRequestOptions {
   config?: CmssyClientConfig;
   forms?: Record<string, CmssyFormDefinition>;
   appContext?: Record<string, unknown>;
+  /** @deprecated The delivery route names the workspace, so leave it out. Removed in v21. */
   workspaceId?: string;
   previewSecret?: string;
   requestOptions?: Pick<QueryScopedOptions, "fetch" | "retry" | "signal">;

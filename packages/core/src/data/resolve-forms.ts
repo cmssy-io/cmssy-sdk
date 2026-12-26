@@ -87,17 +87,6 @@ export async function resolveForms(
   const forms: Record<string, CmssyFormDefinition> = {};
   for (let start = 0; start < ids.length; start += FORM_BATCH_SIZE) {
     if (request.signal?.aborted) break;
-    // Keep successful lookups for the page. A failed batch must not
-    // prevent independent batches from resolving their own forms.
-    try {
-      request.workspaceId ??= await client.resolveWorkspaceId(request);
-    } catch (error) {
-      if (!request.signal?.aborted && typeof console !== "undefined") {
-        console.warn("[cmssy] failed to resolve workspace for forms", error);
-      }
-      continue;
-    }
-    if (request.signal?.aborted) break;
     const batch = ids.slice(start, start + FORM_BATCH_SIZE);
     const entries = await Promise.all(
       batch.map(async (id) => {
