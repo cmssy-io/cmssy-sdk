@@ -326,8 +326,11 @@ operations file; `--no-operations` skips it entirely; `--check` writes nothing a
 exits non-zero when either file is out of date; `--org <slug>` and
 `--workspace <slug>` override what the env files say.
 
-`--no-register` leaves the registration out. Use it for the second file of an app
-that reads two workspaces: one project can register one set of models.
+`--no-register` leaves the registration out. A project can register one set of
+models, and it covers every block. An app that reads two workspaces has two cases:
+
+- Its blocks render one workspace: pass the flag for the other one's file.
+- The same blocks render both: pass it for both files and narrow `record.data`.
 
 The legacy shape for a `product` model looks like this.
 
