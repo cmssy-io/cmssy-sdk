@@ -69,6 +69,8 @@ const METHODS: [string, (c: CommerceApi) => Promise<unknown>, object, unknown][]
   ["CommerceReservationOperation", (c) => c.reservations.operation({ action: "RESERVE", idempotencyKey: "k" }), { action: "RESERVE", idempotencyKey: "k" }, { inventory: { reservationOperation: "x" } }],
   ["CommerceConnectorAnnounce", (c) => c.stockCommands.announce({ version: "1", contract: 1 }), { version: "1", contract: 1 }, { inventory: { announceConnector: "x" } }],
   ["CommerceStockCommandsOpen", (c) => c.stockCommands.open({ first: 9 }), { first: 9 }, { order: { openExternalOperations: "x" } }],
+  ["CommerceStockRecoveries", (c) => c.stockCommands.recoveries({ first: 3 }), { first: 3 }, { order: { openExternalOperations: "x" } }],
+  ["CommerceStockCommandClaim", (c) => c.stockCommands.claim({ orderId: "o", poolId: "p", key: "k", recoveryId: "grant", holdReference: "erp-hold", confirmDeduplication: true }), { input: { orderId: "o", poolId: "p", key: "k", recoveryId: "grant", holdReference: "erp-hold", confirmDeduplication: true } }, { order: { claimExternalOperation: "x" } }],
   ["CommerceStockCommandReport", (c) => c.stockCommands.report({ key: "k", orderId: "o", poolId: "p", result: "SUCCEEDED" }), { input: { key: "k", orderId: "o", poolId: "p", result: "SUCCEEDED" } }, { order: { reportExternalOperation: "x" } }],
   ["CommerceStockCommandStatus", (c) => c.stockCommands.status({ key: "k", orderId: "o", poolId: "p" }), { key: "k", orderId: "o", poolId: "p" }, { order: { externalOperationStatus: "x" } }],
   ["CommerceSaleCheck", (c) => c.sales.check(document), { document }, { salesImport: { check: "x" } }],
@@ -87,7 +89,7 @@ const WRITES = [
   "CommerceReferenceBind", "CommerceReferenceRebind", "CommerceReferenceUnbind",
   "CommerceStockSet", "CommerceStockAdjust", "CommerceStockSync",
   "CommerceReserve", "CommerceReservationCommit", "CommerceReservationRelease",
-  "CommerceConnectorAnnounce", "CommerceStockCommandReport",
+  "CommerceConnectorAnnounce", "CommerceStockCommandReport", "CommerceStockCommandClaim",
   "CommerceSaleImport", "CommerceOrderCreate",
 ];
 

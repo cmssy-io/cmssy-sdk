@@ -21,6 +21,17 @@ export type ChangeType =
   | 'STOCK'
   | 'STOCK_OPERATION';
 
+export type ClaimExternalOperationInput = {
+  /** Only true when the original ERP can atomically check the hold, apply the original key once and persist the outcome. */
+  confirmDeduplication: boolean;
+  /** Read the original live reservation reference independently from your ERP. */
+  holdReference: string;
+  key: string;
+  orderId: string;
+  poolId: string;
+  recoveryId: string;
+};
+
 export type CommerceOperationStatus =
   | 'EXPIRED'
   | 'SUCCEEDED';
@@ -136,6 +147,8 @@ export type ReferenceTargetInput = {
 };
 
 export type ReportExternalOperationInput = {
+  /** On the first successful RESERVE report, bind a stable reservation reference from the original ERP for future recovery. */
+  holdReference?: string | null | undefined;
   /** The key of the command, exactly as it was delivered. */
   key: string;
   orderId: string;
@@ -506,6 +519,21 @@ export type CommerceStockCommandsOpenQueryVariables = Exact<{
 
 
 export type CommerceStockCommandsOpenQuery = { order: { openExternalOperations: { nextCursor: string | null, items: Array<{ orderId: string, poolId: string, qualification: boolean, commands: Array<{ key: string, action: ExternalOperationAction, status: ExternalOperationStatus, integrationId: string, attemptId: string, epoch: number, returnId: string | null, createdAt: string, sentAt: string | null, expiresAt: string | null, resolvedAt: string | null, abandonedAt: string | null, disputedStatus: ExternalOperationStatus | null, lines: Array<{ itemId: string, quantity: number }> }> }> } } };
+
+export type CommerceStockRecoveriesQueryVariables = Exact<{
+  first?: number | null | undefined;
+  after?: string | null | undefined;
+}>;
+
+
+export type CommerceStockRecoveriesQuery = { order: { openExternalOperations: { nextCursor: string | null, items: Array<{ orderId: string, poolId: string, qualification: boolean, commands: Array<{ recoveryId: string | null, key: string, action: ExternalOperationAction, status: ExternalOperationStatus, integrationId: string, attemptId: string, epoch: number, returnId: string | null, createdAt: string, sentAt: string | null, expiresAt: string | null, resolvedAt: string | null, abandonedAt: string | null, disputedStatus: ExternalOperationStatus | null, lines: Array<{ itemId: string, quantity: number }> }> }> } } };
+
+export type CommerceStockCommandClaimMutationVariables = Exact<{
+  input: ClaimExternalOperationInput;
+}>;
+
+
+export type CommerceStockCommandClaimMutation = { order: { claimExternalOperation: { key: string, action: ExternalOperationAction, status: ExternalOperationStatus, integrationId: string, attemptId: string, epoch: number, returnId: string | null, createdAt: string, sentAt: string | null, expiresAt: string | null, resolvedAt: string | null, abandonedAt: string | null, disputedStatus: ExternalOperationStatus | null, lines: Array<{ itemId: string, quantity: number }> } } };
 
 export type CommerceStockCommandStatusQueryVariables = Exact<{
   orderId: string;
