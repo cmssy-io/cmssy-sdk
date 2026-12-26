@@ -157,6 +157,7 @@ export type {
 } from "./data/maintenance";
 
 export { fields } from "./fields";
+export type { CmssyRegister } from "./register";
 export {
   mediaAlt,
   mediaDuration,
@@ -205,7 +206,12 @@ export type {
   InferBlockContent,
   TypedField,
 } from "./fields";
-export { evaluateFieldConditionGroup } from "@cmssy/types";
+export {
+  currencyFractionDigits,
+  evaluateFieldConditionGroup,
+  fromMinorUnits,
+  toMinorUnits,
+} from "@cmssy/types";
 export {
   isFormFieldRequired,
   isFormFieldVisible,

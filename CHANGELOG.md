@@ -6,10 +6,74 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
-## Unreleased
+## 20.8.0
 
+Nothing to do, unless your shop sells in a currency without two decimals.
+
+- `@cmssy/core` exports `currencyFractionDigits`, `fromMinorUnits` and
+  `toMinorUnits`: how many decimals cmssy counts a currency with, and the
+  conversion both ways. **Check how your shop formats an amount.** Dividing by 100
+  prints ¥1,000 as ¥10. Taking the decimals from `Intl.NumberFormat` prints
+  HUF 4,900 as HUF 490,000.
+- `cmssy template` says which missing template changes fix code that handles
+  money, and what was wrong. See
+  [Fixes in code that handles money](docs/cli.md#fixes-in-code-that-handles-money).
+
+## 20.7.0
+
+Nothing to do. `cmssy link` does one more step for a deployed Next.js site.
+
+- `cmssy link --preview-url <deployed origin>` creates the `content.changed`
+  webhook for the site's `/api/revalidate` route and writes its signing secret to
+  `CMSSY_WEBHOOK_SECRET` in `.env.local`. Set the same value on your host and
+  redeploy, and a publish shows up on the next request. See
+  [The publish webhook](docs/cli.md#the-publish-webhook).
+- A webhook that already exists for that URL is never changed. The token's user
+  needs the `WEBHOOKS_MANAGE` permission; without it the link still succeeds.
+
+## 20.6.0
+
+Nothing to do. Blocks see the new types after the next `cmssy types`.
+
+- The file `cmssy types` writes now registers the workspace's models, so
+  `fields.relation({ model: "faq-item" })` gives a block records with the model's
+  own fields instead of `Record<string, unknown>`. The `typeof` checks on
+  `record.data` can go. See
+  [Models for data](docs/building-blocks/models-for-data.md#what-the-component-receives).
+- After that run, TypeScript reports a relation to a model the workspace does not
+  have and a field the model does not have. Such a block was already broken at
+  runtime.
+- An app that reads two workspaces turns the registration off with
+  `cmssy types --no-register`. See [the CLI guide](docs/cli.md#cmssy-types-cmssycli).
+
+## 20.5.1
+
+Nothing to do. No code change: the packages now say how long they are supported.
+
+- A new major comes out at most once every 6 months, and the previous one gets
+  critical fixes for 6 months after it. v19 gets them until 2027-06-21, and v21
+  is not released before that date.
+- A field, argument, input field or enum value of the Delivery API stays for at
+  least 6 months after it is marked `@deprecated`. The only exception is a
+  security hole.
+- Dates, and what counts as a critical fix:
+  [Versions and support](docs/reference/support.md).
+- `@cmssy/astro` and `@cmssy/remix` now have a README on npm.
+
+## 20.5.0
+
+Nothing to do. Existing calls and commands behave as in 20.4.0.
+
+- New command: `cmssy template` lists the fixes and changes of the storefront
+  templates (`next-storefront`, `astro-storefront`, `remix-storefront`) that a
+  shop started from one of them does not have, and the files it can take
+  without a merge. It works for shops that already exist, changes nothing in
+  the project and needs git, but no token. With `--check` it exits with `1` when
+  a change is missing, for the shop's CI. See
+  [the CLI guide](docs/cli.md#cmssy-template-cmssycli).
 - Optional `cart.checkout({ customerEmail, idempotencyKey })` lets you retry a
-  lost response with the same input on servers supporting the new field.
+  lost response with the same input on servers supporting the new field. On
+  2026-12-26 `api.cmssy.io` did not serve it yet and refuses a call that sends it.
   Existing calls are unchanged. The SDK never retries checkout automatically.
 
 ## 20.4.0

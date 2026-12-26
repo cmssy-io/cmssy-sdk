@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { typesArgs } from "../args";
 import { runTypes, type TypesDeps } from "../types-command";
 
 const OLD_PREAMBLE = `/** A translatable field: one string, or one per enabled language. */
@@ -141,6 +142,24 @@ function makeDeps(
 }
 
 describe("runTypes", () => {
+  it("writes and checks registration according to the command flags", async () => {
+    const { deps, cwd } = makeDeps({ pages: { data: { pageType: { list: [] } } } });
+    deps.env.CMSSY_API_TOKEN = "admin-token";
+    const run = (...args: string[]) =>
+      runTypes(typesArgs(["--no-operations", "--include-pages", ...args]), deps);
+    const read = () => readFileSync(join(cwd, "cmssy/models.ts"), "utf8");
+
+    expect(await run("--no-register")).toBe(0);
+    expect(read()).toContain("types --include-pages --no-register`");
+    expect(read()).not.toContain("CmssyRegister");
+    expect(await run("--check", "--no-register")).toBe(0);
+    expect(await run("--check")).toBe(1);
+    expect(await run()).toBe(0);
+    expect(read()).toContain("interface CmssyRegister");
+    expect(await run("--check")).toBe(0);
+    expect(await run("--check", "--no-register")).toBe(1);
+  });
+
   it("uses independent public field capabilities even on product numbers", async () => {
     const fields = [
       { key: "quantity", type: "number", filterable: false, sortable: false },

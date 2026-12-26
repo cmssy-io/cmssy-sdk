@@ -1,6 +1,6 @@
 ---
 title: The cmssy CLI
-description: cmssy init generates the cmssy wiring into an existing app; cmssy add block scaffolds and registers a new block; cmssy link connects the app to a workspace; cmssy types generates TypeScript for the workspace models, so a record is typed instead of unknown; cmssy sync-manifest pushes the block and layout manifest from the build.
+description: cmssy init generates the cmssy wiring into an existing app; cmssy add block scaffolds and registers a new block; cmssy link connects the app to a workspace; cmssy types generates TypeScript for the workspace models, so a record is typed instead of unknown; cmssy sync-manifest pushes the block and layout manifest from the build; cmssy template lists the storefront template changes a shop has not received.
 ---
 
 # `cmssy init` (@cmssy/cli)
@@ -15,7 +15,7 @@ and `.env.example`.
 ```bash
 npx create-next-app@latest my-site
 cd my-site
-npx @cmssy/cli@20.4.0 init --move-root
+npx @cmssy/cli@20.8.0 init --move-root
 npm install
 ```
 
@@ -25,7 +25,7 @@ so the generated routes can serve `/`.
 
 ## Running the CLI
 
-Use `npx @cmssy/cli@20.4.0` for v20. Use the same version for the runtime packages. Commands
+Use `npx @cmssy/cli@20.8.0` for v20. Use the same version for the runtime packages. Commands
 shown with `@latest` elsewhere in this guide target the stable channel.
 
 `npx @cmssy/cli@latest` always runs the current release - a bare
@@ -89,9 +89,9 @@ wiring. It never grants permission to move root files.
 ## Add routes to an existing app
 
 ```bash
-npx @cmssy/cli@20.4.0 routes --dry-run
-npx @cmssy/cli@20.4.0 routes
-npx @cmssy/cli@20.4.0 doctor --offline
+npx @cmssy/cli@20.8.0 routes --dry-run
+npx @cmssy/cli@20.8.0 routes
+npx @cmssy/cli@20.8.0 doctor --offline
 ```
 
 Run in your Next, Astro or React Router project after configuring the site
@@ -106,7 +106,7 @@ to `doctor` to compare the expected origin with the workspace setting.
 ## Check the installation
 
 ```bash
-npx @cmssy/cli@20.4.0 doctor
+npx @cmssy/cli@20.8.0 doctor
 ```
 
 Run from the app directory. `doctor` checks that the declared SDK runtime
@@ -204,7 +204,10 @@ cmssy link --token cs_... --workspace acme/shop --preview-url https://shop.examp
 5. Writes `CMSSY_ORG_SLUG`, `CMSSY_WORKSPACE_SLUG` and `CMSSY_DRAFT_SECRET`
    into `.env.local`, merging with what is already there - existing lines,
    comments and unrelated variables are preserved.
-6. Pushes the block manifest when the app has a `cmssy/blocks.ts` (the same
+6. Creates the publish webhook in a Next.js app, when `--preview-url` names your
+   deployed site and the app has `app/api/revalidate/route.ts`. See
+   [The publish webhook](#the-publish-webhook).
+7. Pushes the block manifest when the app has a `cmssy/blocks.ts` (the same
    files and rules as `cmssy sync-manifest`), so the editor palette knows
    your blocks before the first deploy. No blocks module: nothing happens. A
    module that does not load is reported as a `?` line with the reason and the
@@ -213,10 +216,33 @@ cmssy link --token cs_... --workspace acme/shop --preview-url https://shop.examp
    checkout may register only some of the deployed blocks, and replacing the
    manifest from it breaks media on the live site. Run `cmssy sync-manifest`
    from the deployed code to replace it.
-7. Runs the preflight checks and prints one line per check.
-8. Prints the editor deep link and, when the workspace has a preview URL, a ready-to-open draft preview link.
+8. Runs the preflight checks and prints one line per check.
+9. Prints the editor deep link and, when the workspace has a preview URL, a ready-to-open draft preview link.
 
 Every failure prints a concrete fix instruction, never a stacktrace.
+
+## The publish webhook
+
+A cached Next.js page shows a publish at once only when cmssy calls the site's
+`/api/revalidate` route. With `--preview-url`, `cmssy link` creates that webhook:
+the event `content.changed`, sent to `<preview URL>/api/revalidate`. It writes the
+signing secret to `CMSSY_WEBHOOK_SECRET` in `.env.local` and never prints it.
+
+**One step stays yours:** set the same `CMSSY_WEBHOOK_SECRET` on your host and
+redeploy. Until then the site refuses the webhook, and a publish waits for the
+cache to expire.
+
+The token's user needs the `WEBHOOKS_MANAGE` permission. A problem here is a `?`
+line and never fails the link. An existing webhook is never changed:
+
+| What `cmssy link` finds                                        | What it does                                                                                                |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| A working webhook for the URL and a `CMSSY_WEBHOOK_SECRET`     | Nothing to do.                                                                                              |
+| A working webhook, but no secret in the environment            | Creates nothing. cmssy shows a secret once: copy it from your host, or rotate it under Settings → Webhooks. |
+| A webhook for the URL that is disabled or misses the event     | Tells you what to change under Settings → Webhooks.                                                         |
+| No webhook for the URL, but a `CMSSY_WEBHOOK_SECRET` is set    | Creates nothing, because the secret belongs to another webhook. Remove the variable and run it again.       |
+
+Astro and React Router apps render on every request, so they need no webhook.
 
 ## The checks
 
@@ -245,6 +271,13 @@ Edit this site visually:
 Preview drafts without the editor (the /api/draft path also works on your local dev server):
   https://shop.example.com/api/draft?secret=...&redirect=%2F
   exit draft mode: https://shop.example.com/api/draft?disable=1
+```
+
+With `--preview-url https://shop.example.com` in a Next.js app, two lines differ:
+
+```
+✓ set the workspace preview URL to https://shop.example.com
+✓ created the webhook for https://shop.example.com/api/revalidate, wrote CMSSY_WEBHOOK_SECRET to .env.local - set the same value on your host and redeploy; until then a publish is refused by the site
 ```
 
 Statuses:
@@ -294,21 +327,28 @@ definitions and writes `cmssy/models.ts` and `cmssy/operations.graphql`.
 A new workspace with no visible models skips the models file.
 
 ```bash
-npx @cmssy/cli@20.4.0 types
-npx @cmssy/cli@20.4.0 types --check
+npx @cmssy/cli@20.8.0 types
+npx @cmssy/cli@20.8.0 types --check
 ```
 
 Import `Models` and pass it to `createClient<Models>` for typed record data,
 filters, sort keys and relation targets. The existing `CmssyModels` map
 and per-model interfaces remain available.
 
+The file also registers `Models` with `@cmssy/core`, so
+[`fields.relation({ model })`](building-blocks/models-for-data.md#what-the-component-receives)
+gives a block records with the model's own fields and accepts only slugs of the
+workspace. There is nothing to import, but the file has to be in the `include` of
+your `tsconfig.json`. If a wrong slug still compiles, look for the file under
+`exclude`.
+
 For `PageTypes`, add `--include-pages`. Only the admin `pageType.list` query
 needs a token with `PAGE_TYPES_VIEW`. Supply it with `CMSSY_API_TOKEN` or
 `--token`. Use the same flags when checking generated files in CI.
 
 ```bash
-npx @cmssy/cli@20.4.0 types --include-pages
-npx @cmssy/cli@20.4.0 types --include-pages --check
+npx @cmssy/cli@20.8.0 types --include-pages
+npx @cmssy/cli@20.8.0 types --include-pages --check
 ```
 
 See [typed catalog reads](reference/client.md#generate-types-for-a-catalog)
@@ -318,6 +358,12 @@ Flags: `--out <path>` moves the models file; `--operations-out <path>` moves the
 operations file; `--no-operations` skips it entirely; `--check` writes nothing and
 exits non-zero when either file is out of date; `--org <slug>` and
 `--workspace <slug>` override what the env files say.
+
+`--no-register` leaves the registration out. A project can register one set of
+models, and it covers every block. An app that reads two workspaces has two cases:
+
+- Its blocks render one workspace: pass the flag for the other one's file.
+- The same blocks render both: pass it for both files and narrow `record.data`.
 
 The legacy shape for a `product` model looks like this.
 
@@ -466,6 +512,123 @@ itself keeps validating, because the field it selects is `data`, not `price`.
 Commit the generated file and re-run the command after changing a model in the
 CMS - a field you removed there becomes a compile error here, which is the whole
 point.
+
+# `cmssy template` (@cmssy/cli)
+
+A shop started from `next-storefront`, `astro-storefront` or `remix-storefront`
+is a copy: a later fix in the template does not reach it. `cmssy template`
+lists the template changes your shop does not have and the files you can take
+without a merge. It changes nothing in your project and needs no token, no
+workspace and no `.env`.
+
+```bash
+npx @cmssy/cli@20.8.0 template
+npx @cmssy/cli@20.8.0 template --files
+```
+
+Run it in the shop's git repository. It needs `git` and access to
+`github.com`, where it downloads the history of
+[cmssy-io/examples](https://github.com/cmssy-io/examples) (about 5 MB) into a
+temporary folder and removes it at the end.
+
+## What the report says
+
+1. The template and the commit your shop started from, found by comparing your
+   files with every version of the three templates. Nothing has to be recorded
+   in your project.
+2. The template changes you do not have, oldest first: how many files you can
+   take as they are, and which files you edited yourself. A change that fixes
+   code handling money also says what was wrong. See
+   [Fixes in code that handles money](#fixes-in-code-that-handles-money).
+3. Every template file you edited, with the template version it is closest to,
+   the number of later changes and the last of them. `--files` lists each one.
+4. How many files are in each state:
+
+| State          | Meaning                                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `current`      | The same as in the template now.                                                                                                                                              |
+| `older`        | An earlier version of the template file, not edited. Take the new one.                                                                                                        |
+| `new`          | The template added it after your shop started. Take it if you want the change.                                                                                                |
+| `retired`      | Not edited, and the template deleted it since.                                                                                                                                |
+| `changed`      | You edited it. Merge the listed changes by hand.                                                                                                                              |
+| `unrecognised` | A file at a template path that shares less than half of its lines with every version of it: yours, or rewritten. Every change of that path is listed, because nothing shows which ones it has. |
+| `removed`      | The template has it and your shop deleted it. `--files` lists it.                                                                                                             |
+
+A folder that shares fewer than 10 files with every template version is refused.
+The command compares what git tracks, so a staged edit counts and an unstaged
+one does not. Lockfiles and generated files are listed like any other file:
+regenerate them after taking a change instead of copying them.
+
+## Fixes in code that handles money
+
+A wrong price, a lost refund or a payment nobody recorded costs more than a
+missing feature, so the report counts these fixes in its header and explains each
+one:
+
+```
+Template changes this project does not have: 12, 3 of them fix code that handles money
+
+2026-10-22  cfb6ccc  fix(next-storefront): price in the workspace currency and shop locale
+  https://github.com/cmssy-io/examples/commit/cfb6ccc...
+  Money: Prices were printed in EUR whatever currency the workspace sells in.
+  4 files you can take as they are
+```
+
+A fix is listed even when only a file you edited misses it, however old the fix
+is. The marks come from
+[CHANGELOG.md](https://github.com/cmssy-io/examples/blob/main/CHANGELOG.md) of
+the templates, where they stand for prices, tax, carts, payments, refunds and
+delivery. A mark added later shows up on an old change too. The exit codes do not
+depend on the marks.
+
+## Take a change
+
+Add the templates as a second remote once:
+
+```bash
+git remote add template https://github.com/cmssy-io/examples.git
+git fetch --no-tags template main
+```
+
+A file you did not edit, taken as it is:
+
+```bash
+git show template/main:next-storefront/lib/shop-copy.ts > lib/shop-copy.ts
+```
+
+A file you edited, starting from the commit the report calls closest to it:
+
+```bash
+git diff --relative=next-storefront e894c3d template/main -- \
+  next-storefront/components/shop/cart-view.tsx | git apply -3
+```
+
+Take all files of a change together, then run your typecheck and tests: a new
+version of one file can need a change in another.
+
+## Use it in CI
+
+`--check` exits with `1` when your shop misses a template change. `--since`
+names the last template commit you have dealt with, taken or decided against,
+so only later changes count:
+
+```yaml
+- run: npx @cmssy/cli@20.8.0 template --check --since 8179350
+```
+
+Use a commit hash from the report, for example the last change it names. A change you ported by hand can stay on the
+list until `--since` covers it.
+
+An edited file is matched to the template version it resembles most. If you made
+part of a template change yourself, the file can look newer than it is, and that
+change is not listed. When the closest version looks wrong, compare the file by
+hand.
+
+Flags: `--dir <path>` compares a shop in a subfolder of a repository; `--files`
+adds the file paths; `--since <commit>` skips changes up to that commit;
+`--check` exits with `1` when a change is missing. Without `--check` the command
+exits with `0` whenever it made the report. A failure exits with `1` and prints
+what to do.
 
 # `cmssy sync-manifest` (@cmssy/cli)
 

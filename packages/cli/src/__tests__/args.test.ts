@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { flagValue, hasFlag, routesArgs, doctorArgs } from "../args";
+import {
+  flagValue,
+  hasFlag,
+  routesArgs,
+  doctorArgs,
+  templateArgs,
+} from "../args";
 
 describe("flagValue", () => {
   it("reads --flag value and --flag=value", () => {
@@ -42,5 +48,23 @@ describe("routes and doctor flags", () => {
       dir: "web",
       offline: true,
     });
+  });
+});
+
+describe("template flags", () => {
+  it("reads the directory, commit and report flags", () => {
+    expect(
+      templateArgs(["--dir", "web", "--since=abcdef0", "--files", "--check"]),
+    ).toEqual({
+      dir: "web",
+      since: "abcdef0",
+      files: true,
+      check: true,
+    });
+  });
+
+  it("rejects unknown flags and missing commits", () => {
+    expect(() => templateArgs(["--chek"])).toThrow(/--chek/);
+    expect(() => templateArgs(["--since"])).toThrow(/--since/);
   });
 });

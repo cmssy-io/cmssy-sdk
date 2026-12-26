@@ -40,6 +40,8 @@ describe("CLI admin operations validate against the backend SDL", () => {
         "SAVE_BLOCK_MANIFEST_MUTATION",
         "BLOCK_MANIFEST_IMPACT_QUERY",
         "WORKSPACES_MINE_QUERY",
+        "WEBHOOKS_QUERY",
+        "CREATE_WEBHOOK_MUTATION",
       ]),
     );
   });

@@ -35,6 +35,11 @@ const NEEDS_SITE_CONFIG_EDIT_HINT: DeniedHint = {
   fix: "the token's user needs the SITE_CONFIG_EDIT permission in the selected workspace - or run cmssy link without --preview-url",
 };
 
+const NEEDS_WEBHOOKS_MANAGE_HINT: DeniedHint = {
+  message: "the token's user cannot manage this workspace's webhooks",
+  fix: "the token's user needs the WEBHOOKS_MANAGE permission in the selected workspace - or configure the webhook manually under Settings -> Webhooks in the dashboard",
+};
+
 const TOKEN_PERMISSIONS_HINT: DeniedHint = {
   message: "this API token's permissions do not cover the command",
   fix: "create a token with Full access under API Tokens in the cmssy dashboard sidebar - the permissions of an existing token cannot be changed",
@@ -163,6 +168,25 @@ export const UPDATE_PREVIEW_URL_MUTATION = `mutation CliSetPreviewUrl($input: Up
   }
 }`;
 
+export const WEBHOOKS_QUERY = `query CliWebhooks {
+  webhook {
+    list {
+      url
+      enabled
+      disabledReason
+      events
+    }
+  }
+}`;
+
+export const CREATE_WEBHOOK_MUTATION = `mutation CliCreateWebhook($input: CreateWebhookEndpointInput!) {
+  webhook {
+    create(input: $input) {
+      secret
+    }
+  }
+}`;
+
 export const SAVE_BLOCK_MANIFEST_MUTATION = `mutation CliSaveBlockManifest($blocks: JSON!, $regions: JSON, $expectedHash: String, $onlyIfAbsent: Boolean, $allowLossy: Boolean) {
   blockManifest {
     save(blocks: $blocks, regions: $regions, expectedHash: $expectedHash, onlyIfAbsent: $onlyIfAbsent, allowLossy: $allowLossy) {
@@ -217,6 +241,40 @@ export async function setPreviewUrl(
     { input: { previewUrl } },
     { ...options, denied: NEEDS_SITE_CONFIG_EDIT_HINT },
   );
+}
+
+interface CliWebhook {
+  url: string | null;
+  enabled: boolean;
+  disabledReason: string | null;
+  events: string[];
+}
+
+export async function fetchWebhooks(
+  options: AdminRequestOptions,
+): Promise<CliWebhook[]> {
+  const denied = NEEDS_WEBHOOKS_MANAGE_HINT;
+  const data = await adminGraphql<{ webhook: { list: CliWebhook[] } }>(
+    WEBHOOKS_QUERY,
+    {},
+    { ...options, denied },
+  );
+  if (data.webhook.list.some((endpoint) => endpoint.url === null)) {
+    throw new CliError(denied.message, denied.fix);
+  }
+  return data.webhook.list;
+}
+
+export async function createWebhook(
+  input: { url: string; events: string[]; description: string },
+  options: AdminRequestOptions,
+): Promise<string> {
+  const data = await adminGraphql<{ webhook: { create: { secret: string } } }>(
+    CREATE_WEBHOOK_MUTATION,
+    { input },
+    { ...options, denied: NEEDS_WEBHOOKS_MANAGE_HINT },
+  );
+  return data.webhook.create.secret;
 }
 
 export const REPORT_INTEGRATION_MUTATION = `mutation CliReportIntegration(

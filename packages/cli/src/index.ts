@@ -2,24 +2,33 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { runAddBlock } from "./add-block";
-import { doctorArgs, flagValue, hasFlag, routesArgs } from "./args";
+import {
+  doctorArgs,
+  flagValue,
+  hasFlag,
+  routesArgs,
+  templateArgs,
+  typesArgs,
+} from "./args";
 import { runDoctor } from "./doctor";
 import { runInit } from "./init";
 import { runLink } from "./link";
 import { runRoutes } from "./routes";
 import { runSyncManifest, SYNC_MANIFEST_USAGE } from "./sync-manifest";
+import { runTemplate } from "./template";
 import { runTypes } from "./types-command";
 
 const USAGE = [
   "usage: cmssy <command>",
   "  cmssy init [--dir <path>] [--force] [--move-root]",
   "  cmssy routes [--dir <path>] [--dry-run]",
+  "  cmssy template [--dir <path>] [--since <commit>] [--files] [--check]",
   "  cmssy doctor [--dir <path>] [--offline] [--preview-url <url>]",
   "  cmssy add block <name> [--dir <path>]",
   "  cmssy link [--token <cs_...>] [--workspace <slug>] [--preview-url <url>] [--integration <key>]",
   "  cmssy types [--out <path>] [--operations-out <path>] [--no-operations]",
   "              [--check] [--org <slug>] [--workspace <slug>]",
-  "              [--include-pages] [--token <cs_...>]",
+  "              [--no-register] [--include-pages] [--token <cs_...>]",
   ...SYNC_MANIFEST_USAGE,
 ].join("\n");
 
@@ -79,8 +88,18 @@ async function main(): Promise<void> {
     process.exitCode = await runLinkCommand(args);
     return;
   }
-  if ((command === "routes" || command === "doctor") && hasFlag(args, "--help")) {
+  if (
+    (command === "routes" || command === "doctor" || command === "template") &&
+    hasFlag(args, "--help")
+  ) {
     console.log(USAGE);
+    return;
+  }
+  if (command === "template") {
+    process.exitCode = await runTemplate(templateArgs(args), {
+      cwd: process.cwd(),
+      log: (line) => console.log(line),
+    });
     return;
   }
   if (command === "routes") {
@@ -105,16 +124,7 @@ async function main(): Promise<void> {
   }
   if (command === "types") {
     process.exitCode = await runTypes(
-      {
-        out: flagValue(args, "--out"),
-        org: flagValue(args, "--org"),
-        workspace: flagValue(args, "--workspace"),
-        check: hasFlag(args, "--check"),
-        includePages: hasFlag(args, "--include-pages"),
-        token: flagValue(args, "--token"),
-        operationsOut: flagValue(args, "--operations-out"),
-        noOperations: hasFlag(args, "--no-operations"),
-      },
+      typesArgs(args),
       {
         cwd: process.cwd(),
         env: process.env,

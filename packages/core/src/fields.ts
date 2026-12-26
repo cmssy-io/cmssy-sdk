@@ -14,6 +14,7 @@ import type {
   TypedField,
 } from "@cmssy/types";
 import type { CmssyRecordSort } from "./data/queries";
+import type { RegisteredData, RegisteredModel } from "./register";
 
 export type {
   BlockPropsSchema,
@@ -80,7 +81,7 @@ type TableFieldOptions = BaseFieldOptions & Pick<FieldOptions, "maxColumns">;
 
 type RelationFieldOptions = BaseFieldOptions &
   ItemCountOptions & {
-    model: string;
+    model: RegisteredModel;
     mode?: RelationMode;
     multiple?: boolean;
     /** `<fieldKey>_asc` / `<fieldKey>_desc`; omit for the model's default sort. */
@@ -124,9 +125,13 @@ type ObjectValue<O> = O extends {
   ? InferBlockContent<Schema>
   : Record<string, unknown>;
 
-type RelationValue<O> = O extends { mode: "all" } | { multiple: true }
-  ? CmssyModelRecord[]
-  : CmssyModelRecord | undefined;
+type RelationRecord<O extends RelationFieldOptions> = CmssyModelRecord<
+  RegisteredData<O["model"]>
+>;
+
+type RelationValue<O extends RelationFieldOptions> = O extends { mode: "all" } | { multiple: true }
+  ? RelationRecord<O>[]
+  : RelationRecord<O> | undefined;
 
 /**
  * A page selector holds a list unless it is explicitly single. The default is

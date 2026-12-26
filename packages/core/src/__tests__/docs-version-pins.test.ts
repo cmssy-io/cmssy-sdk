@@ -33,15 +33,12 @@ const guides = [
 
 const PIN =
   /@cmssy\/(?:core|react|next|astro|remix|cli|codemod|eslint-plugin)@(?:next|[~^]?\d+(?:\.\d+)*(?:-[0-9A-Za-z.-]+)?)/g;
-const HISTORICAL = new Set(["packages/core/README.md: @cmssy/core@16.9.0"]);
 
-const pins = guides
-  .flatMap((file) =>
-    (readFileSync(file, "utf8").match(PIN) ?? []).map(
-      (pin) => `${relative(repoRoot, file)}: ${pin}`,
-    ),
-  )
-  .filter((pin) => !HISTORICAL.has(pin));
+const pins = guides.flatMap((file) =>
+  (readFileSync(file, "utf8").match(PIN) ?? []).map(
+    (pin) => `${relative(repoRoot, file)}: ${pin}`,
+  ),
+);
 
 describe.skipIf(version.includes("-"))("version pins in the guides", () => {
   it("finds the commands that pin a version", () => {

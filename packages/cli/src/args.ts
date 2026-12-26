@@ -49,3 +49,30 @@ export function doctorArgs(args: string[]) {
     previewUrl: values["preview-url"],
   };
 }
+
+export function templateArgs(args: string[]) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      dir: { type: "string" },
+      since: { type: "string" },
+      files: { type: "boolean" },
+      check: { type: "boolean" },
+    },
+  });
+  return values;
+}
+
+export function typesArgs(args: string[]) {
+  return {
+    out: flagValue(args, "--out"),
+    org: flagValue(args, "--org"),
+    workspace: flagValue(args, "--workspace"),
+    check: hasFlag(args, "--check"),
+    includePages: hasFlag(args, "--include-pages"),
+    token: flagValue(args, "--token"),
+    operationsOut: flagValue(args, "--operations-out"),
+    noRegister: hasFlag(args, "--no-register"),
+    noOperations: hasFlag(args, "--no-operations"),
+  };
+}

@@ -6,7 +6,7 @@ browser, build script or framework adapter.
 
 ## Try v20
 
-Install `@cmssy/core@20.4.0`. Public reads need an organization and workspace slug.
+Install `@cmssy/core@20.8.0`. Public reads need an organization and workspace slug.
 
 ```ts
 import { createClient } from "@cmssy/core";
@@ -36,8 +36,8 @@ Start with the [site quickstart](docs/getting-started/quickstart.md),
 | `@cmssy/remix`         | React Router 7+ bindings: page loader, framing CSP. No edit route needed - a React Router page always sees its query string.                                                      |
 | `@cmssy/astro`         | Astro bindings: middleware, page loader. Depends on `@cmssy/core`; `@cmssy/react` is a peer - blocks render as React islands.                                                    |
 | `@cmssy/eslint-plugin` | Catches the crash a build cannot: a client component reaching the cmssy config.                                                                                                  |
-| `@cmssy/codemod`       | `npx @cmssy/codemod@20.4.0 v20 . --dry` previews the import migration.                                                                                                                     |
-| `@cmssy/cli`           | [`cmssy init`](docs/cli.md) generates the cmssy wiring; `cmssy link` connects it to a workspace; [`cmssy types`](docs/cli.md#cmssy-types-cmssycli) types the workspace's models; [`cmssy sync-manifest`](docs/cli.md#cmssy-sync-manifest-cmssycli) pushes the block and layout manifest from the build. |
+| `@cmssy/codemod`       | `npx @cmssy/codemod@20.8.0 v20 . --dry` previews the import migration.                                                                                                                     |
+| `@cmssy/cli`           | [`cmssy init`](docs/cli.md) generates the cmssy wiring; `cmssy link` connects it to a workspace; [`cmssy types`](docs/cli.md#cmssy-types-cmssycli) types the workspace's models; [`cmssy sync-manifest`](docs/cli.md#cmssy-sync-manifest-cmssycli) pushes the block and layout manifest from the build; [`cmssy template`](docs/cli.md#cmssy-template-cmssycli) lists the storefront template changes a shop has not received. |
 
 ## Docs
 
@@ -48,6 +48,7 @@ Start with the [site quickstart](docs/getting-started/quickstart.md),
 | [**Troubleshooting**](docs/troubleshooting.md)        | Symptom → cause. Every row cost us half a day, and none of them failed a build.                          |
 | [**Testing**](docs/testing.md)                        | `checkCmssyEditMode` - the editor is the one path a build cannot check.                                  |
 | [**API reference**](docs/reference/sdk-api.md)        | Every public export, with signatures: gateway, editor wiring, blocks.                                    |
+| [**Versions and support**](docs/reference/support.md) | Which majors get fixes and until when, and how long a deprecated API field stays.                        |
 | [**Migrating to v20**](docs/migrations/v19-to-v20.md) | Move three delivery imports to Core and adopt the client incrementally. |
 | [**Migrating to v19**](docs/migrations/v18-to-v19.md) | Include the media type in fixtures. |
 | [**Migrating to v18**](docs/migrations/v17-to-v18.md) | Update form submission results. |

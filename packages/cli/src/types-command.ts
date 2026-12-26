@@ -15,6 +15,7 @@ import { loadEnvFiles } from "./env-load";
 import {
   generateModelTypes,
   preambleImports,
+  typesCommand,
   type ModelDefinition,
 } from "./model-types";
 import {
@@ -70,6 +71,7 @@ export interface TypesOptions {
   token?: string;
   operationsOut?: string;
   noOperations?: boolean;
+  noRegister?: boolean;
 }
 
 export interface TypesDeps {
@@ -604,11 +606,13 @@ export async function runTypes(
     }
     const inside = relative(deps.cwd, requested);
     const shown = inside && !inside.startsWith("..") ? inside : requested;
-    const command = pages ? "types --include-pages" : "types";
+    const register = !options.noRegister;
+    const command = typesCommand({ pages, register });
     const source = generateModelTypes(models, {
       workspace,
       command: `npx @cmssy/cli@${cliTag()} ${command}`,
       pages,
+      register,
       language: site.public.siteConfig?.defaultLanguage,
     });
 

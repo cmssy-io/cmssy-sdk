@@ -45,6 +45,45 @@ published pages and editor routes. For rollback, restore the previous
 application code, manifest and lockfile together. Reinstall with
 `pnpm install --frozen-lockfile` and redeploy the verified application.
 
+## Release a new major
+
+The [support policy](./reference/support.md) is a promise to sites we cannot
+see. Before a major is merged to `main`:
+
+1. Check the date. A major comes out at least 6 months after the previous one,
+   so v21 is not released before 2027-06-21.
+2. Update the table in `docs/reference/support.md`: the new major, and the date
+   6 months ahead on which the previous one stops getting fixes.
+3. In cmssy, replace the frozen operations of the previous major that
+   `apps/backend/src/graphql/delivery-support.test.ts` reads with those of the
+   last minor before the new major.
+
+## Release a critical fix for the previous major
+
+The release service publishes `main` under `latest`, so it cannot do this. Work
+by hand, from a branch that starts at the last tag of that major. For v19:
+
+1. Push a branch `release-19` at the newest `v19` tag, unless it exists:
+   `git push origin "v19.46.3^{commit}:refs/heads/release-19"`. Start a fix branch from
+   it. Fix, add a test, set the next patch version in the eight packages, add a
+   changelog entry.
+2. Run the checks from "Prepare a release" and open a pull request from the fix
+   branch into `release-19`, never into `main`. Merge it after review and publish
+   from `release-19`.
+3. Check out the merged commit of `release-19` in a clean worktree. Install, build
+   and run the same checks again there: `pnpm pack` takes `dist` as it is, so a
+   build from before the merge would be published.
+4. In each of the eight packages run `pnpm pack`, then publish the tarball under
+   its own tag. npm refuses `v19` as a tag name, and without `--tag` the old major
+   becomes `latest` for everyone.
+
+   ```bash
+   npm publish <tarball> --tag release-19 --access public --auth-type=web
+   ```
+
+5. Check that `latest` did not move, then create the GitHub release from the
+   branch, not marked as latest.
+
 ## Schema drift
 
 The schema check compares the vendored GraphQL schema with production

@@ -6,7 +6,7 @@ components, with live edit-mode preview built in. Pairs with
 [`@cmssy/react`](https://www.npmjs.com/package/@cmssy/react) for blocks and `@cmssy/core` for delivery.
 
 ```bash
-pnpm add @cmssy/core@20.4.0 @cmssy/next@20.4.0 @cmssy/react@20.4.0
+pnpm add @cmssy/core@20.8.0 @cmssy/next@20.8.0 @cmssy/react@20.8.0
 ```
 
 [`createSite` from `@cmssy/next/server`](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md#use-a-site-adapter)
@@ -156,20 +156,12 @@ Root: `defineCmssyConfig`, `localizeHref`, `nextRetryMode`, `cmssyCachedFetch`,
 `CMSSY_CONTENT_TAG` and the types. The full list, with signatures, is in
 [docs/reference/sdk-api.md](../../docs/reference/sdk-api.md).
 
-## Versioning: this package, not the API
+## Versions and support
 
-**Pinning this package does not pin the API it talks to.** The package version
-covers this client - its exports and their behaviour, normal semver. The cmssy
-delivery API is a hosted service whose GraphQL schema can change on any deploy,
-without a release here.
-
-There is no dated API version to pin; the delivery endpoint has no version
-segment. What protects you today is that a breaking schema change cannot merge
-silently - it is caught by a gate that validates the SDK's own operations, and
-shipping one anyway takes a recorded approval - and that fields we intend to
-remove are marked `@deprecated` first. There is no guaranteed deprecation window
-and no minimum notice period. Details in
-[`@cmssy/core`](https://www.npmjs.com/package/@cmssy/core).
+The latest major gets features and all fixes, and the previous one gets critical
+fixes for 6 months after the new major is released. A Delivery API field stays
+for at least 6 months after it is marked `@deprecated`. Dates and details:
+[Versions and support](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/support.md).
 
 ## License
 

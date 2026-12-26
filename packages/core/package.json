@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/core",
-  "version": "20.4.0",
+  "version": "20.8.0",
   "engines": {
     "node": ">=20"
   },
@@ -105,7 +105,7 @@
     "vitest": "^2.1.0"
   },
   "dependencies": {
-    "@cmssy/types": "0.78.0",
+    "@cmssy/types": "0.80.0",
     "jose": "^6.2.3"
   }
 }
