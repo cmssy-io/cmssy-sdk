@@ -6,6 +6,20 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.8.1
+
+Nothing to do, unless you call `orders.waitForStock` with a short `maxWaitMs`.
+
+- `maxWaitMs` of `orders.waitForStock` now covers the requests, not only the
+  pauses between them. A slow answer could hold the call long after the limit.
+  At the limit the open request is cancelled and you get the last state, as
+  before.
+- When even the first request has no answer by then, there is no state to return
+  and the call throws `TIMEOUT`. **Check a `maxWaitMs` shorter than one request**,
+  such as `0`: use `orders.get(access)` for a single look.
+- Aborting your own `signal` ends the call at once, also when a custom `fetch`
+  does not listen to it.
+
 ## 20.8.0
 
 Nothing to do, unless your shop sells in a currency without two decimals.

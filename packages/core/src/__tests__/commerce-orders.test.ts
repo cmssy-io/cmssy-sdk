@@ -4,8 +4,11 @@ import {
   createClient,
   isCmssyError,
   type CmssyCheckoutInput,
+  type CmssyError,
+  type CmssyOrderWaitOptions,
   type CmssyPlacedOrder,
   type FetchLike,
+  type RetryOption,
 } from "../index";
 import { COMMERCE_CHECKOUT_MUTATION } from "../data/commerce-cart";
 
@@ -138,7 +141,7 @@ describe("following an order", () => {
     const { calls, commerce } = shop(pending);
     const { value } = await run(commerce.orders.waitForStock(access));
     expect(value?.reservation).toEqual(pending.reservation);
-    expect(calls).toHaveLength(4);
+    expect(calls, "a fourth look would start at 30 seconds, with no time left for an answer").toHaveLength(3);
   });
 
   it("does not look again when the next look falls after the time limit", async () => {
@@ -188,6 +191,121 @@ describe("following an order", () => {
     expect(((await work) as Error).message).toBe("left");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("the time limit of a wait covers the requests (CMS-2683)", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  type Look = [ms: number, answer: object | number];
+
+  function slowShop(looks: Look[], { obeysSignal = true, retry = false as RetryOption } = {}) {
+    const started = Date.now();
+    const asked: number[] = [];
+    const signals: (AbortSignal | undefined)[] = [];
+    const fetch: FetchLike = (_url, init) => {
+      const { signal } = init;
+      const [ms, answer] = looks[Math.min(asked.length, looks.length - 1)]!;
+      asked.push(Date.now() - started);
+      signals.push(signal);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => resolve(typeof answer === "number"
+            ? new Response("{}", { status: answer })
+            : Response.json({ data: { public: { order: { byToken: { id: "o1", ...answer } } } } })),
+          ms,
+        );
+        if (obeysSignal)
+          signal?.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          });
+      });
+    };
+    const { commerce } = createClient({ org: "acme", workspaceSlug: "shop", fetch, retry });
+    const wait = async (options: CmssyOrderWaitOptions, act?: { at: number; run: () => void }) => {
+      const result = commerce.orders.waitForStock(access, options).then(
+        (order) => ({ status: order.reservation?.status, at: Date.now() - started }),
+        (error: unknown) => ({ error, at: Date.now() - started }),
+      );
+      if (act) setTimeout(act.run, act.at);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(vi.getTimerCount(), "a timer that stays behind keeps a Node process alive").toBe(0);
+      return result;
+    };
+    return { asked, signals, wait };
+  }
+
+  describe.each([["obeys", true], ["ignores", false]])("a transport that %s the signal", (_name, obeysSignal) => {
+    it("gives back the last state when a later look has no answer in time", async () => {
+      const { asked, signals, wait } = slowShop([[100, pending], [60_000, held]], { obeysSignal });
+      expect(await wait({ maxWaitMs: 15_000 })).toEqual({ status: "PENDING_RESERVATION", at: 15_000 });
+      expect(asked).toEqual([0, 10_100]);
+      expect(signals[1]?.aborted, "the request nobody waits for must be cancelled").toBe(true);
+    });
+
+    it("fails with TIMEOUT when the first look has no answer in time", async () => {
+      const { asked, signals, wait } = slowShop([[60_000, held]], { obeysSignal });
+      const { error, at } = await wait({ maxWaitMs: 15_000 }) as { error: unknown; at: number };
+      expect(isCmssyError(error, "TIMEOUT")).toBe(true);
+      expect((error as CmssyError).retryable).toBe(true);
+      expect([at, asked.length, signals[0]?.aborted]).toEqual([15_000, 1, true]);
+    });
+
+    it("throws the reason of the caller at once, also when a state is known", async () => {
+      for (const [looks, at] of [[[[60_000, held]], 2_000], [[[0, pending], [60_000, held]], 12_000]] as [Look[], number][]) {
+        const { asked, signals, wait } = slowShop(looks, { obeysSignal });
+        const leave = new AbortController();
+        const left = new Error("left");
+        const result = await wait({ signal: leave.signal }, { at, run: () => leave.abort(left) });
+        expect(result).toEqual({ error: left, at });
+        expect(asked).toHaveLength(looks.length);
+        expect(signals.at(-1)?.aborted).toBe(true);
+      }
+    });
+  });
+
+  it("takes an answer that arrives just before the limit", async () => {
+    const { signals, wait } = slowShop([[100, pending], [4_899, held]]);
+    expect(await wait({ maxWaitMs: 15_000 })).toEqual({ status: "HELD", at: 14_999 });
+    expect(signals.some((signal) => signal?.aborted)).toBe(false);
+  });
+
+  it("does not take a timeout of the caller for its own limit", async () => {
+    const { wait } = slowShop([[100, pending], [60_000, held]]);
+    const caller = new AbortController();
+    const { error, at } = await wait(
+      { maxWaitMs: 15_000, signal: caller.signal },
+      { at: 12_000, run: () => caller.abort(new DOMException("too slow", "TimeoutError")) },
+    ) as { error: unknown; at: number };
+    expect([isCmssyError(error, "TIMEOUT"), at]).toEqual([true, 12_000]);
+  });
+
+  it("ends in time when the clock of the device is set back", async () => {
+    const { asked, wait } = slowShop([[100, pending], [60_000, held]]);
+    const hour = 3_600_000;
+    const result = await wait({ maxWaitMs: 15_000 }, { at: 12_000, run: () => vi.setSystemTime(Date.now() - hour) });
+    expect(result).toEqual({ status: "PENDING_RESERVATION", at: 15_000 - hour });
+    expect(asked).toHaveLength(2);
+  });
+
+  it("starts no look at the limit itself", async () => {
+    const { asked, wait } = slowShop([[100, pending]]);
+    expect(await wait({ maxWaitMs: 20_200 })).toEqual({ status: "PENDING_RESERVATION", at: 10_200 });
+    expect(asked).toEqual([0, 10_100]);
+  });
+
+  it("stops the retries of a look at the limit", async () => {
+    const retry = { maxRetries: 50, baseDelayMs: 1_000, maxDelayMs: 1_000, maxTotalWaitMs: 60_000 };
+    const { asked, wait } = slowShop([[0, pending], [0, 503]], { retry });
+    expect(await wait({ maxWaitMs: 15_000 })).toEqual({ status: "PENDING_RESERVATION", at: 15_000 });
+    expect(asked.length).toBeGreaterThan(2);
+    expect(Math.max(...asked)).toBeLessThan(15_000);
+  });
+
+  it("looks as long as it takes without a limit", async () => {
+    const { wait } = slowShop([[100, pending], [100, pending], [100, pending], [100, pending], [100, held]]);
+    expect(await wait({ maxWaitMs: Infinity })).toEqual({ status: "HELD", at: 40_500 });
   });
 });
 
