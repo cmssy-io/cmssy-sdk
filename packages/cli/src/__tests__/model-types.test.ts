@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -85,6 +85,22 @@ describe("generateModelTypes", () => {
     expect(output).toContain('from the "acme" workspace');
     expect(output).toContain("npx @cmssy/cli@latest types");
     expect(output).toContain("Do not edit");
+  });
+
+  it("registers nonempty models after the page contracts", () => {
+    const options = { workspace: "acme", pages: [product] };
+    const source = generateModelTypes([product], options);
+    expect(generate()).toContain("interface CmssyRegister");
+    expect(source.slice(source.indexOf("export interface PageTypes"))).toContain(
+      'declare module "@cmssy/core" {\n  interface CmssyRegister {\n    models: Models;\n  }\n}\n',
+    );
+    expect(generateModelTypes([], options)).not.toContain("CmssyRegister");
+  });
+
+  it("records the opt-out in the header", () => {
+    const source = generateModelTypes([product], { workspace: "acme", register: false });
+    expect(source).not.toContain("CmssyRegister");
+    expect(source.split("\n")[0]).toContain("types --no-register`");
   });
 
   it("gives the typed record list the cursor to its next page", () => {
@@ -264,7 +280,10 @@ describe("generated output compiles against the real @cmssy/core", () => {
     writeFileSync(
       file,
       `${types}
-import { createClient } from "@cmssy/core";
+import { createClient, fields, type InferBlockContent } from "@cmssy/core";
+const relations = { item: fields.relation({ model: "product" }) };
+declare const block: InferBlockContent<typeof relations>;
+const relationTitle: string | undefined = block.item?.data.title;
 import type { Models as EmptyModels } from "./empty";
 
 const config = { org: "acme", workspaceSlug: "shop" };
@@ -388,5 +407,120 @@ void _record;
       });
 
     expect(messages).toEqual([]);
+  });
+});
+
+describe("generated relation types", () => {
+  function compile(models: string, consumer: string, legacy = false) {
+    const dir = mkdtempSync(join(tmpdir(), "cmssy-relations-"));
+    const file = join(dir, "block.ts");
+    const generated = join(dir, "models.ts");
+    writeFileSync(generated, models);
+    writeFileSync(file, consumer);
+    if (legacy) {
+      const core = join(dir, "node_modules/@cmssy/core");
+      mkdirSync(core, { recursive: true });
+      writeFileSync(join(core, "index.d.ts"), `
+export type { CmssyLocalizedValue, ResolvedMedia, FileFieldValue, CmssyModelRecord } from "@cmssy/types";
+`);
+    }
+    const program = ts.createProgram([generated, file], {
+      noEmit: true,
+      strict: true,
+      skipLibCheck: !legacy,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      jsx: ts.JsxEmit.ReactJSX,
+      baseUrl: resolve(__dirname, "../../../.."),
+      paths: {
+        ...(!legacy && { "@cmssy/core": ["packages/core/src/index.ts"] }),
+        "@cmssy/core/*": ["packages/core/src/*"],
+        "@cmssy/react": ["packages/react/src/index.ts"],
+        "@cmssy/react/*": ["packages/react/src/*"],
+        "@cmssy/types": ["packages/core/node_modules/@cmssy/types"],
+      },
+    });
+    return ts.getPreEmitDiagnostics(program).map(d => ts.flattenDiagnosticMessageText(d.messageText, " "));
+  }
+
+  it("adds the interface to an older core with only the preamble exports", () => {
+    expect(compile(generate(), `
+import type { CmssyRegister } from "@cmssy/core";
+declare const title: CmssyRegister["models"]["product"]["data"]["title"];
+const text: string = title;
+`, true)).toEqual([]);
+  });
+
+  const checks = `
+import type { CmssyModelRecord } from "@cmssy/core";
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
+  (<T>() => T extends B ? 1 : 2) ? true : false;
+type Assert<T extends true> = T;
+`;
+
+  it.each(["core", "react"])("infers registered records through @cmssy/%s", (pkg) => {
+    const source = generate([product, { slug: "category", fields: [] }]);
+    const errors = compile(source, `
+${checks}
+import { fields, ${pkg === "react" ? "defineBlock, type BlockProps" : "type InferBlockContent"} } from "@cmssy/${pkg}";
+import type { Models } from "./models";
+const props = {
+  all: fields.relation({ model: "product", mode: "all", required: true }),
+  one: fields.relation({ model: "product", mode: "picked", required: true }),
+  many: fields.relation({ model: "product", multiple: true, required: true }),
+  rows: fields.repeater({ required: true, itemSchema: {
+    item: fields.relation({ model: "product", required: true }),
+  } }),
+  group: fields.object({ required: true, itemSchema: {
+    items: fields.relation({ model: "product", multiple: true, required: true }),
+  } }),
+};
+type Content = ${pkg === "react" ? 'BlockProps<typeof props>["content"]' : "InferBlockContent<typeof props>"};
+type Product = CmssyModelRecord<Models["product"]["data"]>;
+type All = Assert<Equal<Content["all"], Product[]>>;
+type One = Assert<Equal<Content["one"], Product | undefined>>;
+type Many = Assert<Equal<Content["many"], Product[]>>;
+type Row = Assert<Equal<Content["rows"][number]["item"], Product | undefined>>;
+type Group = Assert<Equal<Content["group"]["items"], Product[]>>;
+type Data = Content["all"][number]["data"];
+type Title = Assert<Equal<Data["title"], string>>;
+type Price = Assert<Equal<Data["price"], number>>;
+type Stock = Assert<Equal<Pick<Data, "inStock">, { inStock?: boolean }>>;
+${pkg === "react" ? `
+defineBlock({
+  type: "products",
+  props,
+  loader: ({ content }) => {
+    type Loaded = Assert<Equal<typeof content.all, Product[]>>;
+    return content.all.map(item => item.data.title);
+  },
+  component: (_props: BlockProps<typeof props>) => null,
+});
+` : ""}
+fields.relation({ model: "unknown-slug" });
+declare const content: Content;
+content.all[0].data.missing;
+`);
+    expect(errors).toEqual([
+      expect.stringContaining('"unknown-slug"'),
+      expect.stringContaining("Property 'missing' does not exist"),
+    ]);
+  });
+
+  it("keeps arbitrary slugs and unknown data without registration", () => {
+    const source = generateModelTypes([product], { workspace: "acme", register: false });
+    expect(compile(source, `
+${checks}
+import { fields, type InferBlockContent } from "@cmssy/core";
+import { fields as reactFields, type BlockProps } from "@cmssy/react";
+const props = {
+  one: fields.relation({ model: "anything" }),
+  many: reactFields.relation({ model: "anything-else", multiple: true, required: true }),
+};
+type RecordValue = CmssyModelRecord<Record<string, unknown>>;
+type One = Assert<Equal<InferBlockContent<typeof props>["one"], RecordValue | undefined>>;
+type Many = Assert<Equal<BlockProps<typeof props>["content"]["many"], RecordValue[]>>;
+`)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/react",
-  "version": "20.5.1",
+  "version": "20.6.0",
   "engines": {
     "node": ">=20"
   },

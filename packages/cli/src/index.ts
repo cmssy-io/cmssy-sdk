@@ -8,6 +8,7 @@ import {
   hasFlag,
   routesArgs,
   templateArgs,
+  typesArgs,
 } from "./args";
 import { runDoctor } from "./doctor";
 import { runInit } from "./init";
@@ -27,7 +28,7 @@ const USAGE = [
   "  cmssy link [--token <cs_...>] [--workspace <slug>] [--preview-url <url>] [--integration <key>]",
   "  cmssy types [--out <path>] [--operations-out <path>] [--no-operations]",
   "              [--check] [--org <slug>] [--workspace <slug>]",
-  "              [--include-pages] [--token <cs_...>]",
+  "              [--no-register] [--include-pages] [--token <cs_...>]",
   ...SYNC_MANIFEST_USAGE,
 ].join("\n");
 
@@ -123,16 +124,7 @@ async function main(): Promise<void> {
   }
   if (command === "types") {
     process.exitCode = await runTypes(
-      {
-        out: flagValue(args, "--out"),
-        org: flagValue(args, "--org"),
-        workspace: flagValue(args, "--workspace"),
-        check: hasFlag(args, "--check"),
-        includePages: hasFlag(args, "--include-pages"),
-        token: flagValue(args, "--token"),
-        operationsOut: flagValue(args, "--operations-out"),
-        noOperations: hasFlag(args, "--no-operations"),
-      },
+      typesArgs(args),
       {
         cwd: process.cwd(),
         env: process.env,
