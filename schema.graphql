@@ -2032,11 +2032,6 @@ input CheckoutInput {
   """
   expectedTotal: Int
 
-  """
-  Use a random key (16-128 letters, digits, _ or -) per purchase. Retry with identical input, buyer and channel to recover an existing order.
-  """
-  idempotencyKey: String
-
   """Buyer's purchase-order reference, frozen on the order"""
   poNumber: String
   shippingAddress: ShippingAddressInput
@@ -11378,9 +11373,16 @@ type WebhookMutations {
   delete(id: ID!): DeletionResult!
 
   """
-  Sends the stored payload again as a new delivery with its own attempt ladder. The original row is left untouched.
+  Sends the stored payload again as a new delivery with its own attempt ladder. The original row is left untouched. When the endpoint address changed since that delivery, it needs targetVersion and answers VERSION_CONFLICT without it or with an outdated one: read replayTarget again and ask for a new confirmation, never retry on your own.
   """
-  redeliver(deliveryId: ID!): WebhookDelivery!
+  redeliver(
+    deliveryId: ID!
+
+    """
+    The version from replayTarget the operator confirmed. Without it a delivery goes only to the address it was created for.
+    """
+    targetVersion: String
+  ): WebhookDelivery!
   rotateSecret(
     """
     Hours the previous secret keeps signing alongside the new one, capped at 24. Omit or 0 for an immediate cutover, which breaks delivery until the consumer redeploys.
@@ -11397,6 +11399,29 @@ type WebhookQueries {
   eventTypes: [String!]!
   historySources: [WebhookHistorySource!]!
   list: [WebhookEndpoint!]!
+
+  """
+  Preview of redeliver for one delivery. Refuses whatever redeliver would refuse, except a changed address, which it describes.
+  """
+  replayTarget(deliveryId: ID!): WebhookReplayTarget!
+}
+
+"""
+Where a replay of one delivery would go now. Addresses are shown as host and path only.
+"""
+type WebhookReplayTarget {
+  """
+  True when the endpoint address is not the one the delivery was created for. It compares full addresses, so it can be true while both labels read the same.
+  """
+  changed: Boolean!
+  event: String!
+  previousUrlLabel: String!
+  urlLabel: String!
+
+  """
+  Opaque version of this endpoint's current route. Pass it to redeliver as targetVersion to confirm this address.
+  """
+  version: String!
 }
 
 type Workspace {
