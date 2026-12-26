@@ -80,8 +80,12 @@ The file registers the models for the whole project, so the block has nothing to
 import. Without it, any slug is accepted and `data` is `Record<string, unknown>`:
 narrow each value before rendering.
 
-The type describes the model, not every stored record. A record saved before a
-field became required can still miss it: save it again in cmssy.
+The type describes the model, not every stored value. Two cases need a save in
+cmssy before the page matches the type:
+
+- A record saved before a field became required still misses that field.
+- After you change `model` on a picked relation, pages keep the records of the old
+  model until an editor picks new ones.
 
 Use `record.id` as the React key. A picked single is `undefined` when the
 reference dangles (the record was deleted); no `required` flag can rule that

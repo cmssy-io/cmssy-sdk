@@ -18,8 +18,8 @@ Nothing to do. Blocks see the new types after the next `cmssy types`.
 - After that run, TypeScript reports a relation to a model the workspace does not
   have and a field the model does not have. Such a block was already broken at
   runtime.
-- An app that reads two workspaces writes the second file with
-  `cmssy types --no-register`.
+- An app that reads two workspaces turns the registration off with
+  `cmssy types --no-register`. See [the CLI guide](docs/cli.md#cmssy-types-cmssycli).
 
 ## 20.5.1
 
