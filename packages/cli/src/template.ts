@@ -66,7 +66,7 @@ function changes({ history, start }: Match, files: Comparison[]) {
     if (!affected.length) continue;
     const edits = affected.filter(edited).map(({ path }) => path);
     const ready = affected.length - edits.length;
-    if (!ready && commit.index <= start.index) continue;
+    if (!ready && !commit.money && commit.index <= start.index) continue;
     const lines = [
       `${commit.date}  ${short(commit)}  ${commit.title}`,
       `  ${EXAMPLES_URL}/commit/${commit.hash}`,

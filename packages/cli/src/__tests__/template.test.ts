@@ -219,7 +219,8 @@ it("marks only missing money fixes from the changelog at the tip of main", async
     source,
     "CHANGELOG.md",
     `# Changes
-- **Money** [#1](https://github.com/cmssy-io/examples/pull/1) [#155](https://github.com/cmssy-io/examples/pull/155)
+- **Money** [#1](https://github.com/cmssy-io/examples/pull/1)
+  [#155](https://github.com/cmssy-io/examples/pull/155)
   Prices used EUR whatever the workspace
   currency was.
 - [#156](https://github.com/cmssy-io/examples/pull/156) New logo.
@@ -245,6 +246,18 @@ it("marks only missing money fixes from the changelog at the tip of main", async
   );
   expect(updated.text).not.toContain(currency);
   expect(updated.text).toContain(`/commit/${merge}\n${note}\n`);
+
+  const edited = shop(storefront);
+  write(edited, "cart", "a\nb\nc\ncustom");
+  git(edited, "add", ".");
+  expect((await run(edited, {}, source)).text).toContain(
+    `Template changes this project does not have: 1, 1 of them fixes code that handles money
+
+${date}  ${short(merge)}  Update cart
+  https://github.com/cmssy-io/examples/commit/${merge}
+${note}
+  1 file you edited: cart`,
+  );
 });
 
 it("checks changes counted only for an edited file behind the starting commit", async () => {

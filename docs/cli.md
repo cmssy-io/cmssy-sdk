@@ -562,7 +562,8 @@ regenerate them after taking a change instead of copying them.
 ## Fixes in code that handles money
 
 A wrong price, a lost refund or a payment nobody recorded costs more than a
-missing feature, so the report counts these fixes first and explains each one:
+missing feature, so the report counts these fixes in its header and explains each
+one:
 
 ```
 Template changes this project does not have: 12, 3 of them fix code that handles money
@@ -573,11 +574,12 @@ Template changes this project does not have: 12, 3 of them fix code that handles
   4 files you can take as they are
 ```
 
-The marks come from
+A fix is listed even when only a file you edited misses it, however old the fix
+is. The marks come from
 [CHANGELOG.md](https://github.com/cmssy-io/examples/blob/main/CHANGELOG.md) of
 the templates, where they stand for prices, tax, carts, payments, refunds and
-delivery. A mark added later shows up on an old change too. Nothing else about
-the report or the exit codes depends on them.
+delivery. A mark added later shows up on an old change too. The exit codes do not
+depend on the marks.
 
 ## Take a change
 

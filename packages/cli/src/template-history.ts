@@ -138,19 +138,19 @@ function moneyFixes(changelog: string) {
   const lines = changelog.split(/\r?\n/);
   const marker = "- **Money** ";
   const link =
-    /^\[#(\d+)\]\(https:\/\/github\.com\/cmssy-io\/examples\/pull\/\1\)(?: |$)/;
+    /^\[#(\d+)\]\(https:\/\/github\.com\/cmssy-io\/examples\/pull\/\1\) /;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (!line.startsWith(marker)) continue;
+    let text = line.slice(marker.length).trim();
+    while (lines[i + 1]?.startsWith("  ") && lines[i + 1]!.trim())
+      text += " " + lines[++i]!.trim();
     const pulls: string[] = [];
-    let text = line.slice(marker.length);
     for (let match = link.exec(text); match; match = link.exec(text)) {
       pulls.push(match[1]!);
       text = text.slice(match[0].length);
     }
-    while (lines[i + 1]?.startsWith("  ") && lines[i + 1]!.trim())
-      text += " " + lines[++i]!.trim();
-    for (const pull of pulls) fixes.set(pull, text.trim());
+    for (const pull of pulls) fixes.set(pull, text);
   }
   return fixes;
 }

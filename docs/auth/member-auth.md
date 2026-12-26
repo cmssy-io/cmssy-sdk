@@ -550,7 +550,11 @@ prices from `public.pricing` / `account.*`, not from the record's price field -
 that field holds the default-currency price only.
 
 ```ts
-import { fromMinorUnits, getPublicCatalogPrices } from "@cmssy/core";
+import {
+  currencyFractionDigits,
+  fromMinorUnits,
+  getPublicCatalogPrices,
+} from "@cmssy/core";
 
 const page = await getPublicCatalogPrices(
   cmssy,
@@ -558,9 +562,11 @@ const page = await getPublicCatalogPrices(
   { workspaceId, channel: "eu-export" },
 );
 const format = (minor: number, currency: string) =>
-  new Intl.NumberFormat("de-DE", { style: "currency", currency }).format(
-    fromMinorUnits(minor, currency),
-  );
+  new Intl.NumberFormat("de-DE", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: currencyFractionDigits(currency),
+  }).format(fromMinorUnits(minor, currency));
 const cards = page.items.map(({ record, price }) => ({
   id: record.id,
   label: price ? format(price.price, price.currency) : null,
