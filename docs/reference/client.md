@@ -231,16 +231,21 @@ const TECHNICAL = [
 
 export function refusalText(error: unknown): string | null {
   if (!isCmssyError(error) || error.retryable) return null;
-  if (TECHNICAL.includes(error.code)) return null;
   const refusal = error.cause;
   if (!(refusal instanceof CmssyGraphqlError)) return null;
+  const readable = refusal.errors.every(({ extensions }) => {
+    const code = extensions?.code;
+    return code !== undefined && !TECHNICAL.includes(code);
+  });
+  if (!readable) return null;
   return refusal.errors.map((entry) => entry.message).join(" ");
 }
 ```
 
 - **Never show `error.message` to a customer.** It is written for your log:
   `cmssy: request error - Product not found`. `refusalText` returns the API's own
-  sentence, or `null` when your page needs a text of its own.
+  sentence, or `null` when your page needs a text of its own. One response can
+  carry several errors and `error.code` is the code of the first, so check them all.
 - **`RATE_LIMITED` is also the answer to too many sign-in attempts.** Catch it in
   the sign-in form. `error.retryAfterMs` is set when the API says how long to wait.
 - **After a `TIMEOUT` or a `NETWORK_ERROR`, a mutation may still have run.** Read
