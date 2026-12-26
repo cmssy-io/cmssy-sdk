@@ -15,7 +15,7 @@ and `.env.example`.
 ```bash
 npx create-next-app@latest my-site
 cd my-site
-npx @cmssy/cli@20.7.0 init --move-root
+npx @cmssy/cli@20.8.0 init --move-root
 npm install
 ```
 
@@ -25,7 +25,7 @@ so the generated routes can serve `/`.
 
 ## Running the CLI
 
-Use `npx @cmssy/cli@20.7.0` for v20. Use the same version for the runtime packages. Commands
+Use `npx @cmssy/cli@20.8.0` for v20. Use the same version for the runtime packages. Commands
 shown with `@latest` elsewhere in this guide target the stable channel.
 
 `npx @cmssy/cli@latest` always runs the current release - a bare
@@ -89,9 +89,9 @@ wiring. It never grants permission to move root files.
 ## Add routes to an existing app
 
 ```bash
-npx @cmssy/cli@20.7.0 routes --dry-run
-npx @cmssy/cli@20.7.0 routes
-npx @cmssy/cli@20.7.0 doctor --offline
+npx @cmssy/cli@20.8.0 routes --dry-run
+npx @cmssy/cli@20.8.0 routes
+npx @cmssy/cli@20.8.0 doctor --offline
 ```
 
 Run in your Next, Astro or React Router project after configuring the site
@@ -106,7 +106,7 @@ to `doctor` to compare the expected origin with the workspace setting.
 ## Check the installation
 
 ```bash
-npx @cmssy/cli@20.7.0 doctor
+npx @cmssy/cli@20.8.0 doctor
 ```
 
 Run from the app directory. `doctor` checks that the declared SDK runtime
@@ -327,8 +327,8 @@ definitions and writes `cmssy/models.ts` and `cmssy/operations.graphql`.
 A new workspace with no visible models skips the models file.
 
 ```bash
-npx @cmssy/cli@20.7.0 types
-npx @cmssy/cli@20.7.0 types --check
+npx @cmssy/cli@20.8.0 types
+npx @cmssy/cli@20.8.0 types --check
 ```
 
 Import `Models` and pass it to `createClient<Models>` for typed record data,
@@ -347,8 +347,8 @@ needs a token with `PAGE_TYPES_VIEW`. Supply it with `CMSSY_API_TOKEN` or
 `--token`. Use the same flags when checking generated files in CI.
 
 ```bash
-npx @cmssy/cli@20.7.0 types --include-pages
-npx @cmssy/cli@20.7.0 types --include-pages --check
+npx @cmssy/cli@20.8.0 types --include-pages
+npx @cmssy/cli@20.8.0 types --include-pages --check
 ```
 
 See [typed catalog reads](reference/client.md#generate-types-for-a-catalog)
@@ -522,8 +522,8 @@ without a merge. It changes nothing in your project and needs no token, no
 workspace and no `.env`.
 
 ```bash
-npx @cmssy/cli@20.7.0 template
-npx @cmssy/cli@20.7.0 template --files
+npx @cmssy/cli@20.8.0 template
+npx @cmssy/cli@20.8.0 template --files
 ```
 
 Run it in the shop's git repository. It needs `git` and access to
@@ -537,7 +537,9 @@ temporary folder and removes it at the end.
    files with every version of the three templates. Nothing has to be recorded
    in your project.
 2. The template changes you do not have, oldest first: how many files you can
-   take as they are, and which files you edited yourself.
+   take as they are, and which files you edited yourself. A change that fixes
+   code handling money also says what was wrong. See
+   [Fixes in code that handles money](#fixes-in-code-that-handles-money).
 3. Every template file you edited, with the template version it is closest to,
    the number of later changes and the last of them. `--files` lists each one.
 4. How many files are in each state:
@@ -556,6 +558,26 @@ A folder that shares fewer than 10 files with every template version is refused.
 The command compares what git tracks, so a staged edit counts and an unstaged
 one does not. Lockfiles and generated files are listed like any other file:
 regenerate them after taking a change instead of copying them.
+
+## Fixes in code that handles money
+
+A wrong price, a lost refund or a payment nobody recorded costs more than a
+missing feature, so the report counts these fixes first and explains each one:
+
+```
+Template changes this project does not have: 12, 3 of them fix code that handles money
+
+2026-10-22  cfb6ccc  fix(next-storefront): price in the workspace currency and shop locale
+  https://github.com/cmssy-io/examples/commit/cfb6ccc...
+  Money: Prices were printed in EUR whatever currency the workspace sells in.
+  4 files you can take as they are
+```
+
+The marks come from
+[CHANGELOG.md](https://github.com/cmssy-io/examples/blob/main/CHANGELOG.md) of
+the templates, where they stand for prices, tax, carts, payments, refunds and
+delivery. A mark added later shows up on an old change too. Nothing else about
+the report or the exit codes depends on them.
 
 ## Take a change
 
@@ -589,7 +611,7 @@ names the last template commit you have dealt with, taken or decided against,
 so only later changes count:
 
 ```yaml
-- run: npx @cmssy/cli@20.7.0 template --check --since 8179350
+- run: npx @cmssy/cli@20.8.0 template --check --since 8179350
 ```
 
 Use a commit hash from the report, for example the last change it names. A change you ported by hand can stay on the

@@ -60,6 +60,7 @@ function edited(file: Comparison) {
 
 function changes({ history, start }: Match, files: Comparison[]) {
   const entries: string[] = [];
+  let money = 0;
   for (const commit of history) {
     const affected = files.filter(({ missing }) => missing.includes(commit));
     if (!affected.length) continue;
@@ -70,6 +71,10 @@ function changes({ history, start }: Match, files: Comparison[]) {
       `${commit.date}  ${short(commit)}  ${commit.title}`,
       `  ${EXAMPLES_URL}/commit/${commit.hash}`,
     ];
+    if (commit.money) {
+      lines.push(`  Money: ${commit.money}`);
+      money++;
+    }
     if (ready)
       lines.push(
         `  ${count(ready, "file")} you can take as ${ready === 1 ? "it is" : "they are"}`,
@@ -80,7 +85,7 @@ function changes({ history, start }: Match, files: Comparison[]) {
       );
     entries.push(lines.join("\n"));
   }
-  return entries;
+  return { entries, money };
 }
 
 function editedSummary(files: Comparison[]) {
@@ -158,10 +163,13 @@ function report(
   if (since)
     header.push(`Changes up to ${dated(since)} are treated as dealt with`);
   const missing = files.some((file) => file.missing.length);
-  const entries = changes(match, files);
+  const { entries, money } = changes(match, files);
+  const suffix = money
+    ? `, ${money} of them ${money === 1 ? "fixes" : "fix"} code that handles money`
+    : "";
   if (entries.length)
     header.push(
-      `Template changes this project does not have: ${entries.length}`,
+      `Template changes this project does not have: ${entries.length}${suffix}`,
     );
   const parts = [header.join("\n"), ...entries];
   if (!missing)

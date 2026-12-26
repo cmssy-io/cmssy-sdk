@@ -133,7 +133,29 @@ async function readIndex(cwd: string, signal: AbortSignal): Promise<Tree> {
   return tree;
 }
 
-function readHistory(log: string) {
+function moneyFixes(changelog: string) {
+  const fixes = new Map<string, string>();
+  const lines = changelog.split(/\r?\n/);
+  const marker = "- **Money** ";
+  const link =
+    /^\[#(\d+)\]\(https:\/\/github\.com\/cmssy-io\/examples\/pull\/\1\)(?: |$)/;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.startsWith(marker)) continue;
+    const pulls: string[] = [];
+    let text = line.slice(marker.length);
+    for (let match = link.exec(text); match; match = link.exec(text)) {
+      pulls.push(match[1]!);
+      text = text.slice(match[0].length);
+    }
+    while (lines[i + 1]?.startsWith("  ") && lines[i + 1]!.trim())
+      text += " " + lines[++i]!.trim();
+    for (const pull of pulls) fixes.set(pull, text.trim());
+  }
+  return fixes;
+}
+
+function readHistory(log: string, fixes: Map<string, string>) {
   const main: Commit[] = [];
   const templates = new Map<string, Version[]>(
     STOREFRONTS.map((name) => [name, []]),
@@ -149,7 +171,11 @@ function readHistory(log: string) {
       /^Merge pull request #\d+/.test(subject) && body
         ? body.split("\n")[0]!
         : subject;
-    const commit = { hash, date, title, index: main.length };
+    const pull =
+      /^Merge pull request #(\d+) from /.exec(subject)?.[1] ??
+      /\(#(\d+)\)$/.exec(subject)?.[1];
+    const money = pull && fixes.get(pull);
+    const commit = { hash, date, title, money, index: main.length };
     main.push(commit);
     while (fields[i]?.trimStart().startsWith(":")) {
       const [, , before, after, status] = fields[i++]!.trimStart().split(" ");
@@ -246,7 +272,22 @@ async function download(
     signal,
     "history",
   );
-  return { clone, ...readHistory(log.toString()) };
+  const file = await git(
+    clone,
+    ["ls-tree", "--name-only", "main", "--", "CHANGELOG.md"],
+    signal,
+    "history",
+  );
+  const changelog = file.length
+    ? await git(
+        clone,
+        ["cat-file", "blob", "main:CHANGELOG.md"],
+        signal,
+        "history",
+      )
+    : "";
+  const fixes = moneyFixes(changelog.toString());
+  return { clone, ...readHistory(log.toString(), fixes) };
 }
 
 interface History {

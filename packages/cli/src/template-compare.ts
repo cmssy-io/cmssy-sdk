@@ -4,6 +4,7 @@ export interface Commit {
   hash: string;
   date: string;
   title: string;
+  money?: string;
   index: number;
 }
 
