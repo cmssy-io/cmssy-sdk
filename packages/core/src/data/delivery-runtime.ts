@@ -203,7 +203,6 @@ export interface DeliveryRuntime {
   readonly config: CmssyClientConfig;
   readonly locale?: string;
   readonly previewSecret?: string;
-  resolveWorkspaceId(options?: RequestOptions): Promise<string>;
   settings(options?: RequestOptions): Promise<CmssySiteConfig | null>;
   execute<T, V>(
     document: CmssyOperation<T, V>,
@@ -403,7 +402,6 @@ export function createRuntime(
     read,
     request,
     settings: (options) => read(configRead, options),
-    resolveWorkspaceId: (options) => read(resolveId, options),
     execute: (document, variables, options) =>
       request(document, variables as Record<string, unknown>, options),
   };
