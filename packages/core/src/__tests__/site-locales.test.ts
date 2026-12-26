@@ -7,6 +7,7 @@ import {
   splitLocaleFromPath,
   type CmssySiteLocales,
 } from "../data/site-locales";
+import type { FetchLike } from "../content/content-client";
 import { createCmssyClient } from "../data/client";
 import { MODEL_RECORDS_QUERY } from "../data/queries";
 
@@ -261,6 +262,95 @@ describe("resolveSiteSettings", () => {
     expect(await resolveSiteSettings(config, { fetch })).toEqual(expected);
     expect(await resolveSiteSettings(config, { fetch })).toEqual(expected);
     expect(await resolveSiteLocales(config, { fetch })).toEqual(expected.siteLocales);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  function answers(workspaceSlug: string) {
+    const pending: Array<(workspaceId: string | null) => void> = [];
+    const fetch = vi.fn(
+      () =>
+        new Promise<Awaited<ReturnType<FetchLike>>>((resolve, reject) =>
+          pending.push((workspaceId) =>
+            workspaceId === null
+              ? reject(new Error("network down"))
+              : resolve({
+                  ok: true,
+                  status: 200,
+                  json: async () => ({
+                    data: {
+                      public: {
+                        siteConfig: { workspaceId, defaultLanguage: "pl" },
+                      },
+                    },
+                  }),
+                }),
+          ),
+        ),
+    );
+    const config = { apiUrl: "https://api.test", org: "acme", workspaceSlug };
+    const read = () => resolveSiteSettings(config, { fetch, retry: false });
+    return { fetch, read, pending };
+  }
+
+  const found = (workspaceId: string) => ({
+    siteLocales: { defaultLocale: "pl", locales: ["pl"] },
+    workspaceId,
+  });
+
+  it.each([
+    ["an older answer", "before-move"],
+    ["an older failure", null],
+  ])("keeps the newer settings when %s arrives late", async (_name, late) => {
+    const { fetch, read, pending } = answers(`late-${late}`);
+    const older = read();
+    const newer = read();
+    pending[1]!("after-move");
+    expect(await newer).toEqual(found("after-move"));
+    pending[0]!(late);
+
+    expect(await older).toEqual(found("after-move"));
+    expect(await read()).toEqual(found("after-move"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes an answer that arrives after a newer read failed", async () => {
+    const { fetch, read, pending } = answers("failed-first");
+    const older = read();
+    const newer = read();
+    pending[1]!(null);
+    expect((await newer).workspaceId).toBeUndefined();
+    pending[0]!("w-alive");
+
+    expect(await older).toEqual(found("w-alive"));
+    expect(await read()).toEqual(found("w-alive"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an answer when a read started after it fails", async () => {
+    const { fetch, read, pending } = answers("failed-last");
+    const older = read();
+    const newer = read();
+    pending[0]!("w-alive");
+    expect(await older).toEqual(found("w-alive"));
+    pending[1]!(null);
+
+    expect(await newer).toEqual(found("w-alive"));
+    expect(await read()).toEqual(found("w-alive"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the workspace a lookup already found when the read fails", async () => {
+    const config = { apiUrl: "https://api.test", org: "acme", workspaceSlug: "warm" };
+    await createCmssyClient(config).resolveWorkspaceId({
+      fetch: settings({ workspaceId: "w-warm" }),
+    });
+    const fetch = vi.fn(async () => {
+      throw new Error("network down");
+    });
+
+    expect(
+      (await resolveSiteSettings(config, { fetch, retry: false })).workspaceId,
+    ).toBe("w-warm");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

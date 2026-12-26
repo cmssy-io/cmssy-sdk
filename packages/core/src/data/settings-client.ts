@@ -71,14 +71,19 @@ export function beginWorkspaceIdLookup(config: CmssyClientConfig) {
   };
 }
 
+export function knownWorkspaceId(config: CmssyClientConfig): string | undefined {
+  const value = workspaceIdCache.get(cacheKey(config))?.value;
+  return value && value.expires > Date.now() ? value.id : undefined;
+}
+
 export async function cachedWorkspaceId(
   config: CmssyClientConfig,
   options: GraphqlRequestOptions = {},
 ): Promise<string> {
   options.signal?.throwIfAborted();
+  const known = knownWorkspaceId(config);
+  if (known) return known;
   const existing = workspaceIdCache.get(cacheKey(config));
-  if (existing?.value && existing.value.expires > Date.now())
-    return existing.value.id;
   // Never attach another caller to a transport controlled by an AbortSignal.
   if (!options.signal && existing?.pending) return existing.pending.promise;
   const { slot, revision, commit } = beginWorkspaceIdLookup(config);

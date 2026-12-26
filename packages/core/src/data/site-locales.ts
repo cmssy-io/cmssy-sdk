@@ -5,7 +5,7 @@ import {
 } from "../content/content-client";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
 import { SITE_CONFIG_QUERY } from "./queries";
-import { beginWorkspaceIdLookup } from "./settings-client";
+import { beginWorkspaceIdLookup, knownWorkspaceId } from "./settings-client";
 
 export type { CmssySiteLocales };
 
@@ -20,8 +20,9 @@ interface SiteSettings {
 
 const cache = new Map<
   string,
-  { value: SiteSettings | null; expires: number }
+  { value: SiteSettings | null; expires: number; startedAs: number }
 >();
+let reads = 0;
 
 export function localesFromSiteConfig(
   siteConfig: {
@@ -46,6 +47,7 @@ async function loadSiteSettings(
   if (cached && cached.expires > Date.now()) return cached.value;
   cache.delete(key);
 
+  const startedAs = ++reads;
   let value: SiteSettings | null;
   try {
     const { commit } = beginWorkspaceIdLookup(config);
@@ -66,9 +68,14 @@ async function loadSiteSettings(
     value = null;
   }
 
+  const current = cache.get(key);
+  if (current?.value && (!value || current.startedAs > startedAs))
+    return current.value;
+
   if (cache.size >= MAX_ENTRIES) cache.clear();
   cache.set(key, {
     value,
+    startedAs,
     expires: Date.now() + (value ? TTL_MS : FAILURE_TTL_MS),
   });
   return value;
@@ -81,7 +88,7 @@ export async function resolveSiteSettings(
   return (
     (await loadSiteSettings(config, options)) ?? {
       siteLocales: { defaultLocale: "en", locales: ["en"] },
-      workspaceId: undefined,
+      workspaceId: knownWorkspaceId(config),
     }
   );
 }
