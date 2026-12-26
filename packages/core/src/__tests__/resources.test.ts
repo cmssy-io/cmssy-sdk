@@ -499,6 +499,18 @@ describe("delivery client", () => {
     expect(headers.get("x-trace")).toBe("one");
     expect(headers.get("x-extra")).toBe("two");
   });
+  it("refuses a caller's workspaceId that is not the client's and sends no read", async () => {
+    const { cms, calls } = fixture();
+    await expect(
+      cms.graphql.query(scoped, { workspaceId: "other" }),
+    ).rejects.toMatchObject({
+      code: "BAD_USER_INPUT",
+      message: "cmssy: workspaceId does not match the client",
+    });
+    expect(calls.map((c) => c.variables)).toEqual([{ workspaceSlug: "blog" }]);
+    await cms.graphql.query(scoped, { workspaceId: "demo" });
+    expect(calls.at(-1)?.variables).toEqual({ workspaceId: "demo" });
+  });
   describe("headers of a client and the clients derived from it", () => {
     const carried: Record<string, { session: string | null; trace: string }> =
       {

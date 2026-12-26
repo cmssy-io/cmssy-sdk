@@ -9,6 +9,7 @@ import { isGraphqlRead, type CmssyOperation } from "./document";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
 import { CmssyGraphqlError, CmssyRequestError, type RetryOption } from "./http";
 import { SITE_CONFIG_QUERY, type CmssySiteConfig } from "./queries";
+import { warnWorkspaceIdDeclared } from "./workspace-id-warning";
 
 export interface RequestOptions {
   signal?: AbortSignal;
@@ -364,6 +365,7 @@ export function createRuntime(
       async (transport) => {
         const scoped = { ...variables };
         if (/\$workspaceId\b/.test(document)) {
+          warnWorkspaceIdDeclared(document);
           const id = await resolveId(transport);
           if (scoped.workspaceId != null && scoped.workspaceId !== id)
             throw new CmssyError(
