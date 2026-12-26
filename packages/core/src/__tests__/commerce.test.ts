@@ -34,11 +34,6 @@ function shop(respond: (call: Call) => unknown) {
     expect(new URL(url).pathname).toBe("/public/acme/shop/graphql");
     const { query, variables } = JSON.parse(init.body);
     const name = getOperationAST(parse(query))!.name!.value;
-    if (name === "PublicSiteConfig") {
-      return Response.json({
-        data: { public: { siteConfig: { workspaceId: "w1" } } },
-      });
-    }
     const call: Call = { ...init, name, query, variables };
     calls.push(call);
     const payload = respond(call);
@@ -138,7 +133,6 @@ describe("commerce.products.catalog", () => {
         expect(call.variables).toMatchObject({
           offset,
           limit: 1,
-          workspaceId: "w1",
           modelSlug: "coffee",
           locale: "pl",
           filter: { name: "Latte" },
@@ -465,7 +459,6 @@ describe("commerce.products", () => {
     expect(await second!.next()).toBeNull();
     expect(calls.map((c) => c.variables)).toEqual(
       [{ offset: 0 }, { after: "cursor" }].map((window) => ({
-        workspaceId: "w1",
         modelSlug: "coffee",
         filter: { name: "Latte" },
         stockState: "in",
@@ -540,7 +533,6 @@ describe("commerce.products", () => {
       .commerce.products;
     expect((await products.get("p1"))?.available).toBe(0);
     expect(calls[0]?.variables).toEqual({
-      workspaceId: "w1",
       ids: ["p1"],
       locale: "pl",
       previewSecret: "preview",
@@ -557,7 +549,6 @@ describe("commerce.products", () => {
       calls[3]?.variables,
       "A 50-row recordsByIds multiplier makes unbounded detail pages too expensive",
     ).toEqual({
-      workspaceId: "w1",
       ids: ["p1"],
       offset: 5,
       limit: 5,
@@ -609,7 +600,6 @@ describe("commerce.prices", () => {
     expect(calls[0]?.headers.authorization).toBe("Bearer member");
     expect(calls[0]?.cache).toBe("no-store");
     expect(calls[0]?.variables).toEqual({
-      workspaceId: "w1",
       channel: "retail",
       items,
     });
@@ -621,7 +611,6 @@ describe("commerce.prices", () => {
       "A member request must not change the next public request",
     ).toBeUndefined();
     expect(calls[1]?.variables).toEqual({
-      workspaceId: "w1",
       channel: "wholesale",
       locale: "pl",
       items,
@@ -668,7 +657,7 @@ describe("commerce.cart", () => {
     expect(calls[0]).toMatchObject({
       name: "CommerceCartQuote", cache: "no-store",
       headers: { "x-shopper": "guest-1" },
-      variables: { ...input, workspaceId: "w1", channel: "retail" },
+      variables: { ...input, channel: "retail" },
     });
     expect(getOperationAST(parse(calls[0]!.query))?.operation).toBe("query");
   });
@@ -709,10 +698,10 @@ describe("commerce.cart", () => {
     );
     expect((await cart.removeItem("line")).id).toBe("CommerceCartRemove");
     expect((await cart.checkout(checkout)).accessToken).toBe("confirmation");
-    const scope = { channel: "retail", workspaceId: "w1" };
+    const scope = { channel: "retail" };
     expect(
       calls.map((c) => c.variables),
-      "Cart mutations must stay in the same shopper's workspace and channel",
+      "Cart mutations must stay in the same shopper's channel",
     ).toEqual([
       scope,
       { input: { ...scope, ...add } },

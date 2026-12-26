@@ -2,9 +2,14 @@ import {
   resolveApiUrl,
   type CmssyClientConfig,
 } from "../content/content-client";
-import { documentText, type CmssyOperationInput } from "./document";
+import {
+  declaresWorkspaceId,
+  documentText,
+  type CmssyOperationInput,
+} from "./document";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
 import { cachedWorkspaceId } from "./settings-client";
+import { warnWorkspaceIdDeclared } from "./workspace-id-warning";
 
 export interface QueryScopedOptions extends Omit<
   GraphqlRequestOptions,
@@ -71,15 +76,15 @@ export function createCmssyClient(input: CmssyClientConfig): CmssyClient {
     variables: Record<string, unknown>,
     options: QueryScopedOptions = {},
   ): Promise<T> {
+    const declared = declaresWorkspaceId(document);
+    if (declared) warnWorkspaceIdDeclared(document);
     const { workspaceId: provided, headers, ...rest } = options;
     const workspaceId =
       provided ?? (await resolveWorkspaceId({ ...rest, headers }));
     const hasWorkspaceId =
       variables.workspaceId !== undefined && variables.workspaceId !== null;
     const scopedVariables =
-      /\$workspaceId\b/.test(document) && !hasWorkspaceId
-        ? { ...variables, workspaceId }
-        : variables;
+      declared && !hasWorkspaceId ? { ...variables, workspaceId } : variables;
     return graphqlRequest<T>(
       config,
       document,

@@ -32,8 +32,6 @@ function shop(...answers: (object | Response)[]) {
   const fetch: FetchLike = async (_url, init) => {
     const { query, variables } = JSON.parse(init.body);
     const name = getOperationAST(parse(query))!.name!.value;
-    if (name === "PublicSiteConfig")
-      return Response.json({ data: { public: { siteConfig: { workspaceId: "w1" } } } });
     calls.push({ name, query, variables, cache: (init as { cache?: string }).cache });
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
     if (answer instanceof Response) return answer;
@@ -59,17 +57,17 @@ describe("checkout for a shop that can wait for stock", () => {
     expect(order.payment.allowed).toBe(false);
     expect(calls.map((c) => c.name)).toEqual(["CommercePendingCheckout"]);
     expect(calls[0]!.variables).toEqual({
-      input: { customerEmail: "a@example.test", acceptsPendingReservation: true, workspaceId: "w1" },
+      input: { customerEmail: "a@example.test", acceptsPendingReservation: true },
     });
   });
 
-  it("sends the old operation without the choice, so an older API still takes it", async () => {
+  it("asks for no reservation or payment state without the choice", async () => {
     const { calls, commerce } = shop({});
     const order = await commerce.cart.checkout({ customerEmail: "a@example.test" });
     expectTypeOf(order).not.toHaveProperty("reservation");
     expect(calls[0]!.query).toBe(COMMERCE_CHECKOUT_MUTATION);
     expect(calls[0]!.query).not.toMatch(/reservation|payment/i);
-    expect(calls[0]!.variables).toEqual({ input: { customerEmail: "a@example.test", workspaceId: "w1" } });
+    expect(calls[0]!.variables).toEqual({ input: { customerEmail: "a@example.test" } });
   });
 
   it("passes on the refusal of a shop that did not agree, after one attempt", async () => {
@@ -96,7 +94,7 @@ describe("following an order", () => {
     expect((await commerce.orders.get(access)).reservation?.status).toBe("HELD");
     expect(calls[0]).toMatchObject({
       name: "CommerceOrderByToken",
-      variables: { workspaceId: "w1", orderId: "o1", accessToken: "secret" },
+      variables: { orderId: "o1", accessToken: "secret" },
       cache: "no-store",
     });
   });

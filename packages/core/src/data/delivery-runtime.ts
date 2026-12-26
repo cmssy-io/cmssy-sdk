@@ -5,10 +5,15 @@ import {
   type FetchLike,
 } from "../content/content-client";
 import type { ScopedVariables } from "./client";
-import { isGraphqlRead, type CmssyOperation } from "./document";
+import {
+  declaresWorkspaceId,
+  isGraphqlRead,
+  type CmssyOperation,
+} from "./document";
 import { graphqlRequest, type GraphqlRequestOptions } from "./graphql-request";
 import { CmssyGraphqlError, CmssyRequestError, type RetryOption } from "./http";
 import { SITE_CONFIG_QUERY, type CmssySiteConfig } from "./queries";
+import { warnWorkspaceIdDeclared } from "./workspace-id-warning";
 
 export interface RequestOptions {
   signal?: AbortSignal;
@@ -110,22 +115,17 @@ export function normalize(error: unknown, signal?: AbortSignal): never {
 export type WorkspaceIdentity = Readonly<{
   transport: FetchLike;
   id: string;
-  defaultLanguage: string;
   expires: number;
 }>;
-type PageScope = {
-  identity?: Pick<WorkspaceIdentity, "id" | "defaultLanguage">;
-};
 const pageScope = Symbol("cmssy.pageScope");
 type DeliveryRequest = GraphqlRequestOptions & {
-  [pageScope]?: PageScope;
   shareIdentity: boolean;
   transport: FetchLike;
 };
 const pinnedFetch = Symbol("cmssy.fetch");
 type BoundOptions = RequestOptions & {
   [pinnedFetch]?: FetchLike;
-  [pageScope]?: PageScope;
+  [pageScope]?: true;
 };
 
 // Use the actual variable name so custom toJSON(key) receives the same
@@ -163,7 +163,7 @@ export function bindList<O extends RequestOptions>(
 ): O {
   if ((options as BoundOptions)[pageScope]) return options;
   const bound: BoundOptions = runtime.bind(options);
-  bound[pageScope] = {};
+  bound[pageScope] = true;
   if (bound.headers) bound.headers = { ...bound.headers };
   // Pick only public query inputs. Object spread misses prototype getters.
   const keys = [
@@ -198,10 +198,7 @@ export function bindList<O extends RequestOptions>(
   }
   return bound as O;
 }
-type ReadOperation<T> = (
-  options: DeliveryRequest,
-  workspaceId: () => Promise<string>,
-) => Promise<T>;
+type ReadOperation<T> = (options: DeliveryRequest) => Promise<T>;
 
 export interface DeliveryRuntime {
   bind(options?: RequestOptions): RequestOptions;
@@ -210,10 +207,6 @@ export interface DeliveryRuntime {
   readonly config: CmssyClientConfig;
   readonly locale?: string;
   readonly previewSecret?: string;
-  identity(
-    options?: RequestOptions,
-  ): Promise<{ id: string; defaultLanguage: string }>;
-  resolveWorkspaceId(options?: RequestOptions): Promise<string>;
   settings(options?: RequestOptions): Promise<CmssySiteConfig | null>;
   execute<T, V>(
     document: CmssyOperation<T, V>,
@@ -299,7 +292,6 @@ export function createRuntime(
     try {
       signal?.throwIfAborted();
       const request: DeliveryRequest = {
-        [pageScope]: options[pageScope],
         transport,
         shareIdentity: !signal && !noStore && !input.fetch,
         fetch,
@@ -307,7 +299,7 @@ export function createRuntime(
         retry: options.retry ?? input.retry ?? "interactive",
         public: true,
       };
-      const result = await operation(request, () => resolveId(request));
+      const result = await operation(request);
       signal?.throwIfAborted();
       return result;
     } catch (error) {
@@ -331,7 +323,6 @@ export function createRuntime(
         ? {
             id: site.workspaceId,
             transport: options.transport,
-            defaultLanguage: site.defaultLanguage ?? "en",
             expires: Date.now() + 60_000,
           }
         : undefined;
@@ -354,30 +345,17 @@ export function createRuntime(
     pending = { transport, revision, retry, result };
     return result;
   }
-  async function identity(options: DeliveryRequest) {
-    const scope = options[pageScope];
-    if (scope?.identity) return scope.identity;
-    const site = await currentIdentity(options);
-    if (scope) scope.identity = site;
-    return site;
-  }
-  async function currentIdentity(options: DeliveryRequest) {
+  async function resolveId(options: DeliveryRequest) {
     if (
       workspace &&
       workspace.transport === options.transport &&
       workspace.expires > Date.now()
     )
-      return { id: workspace.id, defaultLanguage: workspace.defaultLanguage };
+      return workspace.id;
     const site = await coldSettings(options);
     if (!site?.workspaceId)
       throw new CmssyError("NOT_FOUND", "cmssy: workspace unavailable");
-    return {
-      id: site.workspaceId,
-      defaultLanguage: site.defaultLanguage ?? "en",
-    };
-  }
-  async function resolveId(options: DeliveryRequest) {
-    return (await identity(options)).id;
+    return site.workspaceId;
   }
   function request<T>(
     document: string,
@@ -389,7 +367,8 @@ export function createRuntime(
     return read(
       async (transport) => {
         const scoped = { ...variables };
-        if (/\$workspaceId\b/.test(document)) {
+        if (declaresWorkspaceId(document)) {
+          warnWorkspaceIdDeclared(document);
           const id = await resolveId(transport);
           if (scoped.workspaceId != null && scoped.workspaceId !== id)
             throw new CmssyError(
@@ -426,9 +405,7 @@ export function createRuntime(
     }),
     read,
     request,
-    identity: (options) => read(identity, options),
     settings: (options) => read(configRead, options),
-    resolveWorkspaceId: (options) => read(resolveId, options),
     execute: (document, variables, options) =>
       request(document, variables as Record<string, unknown>, options),
   };

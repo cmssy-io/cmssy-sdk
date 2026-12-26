@@ -94,7 +94,6 @@ const PRODUCT_FIELDS = `
 `;
 
 interface ProductScope {
-  workspaceId: string;
   previewSecret?: string;
 }
 
@@ -167,14 +166,14 @@ type CatalogVariables = ProductScope & {
 };
 
 const CATALOG_ARGS = `(
-  $workspaceId: String!, $modelSlug: String!, $channel: String, $locale: String,
+  $modelSlug: String!, $channel: String, $locale: String,
   $previewSecret: String, $filter: JSON, $search: String, $sku: String,
   $scopeField: String, $scopeValues: [String!], $facetField: String,
   $facetValues: [String!], $facetLabels: JSON, $stockStates: [String!],
   $priceMin: Int, $priceMax: Int, $sort: String, $limit: Int!, $offset: Int!
 )`;
 const CATALOG_FIELDS = `catalog(
-  workspaceId: $workspaceId, modelSlug: $modelSlug, channel: $channel, locale: $locale,
+  modelSlug: $modelSlug, channel: $channel, locale: $locale,
   previewSecret: $previewSecret, filter: $filter, search: $search, sku: $sku,
   scopeField: $scopeField, scopeValues: $scopeValues, facetField: $facetField,
   facetValues: $facetValues, facetLabels: $facetLabels, stockStates: $stockStates,
@@ -209,12 +208,12 @@ export const COMMERCE_PRODUCT_QUERY = typedOperation<
   { public: { model: { recordsByIds: CmssyProduct[] } } },
   ProductScope & { ids: string[]; locale?: string }
 >(`query CommerceProduct(
-  $workspaceId: String!, $ids: [String!]!, $locale: String, $previewSecret: String
+  $ids: [String!]!, $locale: String, $previewSecret: String
 ) {
   public {
     model {
       recordsByIds(
-        workspaceId: $workspaceId, ids: $ids, locale: $locale, previewSecret: $previewSecret
+        ids: $ids, locale: $locale, previewSecret: $previewSecret
       ) { ${PRODUCT_FIELDS} }
     }
   }
@@ -224,14 +223,14 @@ export const COMMERCE_PRODUCTS_QUERY = typedOperation<
   { public: { model: { records: Omit<CmssyProductList, "next"> } } },
   ProductScope & ProductFilters & { sort?: string }
 >(`query CommerceProducts(
-  $workspaceId: String!, $modelSlug: String!, $filter: JSON, $sort: String,
+  $modelSlug: String!, $filter: JSON, $sort: String,
   $stockState: String, $sku: String, $locale: String, $limit: Int, $offset: Int,
   $after: String, $previewSecret: String
 ) {
   public {
     model {
       records(
-        workspaceId: $workspaceId, modelSlug: $modelSlug, filter: $filter, sort: $sort,
+        modelSlug: $modelSlug, filter: $filter, sort: $sort,
         stockState: $stockState, sku: $sku, locale: $locale, limit: $limit, offset: $offset,
         after: $after, previewSecret: $previewSecret
       ) {
@@ -251,11 +250,11 @@ export const COMMERCE_VARIANTS_QUERY = typedOperation<
   { public: { model: { recordsByIds: VariantRecord[] } } },
   ProductScope & { ids: string[]; limit: number; offset: number }
 >(`query CommerceVariants(
-  $workspaceId: String!, $ids: [String!]!, $limit: Int!, $offset: Int!, $previewSecret: String
+  $ids: [String!]!, $limit: Int!, $offset: Int!, $previewSecret: String
 ) {
   public {
     model {
-      recordsByIds(workspaceId: $workspaceId, ids: $ids, previewSecret: $previewSecret) {
+      recordsByIds(ids: $ids, previewSecret: $previewSecret) {
         variantCount
         variants(limit: $limit, offset: $offset) {
           id sku price inventory

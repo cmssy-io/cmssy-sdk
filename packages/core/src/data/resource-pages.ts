@@ -40,7 +40,6 @@ export interface PageRow {
     { fieldKey: string; value: unknown }[] | Record<string, unknown>;
 }
 export interface PageVariables {
-  workspaceId: string;
   parentSlug?: string;
   pageType?: string;
   limit: number;
@@ -61,13 +60,18 @@ export interface PageRows {
   hasMore: boolean;
   nextCursor?: string | null;
 }
-type PageResponse = { public: { page: { byType: PageRows } } };
+type PageResponse = {
+  public: {
+    siteConfig: { defaultLanguage: string } | null;
+    page: { byType: PageRows };
+  };
+};
 export const PAGES_BY_TYPE_QUERY = typedOperation<
   PageResponse,
   PageVariables & { offset: number }
 >(
-  `query DeliveryPages($workspaceId:String!, $parentSlug:String, $pageType:String, $limit:Int!, $offset:Int!, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
- public { page { byType(workspaceId:$workspaceId,parentSlug:$parentSlug,pageType:$pageType,limit:$limit,offset:$offset,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
+  `query DeliveryPages($parentSlug:String, $pageType:String, $limit:Int!, $offset:Int!, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
+ public { siteConfig { defaultLanguage } page { byType(parentSlug:$parentSlug,pageType:$pageType,limit:$limit,offset:$offset,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
  items { id slug fullSlug pageType displayName seoTitle seoDescription publishedAt customFields }
  total hasMore
  } } }
@@ -77,8 +81,8 @@ export const PAGES_BY_TYPE_CURSOR_QUERY = typedOperation<
   PageResponse,
   PageVariables & { after?: string }
 >(
-  `query DeliveryPagesCursor($workspaceId:String!, $parentSlug:String, $pageType:String, $limit:Int!, $after:String, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
- public { page { byType(workspaceId:$workspaceId,parentSlug:$parentSlug,pageType:$pageType,limit:$limit,after:$after,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
+  `query DeliveryPagesCursor($parentSlug:String, $pageType:String, $limit:Int!, $after:String, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
+ public { siteConfig { defaultLanguage } page { byType(parentSlug:$parentSlug,pageType:$pageType,limit:$limit,after:$after,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
  items { id slug fullSlug pageType displayName seoTitle seoDescription publishedAt customFields }
  total hasMore nextCursor
  } } }
@@ -99,7 +103,10 @@ async function readWindow(
         request,
       )
     : await runtime.execute(PAGES_BY_TYPE_QUERY, { ...vars, offset }, request);
-  return data.public.page.byType;
+  return {
+    rows: data.public.page.byType,
+    language: data.public.siteConfig?.defaultLanguage ?? "en",
+  };
 }
 
 type PageSort =
@@ -177,12 +184,11 @@ export function createPages<T>(runtime: DeliveryRuntime) {
   function one(read: typeof fetchPageById) {
     return (value: string, options: RequestOptions = {}) =>
       runtime.read(
-        async (o, workspaceId) =>
+        (o) =>
           read(runtime.config, value, {
             ...o,
             devToken: runtime.devToken,
             devPreview: Boolean(runtime.devToken),
-            workspaceId: runtime.devToken ? await workspaceId() : undefined,
             previewSecret: runtime.previewSecret,
           }),
         options,
@@ -212,8 +218,9 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       }),
     );
   }
-  async function list<K extends keyof T & string = never>(
+  async function windows<K extends keyof T & string>(
     options: PageOptions<T, K>,
+    walk: { language?: string },
   ): Promise<ListResult<PageItem<Fields<T, K>>>> {
     const request = bindList(runtime, options, "pages");
     const { parent, type, offset = 0, search, filter, after } = request;
@@ -257,9 +264,7 @@ export function createPages<T>(runtime: DeliveryRuntime) {
           return { fieldKey, value };
         })
       : undefined;
-    const site = await runtime.identity(request);
     const vars: PageVariables = {
-      workspaceId: site.id,
       parentSlug: parent,
       pageType: type,
       locale,
@@ -276,7 +281,7 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       skip: number,
       token?: string,
     ): Promise<ListResult<PageItem<Fields<T, K>>>> {
-      const result = await readWindow(
+      const { rows: result, language } = await readWindow(
         runtime,
         request,
         vars,
@@ -286,12 +291,13 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       );
       if (!Array.isArray(result?.items) || typeof result.hasMore !== "boolean")
         throw new CmssyError("INVALID_RESPONSE", "cmssy: invalid page list");
+      const fallback = (walk.language ??= language);
       const next =
         cursor && result.hasMore
           ? nextCursor(result.nextCursor ?? null, token)
           : null;
       const items = result.items.map((row) =>
-        pageItem<Fields<T, K>>(row, locale, site.defaultLanguage ?? "en"),
+        pageItem<Fields<T, K>>(row, locale, fallback),
       );
       return nextPage({ ...result, items, nextCursor: next }, async () => {
         if (next !== null) return read(0, next);
@@ -306,13 +312,20 @@ export function createPages<T>(runtime: DeliveryRuntime) {
     return read(offset, after);
   }
 
+  function list<K extends keyof T & string = never>(
+    options: PageOptions<T, K>,
+  ) {
+    return windows<K>(options, {});
+  }
+
   function all<K extends keyof T & string = never>(
     options: PageOptions<T, K> & IterationOptions,
   ) {
     const request = bindList(runtime, options, "pages");
+    const walk = {};
     return iterate(
       request,
-      list<K>,
+      (window: typeof request) => windows<K>(window, walk),
       request.pagination !== "cursor" && request.after === undefined,
     );
   }

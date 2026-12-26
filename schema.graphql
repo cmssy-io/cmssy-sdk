@@ -98,7 +98,31 @@ type AccountQueries {
   """
   One page of sellable products. Apply pricing, filters and title, price or -price ordering before slicing. Offset up to 10000, page size 1-50. Scope and facet accept a single relation field and up to 250 IDs.
   """
-  catalog(channel: String, facetField: String, facetLabels: JSON, facetValues: [String!], filter: JSON, limit: Int = 20, locale: String, modelSlug: String!, offset: Int = 0, previewSecret: String, priceMax: Int, priceMin: Int, scopeField: String, scopeValues: [String!], search: String, sku: String, sort: String, stockStates: [String!], workspaceId: String!): CatalogProductList!
+  catalog(
+    channel: String
+    facetField: String
+    facetLabels: JSON
+    facetValues: [String!]
+    filter: JSON
+    limit: Int = 20
+    locale: String
+    modelSlug: String!
+    offset: Int = 0
+    previewSecret: String
+    priceMax: Int
+    priceMin: Int
+    scopeField: String
+    scopeValues: [String!]
+    search: String
+    sku: String
+    sort: String
+    stockStates: [String!]
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: String
+  ): CatalogProductList!
 
   """
   A product listing ordered, filtered and paged by the signed-in member's own price - their price list applied, else the catalogue price. Rows are prices only: read the records themselves from the cached, anonymous catalogue (public.model.recordsByIds). A variant product is priced from its lowest variant. filter, stockState, sku and locale work as on public.model.records. Each response contains at most 50 prices. Never cache the response for another visitor.
@@ -124,9 +148,20 @@ type AccountQueries {
     sku: String
     sort: BuyerCatalogSort = PRICE_ASC
     stockState: String
-    workspaceId: ID!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
   ): BuyerPricePage!
-  order(id: ID!, workspaceId: ID!): PublicOrder
+  order(
+    id: ID!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): PublicOrder
 
   """
   The signed-in member's orders, newest first. scope COMPANY lists every order placed for the member's company and is refused with FORBIDDEN (extensions.reason COMPANY_PERMISSION_REQUIRED, extensions.permission) unless the member's company role grants orders.company.read.
@@ -137,7 +172,11 @@ type AccountQueries {
 
     """Rows to skip. A skip above 10,000 is refused."""
     skip: Int
-    workspaceId: ID!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
   ): PublicOrderListResult!
 
   """
@@ -151,11 +190,20 @@ type AccountQueries {
     The workspace draft secret. With it, unpublished records are priced too - for previewing a record before it goes live.
     """
     previewSecret: String
-    workspaceId: ID!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
   ): [BuyerPrice!]!
 
   """The signed-in member's own account record."""
-  profile(workspaceId: ID!): MemberProfile!
+  profile(
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): MemberProfile!
 }
 
 """Input for adding an item to a cart"""
@@ -167,7 +215,11 @@ input AddToCartInput {
   """ModelRecord ID (product)"""
   recordId: ID!
   variantSelections: JSON
-  workspaceId: ID!
+
+  """
+  The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+  """
+  workspaceId: ID
 }
 
 input AddWorkspaceMemberInput {
@@ -1574,7 +1626,15 @@ type CartMutations {
   """
   Apply a discount code to the active cart for this session (public, rate-limited). Errors with NOT_APPLICABLE when the code is expired / out of redemptions / cart fails minSubtotal / currency mismatch.
   """
-  applyDiscount(channel: String, code: String!, workspaceId: ID!): Cart!
+  applyDiscount(
+    channel: String
+    code: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): Cart!
 
   """
   Convert the active cart into an order (public, rate-limited). Attaches the site member as customer when logged in; otherwise a guest order with the supplied customerEmail. A discount use is counted here, not on applyDiscount: when the applied code was used up, switched off, expired, deleted or changed since it was applied, checkout fails with NOT_APPLICABLE and reason DISCOUNT_UNAVAILABLE, writes no order and leaves the cart active - remove the code and check out again. One email address (compared without case, +tags and Gmail dots) may place 5 orders an hour per workspace; once 5 are placed, further checkouts fail with TOO_MANY_REQUESTS (checkouts sent at the same moment can each get through). A checkout that writes no order does not count.
@@ -1582,30 +1642,75 @@ type CartMutations {
   checkout(input: CheckoutInput!): PublicOrder!
 
   """Remove all items from the cart (public, rate-limited)"""
-  clear(channel: String, workspaceId: ID!): Cart!
+  clear(
+    channel: String
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): Cart!
 
   """
   Merge a guest cart (identified by the cart-session cookie) into the authenticated user's cart. Called by the frontend right after login. Idempotent - safe to call when no guest session exists or after a prior merge succeeded.
   """
-  merge(channel: String, workspaceId: ID!): Cart!
+  merge(
+    channel: String
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): Cart!
 
   """
   Remove the applied discount from the active cart (public, rate-limited). Idempotent: succeeds with no change when nothing was applied.
   """
-  removeDiscount(channel: String, workspaceId: ID!): Cart!
+  removeDiscount(
+    channel: String
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): Cart!
 
   """Remove an item from the cart (public, rate-limited)"""
-  removeItem(channel: String, itemId: ID!, workspaceId: ID!): Cart!
+  removeItem(
+    channel: String
+    itemId: ID!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): Cart!
 
   """
   Give the cart a shipping address, or pass an explicit null to clear it (CMS-1906). availableShippingMethods is filtered by the address's country and the cart's subtotal after discount; a selected method that stops being eligible is cleared.
   """
-  setShippingAddress(channel: String, shippingAddress: ShippingAddressInput, workspaceId: ID!): Cart!
+  setShippingAddress(
+    channel: String
+    shippingAddress: ShippingAddressInput
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): Cart!
 
   """
   Choose the cart's shipping method; an explicit null clears it, omitting the argument is an error. BAD_USER_INPUT for an id that is not an enabled method.
   """
-  setShippingMethod(channel: String, shippingMethodId: String, workspaceId: ID!): Cart!
+  setShippingMethod(
+    channel: String
+    shippingMethodId: String
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): Cart!
 
   """Update quantity or notes on a cart item (public, rate-limited)"""
   updateItem(input: UpdateCartItemInput!): Cart!
@@ -1615,7 +1720,14 @@ type CartQueries {
   """
   Get the active cart for the current session in this workspace. Returns an empty (non-persistent) cart if no session/cart exists.
   """
-  get(channel: String, workspaceId: ID!): Cart!
+  get(
+    channel: String
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): Cart!
 
   """
   Quote one published product at the requested total quantity for the current guest or member. Independent of any cart, discounts, shipping and checkout tax adjustments. Does not create a session or reserve stock.
@@ -1630,7 +1742,11 @@ type CartQueries {
     quantity: Int!
     recordId: ID!
     variantSelections: JSON
-    workspaceId: ID!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
   ): CartQuote!
 }
 
@@ -1693,7 +1809,9 @@ type CatalogItem {
   currencyPrices: [CurrencyPrice!]!
   data: JSON!
 
-  """exactOnHand less reservations, never below zero. Null means no limit."""
+  """
+  Units checkout would sell now. It is 0 while the product's own exactOnHand is not a whole number, waits for a recount or stands in a field that is no stock field; a variant sells the whole units of such a quantity. A product with variants sells the sum of theirs. Null means no limit.
+  """
   exactAvailable: Float
 
   """
@@ -1765,7 +1883,9 @@ type CatalogVariantStock {
   """
   currencyPrices: [CurrencyPrice!]!
 
-  """exactOnHand less reservations, never below zero. Null means no limit."""
+  """
+  Units checkout would sell now. It is 0 while the product's own exactOnHand is not a whole number, waits for a recount or stands in a field that is no stock field; a variant sells the whole units of such a quantity. A product with variants sells the sum of theirs. Null means no limit.
+  """
   exactAvailable: Float
 
   """
@@ -1915,7 +2035,11 @@ input CheckoutInput {
   """Buyer's purchase-order reference, frozen on the order"""
   poNumber: String
   shippingAddress: ShippingAddressInput
-  workspaceId: ID!
+
+  """
+  The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+  """
+  workspaceId: ID
 }
 
 type CommentUser {
@@ -3279,6 +3403,11 @@ type Integration {
   revision: Int!
   scopes: [String!]!
   tokens: [IntegrationToken!]!
+
+  """
+  The webhook events that you can subscribe an endpoint of this connection to now. It depends on the scopes of the connection and on your role. Empty while the connection is disabled.
+  """
+  webhookEvents: [String!]!
 }
 
 type IntegrationChange {
@@ -3507,7 +3636,7 @@ type InventoryMutations {
   reserve(input: ReserveInventoryInput!): InventoryReservationOperation!
 
   """
-  Session only, with integrations:view and integrations:manage. Allow checkout to sell from the external pool, or stop it by omitting qualificationId. Needs a passed qualification of the current pool epoch whose connector has not changed since, and no later failed run of the same connector version. A later failure does not stop a checkout that is already enabled. Payment and fulfillment of these orders stay blocked. The change is written to the audit log.
+  Session only, with integrations:view and integrations:manage. Allow checkout to sell from the external pool, or stop it by omitting qualificationId. Needs a passed qualification of the current pool epoch whose connector has not changed since, and no later failed run of the same connector version. A later failure does not stop a checkout that is already enabled. Orders already placed keep settling after a stop. The change is written to the audit log.
   """
   setExternalCheckout(
     """
@@ -7794,7 +7923,15 @@ type PublicModelQueries {
   """
   One page of the workspace's readable model definitions, by name. Selecting every field with its options costs more than one request may spend across all models; ask for a few per page and the next page while one comes back full.
   """
-  definitions(limit: Int = 25, offset: Int = 0, workspaceId: String!): [PublicModelDefinition!]!
+  definitions(
+    limit: Int = 25
+    offset: Int = 0
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: String
+  ): [PublicModelDefinition!]!
   records(
     """
     Cursor from the previous page's nextCursor. The page starts after the row it names, in the same sort; it cannot be combined with a non-zero offset.
@@ -7829,11 +7966,15 @@ type PublicModelQueries {
     sort: String
 
     """
-    Filter a product model by availability: "in", "low" or "out". Availability is onHand - reserved, the same rule the admin catalog and the stock badge use.
+    Filter a product model by availability: "in", "low" or "out". Availability is the units checkout would sell now, the same rule the admin catalog and the stock badge use.
     """
     stockState: String
     translations: RecordTranslationMode = LEGACY
-    workspaceId: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: String
   ): PublicModelRecordList!
 
   """
@@ -7850,7 +7991,11 @@ type PublicModelQueries {
     """
     previewSecret: String
     translations: RecordTranslationMode = LEGACY
-    workspaceId: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: String
   ): [PublicModelRecord!]!
 }
 
@@ -8055,7 +8200,17 @@ type PublicOrderMutations {
   """
   Ask to return items of an order (public, rate-limited). A signed-in site member can request on an order they own; a guest sends the order's access token. Only handed-over units not already returned can be listed, within the workspace's return window. Refusals carry extensions.reason: RETURN_WINDOW_CLOSED, NOT_RETURNABLE or ORDER_CANCELED.
   """
-  requestReturn(accessToken: String, lines: [ReturnLineInput!]!, note: String, orderId: ID!, workspaceId: ID!): PublicOrder!
+  requestReturn(
+    accessToken: String
+    lines: [ReturnLineInput!]!
+    note: String
+    orderId: ID!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): PublicOrder!
 }
 
 """
@@ -8069,7 +8224,15 @@ type PublicOrderQueries {
   """
   Read an order with the access token returned by cart.checkout (public, rate-limited). Lets a guest reload their confirmation page without an account. Wrong id/token pairs are indistinguishable from a missing order.
   """
-  byToken(accessToken: String!, orderId: ID!, workspaceId: ID!): PublicOrder!
+  byToken(
+    accessToken: String!
+    orderId: ID!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: ID
+  ): PublicOrder!
 }
 
 type PublicPage {
@@ -8163,24 +8326,73 @@ type PublicPageQueries {
     previewSecret: String
     search: String
     sortBy: PageSortBy = publishedAt_desc
-    workspaceId: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: String
   ): PublicPagesListResult!
-  get(devPreview: Boolean, previewSecret: String, slug: String!, workspaceSlug: String!): PublicPage
-  getById(devPreview: Boolean, pageId: ID!, previewSecret: String, workspaceSlug: String!): PublicPage
+  get(
+    devPreview: Boolean
+    previewSecret: String
+    slug: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): PublicPage
+  getById(
+    devPreview: Boolean
+    pageId: ID!
+    previewSecret: String
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): PublicPage
 
   """
   An opaque key naming the nearest page on the chain from the root to this page that carries layout data, and this page's relation to it, so pages that only inherit from the same page share one key. Null when the workspace is unknown or the page is missing or unpublished.
   """
-  layoutKey(pageSlug: String!, workspaceSlug: String!): String
-  layouts(pageSlug: String!, previewSecret: String, workspaceSlug: String!): [PublicResolvedLayout!]!
+  layoutKey(
+    pageSlug: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): String
+  layouts(
+    pageSlug: String!
+    previewSecret: String
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): [PublicResolvedLayout!]!
 
   """
   The layouts, as they are now, of the page a key from layoutKey names. They equal layouts(pageSlug) for the page that minted the key until that page's tree or layout changes, so mint the key on every render, the same way you would read layouts. Empty when no published page inherits it any more or the source page is gone.
   """
-  layoutsByKey(layoutKey: String!, workspaceSlug: String!): [PublicResolvedLayout!]!
+  layoutsByKey(
+    layoutKey: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): [PublicResolvedLayout!]!
 
   """All published pages. Prefer listPage for bounded reads."""
-  list(workspaceSlug: String!): [PublicPage!]! @deprecated(reason: "Use listPage and follow nextCursor while hasMore is true.")
+  list(
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): [PublicPage!]! @deprecated(reason: "Use listPage and follow nextCursor while hasMore is true.")
 
   """
   Published pages by creation time then ID, stable across editor reordering.
@@ -8198,7 +8410,11 @@ type PublicPageQueries {
     Rows to skip. An offset above 10,000 is refused; page further with after and nextCursor.
     """
     offset: Int = 0
-    workspaceSlug: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
   ): DeliveryPageList!
 }
 
@@ -8244,7 +8460,31 @@ type PublicPricingQueries {
   """
   One page of sellable products. Apply pricing, filters and title, price or -price ordering before slicing. Offset up to 10000, page size 1-50. Scope and facet accept a single relation field and up to 250 IDs.
   """
-  catalog(channel: String, facetField: String, facetLabels: JSON, facetValues: [String!], filter: JSON, limit: Int = 20, locale: String, modelSlug: String!, offset: Int = 0, previewSecret: String, priceMax: Int, priceMin: Int, scopeField: String, scopeValues: [String!], search: String, sku: String, sort: String, stockStates: [String!], workspaceId: String!): CatalogProductList!
+  catalog(
+    channel: String
+    facetField: String
+    facetLabels: JSON
+    facetValues: [String!]
+    filter: JSON
+    limit: Int = 20
+    locale: String
+    modelSlug: String!
+    offset: Int = 0
+    previewSecret: String
+    priceMax: Int
+    priceMin: Int
+    scopeField: String
+    scopeValues: [String!]
+    search: String
+    sku: String
+    sort: String
+    stockStates: [String!]
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: String
+  ): CatalogProductList!
   catalogPrices(
     channel: String!
     filter: JSON
@@ -8262,7 +8502,11 @@ type PublicPricingQueries {
     sku: String
     sort: BuyerCatalogSort = PRICE_ASC
     stockState: String
-    workspaceId: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: String
   ): PublicPricedRecordPage!
   prices(
     channel: String!
@@ -8273,12 +8517,23 @@ type PublicPricingQueries {
     The workspace draft secret. With it, unpublished records are served too - for previewing a record before it goes live.
     """
     previewSecret: String
-    workspaceId: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+    """
+    workspaceId: String
   ): PublicPriceResult!
 }
 
 type PublicQueries {
-  draftSecretValid(secret: String!, workspaceSlug: String!): Boolean!
+  draftSecretValid(
+    secret: String!
+
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): Boolean!
   form: PublicFormQueries!
 
   """
@@ -8290,8 +8545,18 @@ type PublicQueries {
   page: PublicPageQueries!
   pricing: PublicPricingQueries!
   siteConfig(workspaceSlug: String): PublicSiteConfig
-  workspaceBranding(workspaceSlug: String!): WorkspaceBranding
-  workspaceI18n(workspaceSlug: String!): I18nSettings
+  workspaceBranding(
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): WorkspaceBranding
+  workspaceI18n(
+    """
+    The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
+    """
+    workspaceSlug: String
+  ): I18nSettings
 }
 
 """
@@ -10431,7 +10696,11 @@ input UpdateCartItemInput {
 
   """Set to 0 to remove the item"""
   quantity: Int
-  workspaceId: ID!
+
+  """
+  The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and an id sent there has to be that workspace's. On /graphql, leaving it out addresses the workspace of the request (the site member's, else the x-workspace-id header's, else the token's or user's own) under the same access rules as an id sent; a request that has none is refused.
+  """
+  workspaceId: ID
 }
 
 """

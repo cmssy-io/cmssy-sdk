@@ -5,7 +5,7 @@ import {
   type DeliveryRuntime,
   type RequestOptions,
 } from "./delivery-runtime";
-import { typedOperation } from "./document";
+import { typedOperation, withoutWorkspaceId } from "./document";
 import {
   MODEL_RECORDS_QUERY,
   type CmssyModelRecord,
@@ -91,12 +91,22 @@ interface Identity {
   productRoles: { price: string } | null;
 }
 
+export const DELIVERY_RECORDS_QUERY = typedOperation<
+  ModelRecordsResult,
+  Omit<ModelRecordsVariables, "workspaceId">
+>(withoutWorkspaceId(MODEL_RECORDS_QUERY));
+
+export const DELIVERY_RECORDS_BY_IDS_QUERY = typedOperation<
+  RecordsByIdsResult,
+  Omit<RecordsByIdsVariables, "workspaceId">
+>(withoutWorkspaceId(RECORDS_BY_IDS_QUERY));
+
 export const SINGLE_RECORD_QUERY = typedOperation<
   { public: { model: { records: { items: CmssyModelRecord[] } } } },
-  Omit<ModelRecordsVariables, "limit" | "offset" | "after">
->(`query DeliveryFirstRecord($workspaceId:String!, $modelSlug:String!, $filter:JSON, $sort:String, $locale:String, $populate:[String!], $previewSecret:String){
+  Omit<ModelRecordsVariables, "workspaceId" | "limit" | "offset" | "after">
+>(`query DeliveryFirstRecord($modelSlug:String!, $filter:JSON, $sort:String, $locale:String, $populate:[String!], $previewSecret:String){
   public { model {
-    records(workspaceId:$workspaceId,modelSlug:$modelSlug,limit:1,filter:$filter,sort:$sort,locale:$locale,populate:$populate,previewSecret:$previewSecret) {
+    records(modelSlug:$modelSlug,limit:1,filter:$filter,sort:$sort,locale:$locale,populate:$populate,previewSecret:$previewSecret) {
       items { id modelId data status createdAt updatedAt }
     }
   } }
@@ -109,12 +119,11 @@ function translationMode(mode?: RecordTranslations): TranslationVariables["trans
   return undefined;
 }
 
-// Keep legacy documents valid on servers without RecordTranslationMode.
 export const TRANSLATED_RECORDS_QUERY = typedOperation<
-  ModelRecordsResult, ModelRecordsVariables & TranslationVariables
->(`query TranslatedRecords($workspaceId:String!, $modelSlug:String!, $filter:JSON, $sort:String, $locale:String, $populate:[String!], $previewSecret:String, $translations:RecordTranslationMode!, $limit:Int, $offset:Int, $after:String){
+  ModelRecordsResult, Omit<ModelRecordsVariables, "workspaceId"> & TranslationVariables
+>(`query TranslatedRecords($modelSlug:String!, $filter:JSON, $sort:String, $locale:String, $populate:[String!], $previewSecret:String, $translations:RecordTranslationMode!, $limit:Int, $offset:Int, $after:String){
   public { model {
-    records(workspaceId:$workspaceId,modelSlug:$modelSlug,limit:$limit,offset:$offset,after:$after,filter:$filter,sort:$sort,locale:$locale,populate:$populate,previewSecret:$previewSecret,translations:$translations) {
+    records(modelSlug:$modelSlug,limit:$limit,offset:$offset,after:$after,filter:$filter,sort:$sort,locale:$locale,populate:$populate,previewSecret:$previewSecret,translations:$translations) {
       items { id modelId data status createdAt updatedAt }
       total hasMore nextCursor
     }
@@ -122,10 +131,10 @@ export const TRANSLATED_RECORDS_QUERY = typedOperation<
 }`);
 
 export const TRANSLATED_RECORDS_BY_IDS_QUERY = typedOperation<
-  RecordsByIdsResult, RecordsByIdsVariables & TranslationVariables
->(`query TranslatedRecordsByIds($workspaceId:String!, $ids:[String!]!, $locale:String, $previewSecret:String, $translations:RecordTranslationMode!) {
+  RecordsByIdsResult, Omit<RecordsByIdsVariables, "workspaceId"> & TranslationVariables
+>(`query TranslatedRecordsByIds($ids:[String!]!, $locale:String, $previewSecret:String, $translations:RecordTranslationMode!) {
   public { model {
-    recordsByIds(workspaceId:$workspaceId,ids:$ids,locale:$locale,previewSecret:$previewSecret,translations:$translations) {
+    recordsByIds(ids:$ids,locale:$locale,previewSecret:$previewSecret,translations:$translations) {
       id modelId data status createdAt updatedAt
     }
   } }
@@ -133,9 +142,9 @@ export const TRANSLATED_RECORDS_BY_IDS_QUERY = typedOperation<
 
 export const MODEL_IDENTITIES_QUERY = typedOperation<
   { public: { model: { definitions: Identity[] } } },
-  { workspaceId: string; offset: number }
->(`query ModelIdentities($workspaceId:String!, $offset:Int!){
-  public { model { definitions(workspaceId:$workspaceId,limit:50,offset:$offset){id slug productRoles {price}} } }
+  { offset: number }
+>(`query ModelIdentities($offset:Int!){
+  public { model { definitions(limit:50,offset:$offset){id slug productRoles {price}} } }
 }`);
 
 export async function modelIdentity(
@@ -179,7 +188,7 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
     };
     const data = translations
       ? await runtime.execute(TRANSLATED_RECORDS_BY_IDS_QUERY, { ...variables, translations }, options)
-      : await runtime.execute(RECORDS_BY_IDS_QUERY, variables, options);
+      : await runtime.execute(DELIVERY_RECORDS_BY_IDS_QUERY, variables, options);
     const record = data.public.model.recordsByIds[0];
     if (!record) return null;
     // IDs can reference any model. Never type a different model as the requested one.
@@ -221,7 +230,7 @@ export function createRecords<Models>(runtime: DeliveryRuntime) {
     const translations = translationMode(options.translations);
     const data = translations
       ? await runtime.execute(TRANSLATED_RECORDS_QUERY, { ...variables, translations }, options)
-      : await runtime.execute(MODEL_RECORDS_QUERY, variables, options);
+      : await runtime.execute(DELIVERY_RECORDS_QUERY, variables, options);
     const result = data.public.model.records;
     return nextPage(
       { ...result, items: result.items as Selected<Models, Models[S], P, T>[] },

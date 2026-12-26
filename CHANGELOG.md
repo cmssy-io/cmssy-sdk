@@ -6,6 +6,35 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.4.0
+
+Nothing to do on `api.cmssy.io`. The exported documents and their types,
+`createCmssyClient`, the price functions and the CLI behave as in 20.3.1.
+
+- Needs the cmssy API as deployed on 2026-12-25 or later. An older API behind
+  your own `apiUrl` still requires `workspaceId` and rejects these requests:
+  update it first.
+- `createClient` no longer sends the workspace id in the requests of its own
+  resource methods: no `workspaceId` variable or cart input field, no
+  `x-workspace-id` header, and no site config request to learn the id. The
+  delivery route already names the workspace.
+- A document of yours that declares `$workspaceId` keeps working through
+  `cms.graphql` and `queryScoped`: the client still looks the id up and fills
+  it. In `cms.graphql`, remove the variable and its argument to save that
+  request. It matters most for clients derived per request with `cms.with(...)`:
+  the reads of `cms` no longer look the id up, so each derived client looks it up
+  for its own documents. In development the client warns once per operation,
+  except for the operations the SDK exports or `cmssy types` writes for you.
+- `cms.pages.list`, `cms.pages.iterate` and `cms.pages.tree` read the site's
+  default language in the same request as the pages. A changed default language
+  shows on the next call. One list with its `next()` windows, one iteration or
+  one tree keeps the language of its first response.
+- A workspace with no site config is now served by the resource methods of
+  `createClient`, with `en` as the fallback language of page titles. 20.3.1
+  refused page lists and trees, records, products, prices, the cart, checkout,
+  orders and page reads with a dev token with `NOT_FOUND`. A document of yours
+  that declares `$workspaceId` is still refused there.
+
 ## 20.3.1
 
 Nothing to do.

@@ -191,14 +191,12 @@ export const PUBLIC_PAGES_BY_TYPE = typedOperation<
     };
   },
   {
-    workspaceId: string;
     pageType?: string | null;
     parentSlug?: string | null;
     limit?: number | null;
     offset?: number | null;
   }
 >(`query PublicPagesByType(
-  $workspaceId: String!
   $pageType: String
   $parentSlug: String
   $limit: Int
@@ -207,7 +205,6 @@ export const PUBLIC_PAGES_BY_TYPE = typedOperation<
   public {
     page {
       byType(
-        workspaceId: $workspaceId
         pageType: $pageType
         parentSlug: $parentSlug
         limit: $limit
@@ -238,8 +235,8 @@ translated page (see [Delivery API](../reference/delivery-api.md)).
 
 `typedOperation` marks the string with what it sends and what it returns; at
 runtime it is still the same string. The call below then checks the variables
-and infers the result with no generic to repeat - and `client.graphql.query` still
-injects `$workspaceId`, which is why the caller does not pass it.
+and infers the result with no generic to repeat. The document needs no
+`$workspaceId`: the delivery route names the workspace.
 
 ```ts
 // blocks/blog-index/load-posts.ts - server-only helper, imported via dynamic import()
@@ -287,8 +284,10 @@ export const blogIndexBlock = defineBlock({
 });
 ```
 
-`client.graphql.query` resolves `workspaceId` from your `workspaceSlug` and injects it as
-both the variable and the `x-workspace-id` header - you never pass it yourself.
+For an older document that declares `$workspaceId`, `client.graphql.query`
+resolves the id from your `workspaceSlug` and injects it as both the variable and
+the `x-workspace-id` header - you never pass it yourself. In development it warns
+once per operation that the variable can be removed.
 
 ## Submit a form
 

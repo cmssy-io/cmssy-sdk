@@ -625,6 +625,18 @@ describe("createCmssyClient().query (typed document)", () => {
     });
   });
 
+  it("queryScoped fills nothing for a document that only selects a field of that name", async () => {
+    const { fetch, calls } = capturingFetch({ data: { ok: true } });
+
+    await createCmssyClient(config).queryScoped(
+      "query Order($orderId: ID!) { order(id: $orderId) { workspaceId } }",
+      { orderId: "o1" },
+      { fetch, workspaceId: "w1" },
+    );
+
+    expect(calls[0]?.variables).toEqual({ orderId: "o1" });
+  });
+
   it("takes a TypedDocumentString too", async () => {
     const { fetch, calls } = capturingFetch({ data: { ok: true } });
     const client = createCmssyClient(config);

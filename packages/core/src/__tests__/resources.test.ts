@@ -3,8 +3,12 @@ import {
   createClient,
   isCmssyError,
   typedOperation,
+  type Client,
   type FetchLike,
 } from "../index";
+import type { RequestOptions } from "../data/delivery-runtime";
+
+type Cart = Client["commerce"]["cart"];
 
 interface Models {
   article: {
@@ -22,6 +26,8 @@ interface Models {
 }
 
 const config = { org: "acme", workspaceSlug: "blog" };
+const scoped =
+  "query Scoped($workspaceId:String!,$offset:Int){public{model{definitions(workspaceId:$workspaceId,offset:$offset){slug}}}}";
 function fixture() {
   const calls: Array<{
     url: string;
@@ -120,19 +126,20 @@ describe("delivery client", () => {
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {
       const { variables } = JSON.parse(String(init.body));
       const data = variables.workspaceId
-        ? { page: { byType: { items: [], total: 0, hasMore: false } } }
+        ? { model: { definitions: [] } }
         : { siteConfig: { workspaceId: "demo" } };
       return Response.json({ data: { public: data } });
     });
     vi.stubGlobal("fetch", fetch);
     try {
       const cms = createClient(config);
-      const read = (parent: string) => cms.pages.list({ parent, retry: false });
+      const read = (offset: number) =>
+        cms.graphql.query(scoped, { offset }, { retry: false });
       fetch.mockRejectedValueOnce(new TypeError("offline"));
-      const results = await Promise.allSettled([read("/a"), read("/b")]);
+      const results = await Promise.allSettled([read(0), read(1)]);
       expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
       expect(fetch).toHaveBeenCalledTimes(1);
-      await Promise.all([read("/a"), read("/b")]);
+      await Promise.all([read(0), read(1)]);
       expect(fetch).toHaveBeenCalledTimes(4);
       for (const options of [
         { signal: new AbortController().signal },
@@ -143,8 +150,8 @@ describe("delivery client", () => {
         fetch.mockClear();
         const other = createClient(config);
         await Promise.all([
-          other.pages.list({ parent: "/a" }),
-          other.pages.list({ parent: "/b", ...options }),
+          other.graphql.query(scoped, { offset: 0 }),
+          other.graphql.query(scoped, { offset: 1 }, options),
         ]);
         expect(fetch).toHaveBeenCalledTimes(4);
       }
@@ -162,7 +169,7 @@ describe("delivery client", () => {
         const data = {
           public: {
             siteConfig: { workspaceId: id },
-            page: { byType: { items: [], total: 0, hasMore: false } },
+            model: { definitions: [] },
           },
         };
         return Response.json({ data });
@@ -171,11 +178,11 @@ describe("delivery client", () => {
     try {
       install("staging");
       const cms = createClient(config);
-      const first = cms.pages.list({ parent: "/blog" });
+      const first = cms.graphql.query(scoped, { offset: 0 });
       install("production");
-      await Promise.all([first, cms.pages.list({ parent: "/docs" })]);
+      await Promise.all([first, cms.graphql.query(scoped, { offset: 1 })]);
       install("other");
-      await cms.with({ locale: "pl" }).pages.list({ parent: "/blog" });
+      await cms.with({ locale: "pl" }).graphql.query(scoped, { offset: 0 });
       expect(calls.sort()).toEqual([
         "other:other",
         "production:production",
@@ -195,7 +202,7 @@ describe("delivery client", () => {
         const data = {
           public: {
             siteConfig: { workspaceId: id },
-            page: { byType: { items: [], total: 0, hasMore: false } },
+            model: { definitions: [] },
           },
         };
         return { ok: true, status: 200, json: async () => ({ data }) };
@@ -205,8 +212,8 @@ describe("delivery client", () => {
     try {
       const cms = createClient({ ...config, fetch: transport("staging") });
       await cms.site.settings();
-      await cms.with({ fetch: undefined }).pages.list({ parent: "blog" });
-      await cms.with({ locale: "pl" }).pages.list({ parent: "blog" });
+      await cms.with({ fetch: undefined }).graphql.query(scoped);
+      await cms.with({ locale: "pl" }).graphql.query(scoped);
       expect(requests).toEqual([
         "staging:config",
         "live:config",
@@ -218,29 +225,44 @@ describe("delivery client", () => {
     }
   });
 
-  it("keeps a cart write on the transport that resolved its workspace", async () => {
-    const replacement = vi.fn();
+  it("a cart write is one request, with no lookup before it", async () => {
+    const inputs: unknown[] = [];
     const original = vi.fn(async (_url: string, init: RequestInit) => {
-      const { variables } = JSON.parse(String(init.body));
-      vi.stubGlobal("fetch", replacement);
-      const data = variables.input
-        ? { cart: { addItem: { id: variables.input.workspaceId } } }
-        : { public: { siteConfig: { workspaceId: "shop" } } };
-      return Response.json({ data });
+      inputs.push(JSON.parse(String(init.body)).variables.input);
+      return Response.json({ data: { cart: { addItem: { id: "cart" } } } });
     });
     vi.stubGlobal("fetch", original);
     try {
       const cart = createClient(config).commerce.cart;
       const result = await cart.addItem({ recordId: "p", quantity: 1 });
-      expect(result).toEqual({ id: "shop" });
-      expect(original).toHaveBeenCalledTimes(2);
-      expect(replacement).not.toHaveBeenCalled();
+      expect(result).toEqual({ id: "cart" });
+      expect(inputs).toEqual([{ recordId: "p", quantity: 1 }]);
+      expect(original).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("preserves inherited cancellation before resolving a checkout workspace", async () => {
+  it.each<[string, (cart: Cart, options: RequestOptions) => Promise<unknown>]>([
+    ["addItem", (cart, o) => cart.addItem({ recordId: "p", quantity: 1 }, o)],
+    ["updateItem", (cart, o) => cart.updateItem("line", { quantity: 1 }, o)],
+    ["removeItem", (cart, o) => cart.removeItem("line", o)],
+    [
+      "checkout",
+      (cart, o) => cart.checkout({ customerEmail: "buyer@example.test" }, o),
+    ],
+    [
+      "checkout that may wait for stock",
+      (cart, o) =>
+        cart.checkout(
+          {
+            customerEmail: "buyer@example.test",
+            acceptsPendingReservation: true,
+          },
+          o,
+        ),
+    ],
+  ])("preserves inherited cancellation before %s", async (_name, write) => {
     const controller = new AbortController();
     controller.abort();
     class Options {
@@ -250,11 +272,46 @@ describe("delivery client", () => {
     }
     const fetch = vi.fn().mockRejectedValue(new Error("unexpected request"));
     const { cart } = createClient({ ...config, fetch }).commerce;
-    await expect(
-      cart.checkout({ customerEmail: "buyer@example.test" }, new Options()),
-    ).rejects.toBe(controller.signal.reason);
+    await expect(write(cart, new Options())).rejects.toBe(
+      controller.signal.reason,
+    );
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["retail", { channel: "retail" }],
+    [undefined, {}],
+  ])(
+    "sends neither a workspace nor a channel a cart input carries (client channel %s)",
+    async (channel, scope) => {
+      const inputs: unknown[] = [];
+      const fetch: FetchLike = async (_, init) => {
+        inputs.push(JSON.parse(init.body).variables.input);
+        const cart = { addItem: {}, updateItem: {}, checkout: {} };
+        return Response.json({ data: { cart } });
+      };
+      const { cart } = createClient({ ...config, channel, fetch }).commerce;
+      const carried = { workspaceId: "other", channel: "wholesale" };
+      const line = { ...carried, recordId: "p", quantity: 1 };
+      const patch = { ...carried, quantity: 2 };
+      const order = { ...carried, customerEmail: "buyer@example.test" };
+      const waiting = { ...order, acceptsPendingReservation: true as const };
+      await cart.addItem(line);
+      await cart.updateItem("line", patch);
+      await cart.checkout(order);
+      await cart.checkout(waiting);
+      expect(inputs).toEqual([
+        { recordId: "p", quantity: 1, ...scope },
+        { itemId: "line", quantity: 2, ...scope },
+        { customerEmail: "buyer@example.test", ...scope },
+        {
+          customerEmail: "buyer@example.test",
+          acceptsPendingReservation: true,
+          ...scope,
+        },
+      ]);
+    },
+  );
 
   it.each(["development", "production", "browser"])(
     "scopes the dev overlay to server page reads (%s)",
@@ -291,7 +348,7 @@ describe("delivery client", () => {
         expect(new Headers(calls[0]?.headers).has("authorization")).toBe(false);
         const headers = new Headers(calls[1]?.headers);
         expect(headers.get("authorization")).toBe(dev ? "Bearer cs_dev" : null);
-        expect(headers.get("x-workspace-id")).toBe(dev ? "demo" : null);
+        expect(headers.has("x-workspace-id")).toBe(false);
         if (dev) expect(calls[1]?.cache).toBe("no-store");
       } finally {
         vi.unstubAllEnvs();
@@ -326,7 +383,6 @@ describe("delivery client", () => {
     expect(reads[1]?.variables).toMatchObject({
       after: "after1",
       sort: "title_asc",
-      workspaceId: "demo",
     });
     expect(reads[2]?.query).toMatch(/limit:\s*1\b/);
     expect(calls.map((c) => new URL(c.url).pathname)).toEqual(
@@ -440,10 +496,10 @@ describe("delivery client", () => {
     expect(data.public.siteConfig.workspaceId).toBe("demo");
     expect(calls).toHaveLength(1);
   });
-  it("uses the workspace language across page reads and skips count for findOne", async () => {
+  it("looks the workspace up once across a caller's scoped reads and skips count for findOne", async () => {
     const { cms, calls } = fixture();
-    await cms.pages.list({ parent: "blog" });
-    await cms.pages.list({ parent: "news" });
+    await cms.graphql.query(scoped, { offset: 0 });
+    await cms.graphql.query(scoped, { offset: 1 });
     await cms.records.findOne("person");
     expect(calls.filter((c) => c.query.includes("siteConfig("))).toHaveLength(
       1,
@@ -498,6 +554,52 @@ describe("delivery client", () => {
     expect(headers.get("x-trace")).toBe("one");
     expect(headers.get("x-extra")).toBe("two");
   });
+  it("refuses a caller's workspaceId that is not the client's and sends no read", async () => {
+    const { cms, calls } = fixture();
+    await expect(
+      cms.graphql.query(scoped, { workspaceId: "other" }),
+    ).rejects.toMatchObject({
+      code: "BAD_USER_INPUT",
+      message: "cmssy: workspaceId does not match the client",
+    });
+    expect(calls.map((c) => c.variables)).toEqual([{ workspaceSlug: "blog" }]);
+    await cms.graphql.query(scoped, { workspaceId: "demo" });
+    expect(calls.at(-1)?.variables).toEqual({ workspaceId: "demo" });
+    await cms.graphql.query(scoped, { workspaceId: null });
+    expect(calls.at(-1)?.variables).toEqual({ workspaceId: "demo" });
+  });
+  it.each([null, { workspaceId: null }])(
+    "refuses a caller's scoped document when the lookup answers %j",
+    async (siteConfig) => {
+      const fetch = vi.fn<FetchLike>(async () =>
+        Response.json({ data: { public: { siteConfig } } }),
+      );
+      await expect(
+        createClient({ ...config, fetch }).graphql.query(scoped),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        message: "cmssy: workspace unavailable",
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("looks the workspace up again after a minute", async () => {
+    vi.useFakeTimers();
+    try {
+      const { cms, calls } = fixture();
+      const lookups = () =>
+        calls.filter((c) => c.query.includes("siteConfig(")).length;
+      await cms.graphql.query(scoped);
+      vi.advanceTimersByTime(59_999);
+      await cms.graphql.query(scoped);
+      expect(lookups()).toBe(1);
+      vi.advanceTimersByTime(1);
+      await cms.graphql.query(scoped);
+      expect(lookups()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   describe("headers of a client and the clients derived from it", () => {
     const carried: Record<string, { session: string | null; trace: string }> =
       {
@@ -519,21 +621,21 @@ describe("delivery client", () => {
       }> = [];
       const writes: Array<{
         by: string;
-        id: string;
+        id: string | null;
         workspace: string | null;
       }> = [];
       const turn: { of?: string } = {};
       const fetch: FetchLike = async (_, init) => {
         const { variables } = JSON.parse(init.body);
         const headers = new Headers(init.headers);
-        const id = variables.workspaceId ?? variables.input?.workspaceId;
+        const id = variables.workspaceId ?? variables.input?.workspaceId ?? null;
         const by = variables.by ?? variables.input?.recordId ?? turn.of;
         requests.push({
           by,
           session: headers.get("x-cart-session"),
           trace: headers.get("x-trace"),
         });
-        if (id)
+        if (variables.by ?? variables.input)
           writes.push({ by, id, workspace: headers.get("x-workspace-id") });
         const data = {
           public: { siteConfig: { workspaceId: "demo" } },
@@ -565,7 +667,7 @@ describe("delivery client", () => {
     const expectedWrites = (names: string[]) =>
       names.flatMap((by) => [
         { by, id: "demo", workspace: "demo" },
-        { by, id: "demo", workspace: null },
+        { by, id: null, workspace: null },
       ]);
     const sorted = <Row>(rows: Row[]) =>
       [...rows].sort((left, right) =>

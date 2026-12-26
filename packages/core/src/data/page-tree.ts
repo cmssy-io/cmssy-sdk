@@ -29,7 +29,6 @@ export interface TreeOptions<K extends string> extends RequestOptions {
 
 type BranchVariables = Pick<
   PageVariables,
-  | "workspaceId"
   | "pageType"
   | "locale"
   | "limit"
@@ -44,11 +43,13 @@ type BranchVariables = Pick<
   include2: boolean;
   include3: boolean;
 };
-type BranchResponse = { public: { page: Record<string, PageRows> } };
+type BranchResponse = {
+  public: { page: Record<string, PageRows> };
+};
 
 function branchesDocument(cursor: boolean) {
   return `query DeliveryTree${cursor ? "Cursor" : "Offset"}(
-    $workspaceId:String!, $parentSlug:String!, $parentSlug1:String!, $parentSlug2:String, $parentSlug3:String,
+    $parentSlug:String!, $parentSlug1:String!, $parentSlug2:String, $parentSlug3:String,
     $include2:Boolean!, $include3:Boolean!, $pageType:String, $limit:Int!, $locale:String,
     $sortBy:PageSortBy, $includeDrafts:Boolean!, $previewSecret:String
   ) {
@@ -56,7 +57,7 @@ function branchesDocument(cursor: boolean) {
       ${[0, 1, 2, 3]
         .map(
           (i) => `${i ? `branch${i}: ` : ""}byType(
-        workspaceId:$workspaceId, parentSlug:$parentSlug${i || ""}, pageType:$pageType,
+        parentSlug:$parentSlug${i || ""}, pageType:$pageType,
         limit:$limit, locale:$locale, sortBy:$sortBy, includeDrafts:$includeDrafts, previewSecret:$previewSecret
       )${i > 1 ? ` @include(if:$include${i})` : ""} { ...Branch }`,
         )
@@ -83,7 +84,7 @@ type ReadWindow = (
   cursor: boolean,
   offset: number,
   after?: string,
-) => Promise<PageRows>;
+) => Promise<{ rows: PageRows; language: string }>;
 
 function paginationError(reason: string): never {
   throw new CmssyError("PAGINATION_ERROR", "cmssy: " + reason);
@@ -123,9 +124,8 @@ export async function pageTree<F>(
   if (limit !== undefined) checkLimit("limit", limit, 1000);
   const cursor = pagination === "cursor";
   const request = runtime.bind(options);
-  const site = await runtime.identity(request);
+  let language: string | undefined;
   const vars = {
-    workspaceId: site.id,
     locale,
     pageType: options.type,
     sortBy: "order_asc" as const,
@@ -134,8 +134,8 @@ export async function pageTree<F>(
     limit: Math.min(50, limit ?? maxNodes, maxNodes),
   };
 
-  function one(slug: string, offset = 0, after?: string) {
-    return read(
+  async function one(slug: string, offset = 0, after?: string) {
+    const window = await read(
       runtime,
       request,
       {
@@ -147,6 +147,8 @@ export async function pageTree<F>(
       offset,
       after,
     );
+    language ??= window.language;
+    return window.rows;
   }
 
   async function first(slugs: string[]) {
@@ -250,7 +252,7 @@ export async function pageTree<F>(
           paths.add(route(row.fullSlug));
           const { displayName, seoTitle, seoDescription } = row;
           const node: PageTreeNode<F> = {
-            ...item(row, locale, site.defaultLanguage),
+            ...item(row, locale, language!),
             translations: { displayName, seoTitle, seoDescription },
             children: [],
           };

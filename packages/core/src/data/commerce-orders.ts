@@ -77,11 +77,11 @@ export const ORDER_PROGRESS_FIELDS = `
 
 export const COMMERCE_ORDER_BY_TOKEN_QUERY = typedOperation<
   { public: { order: { byToken: CmssyPlacedOrder } } },
-  { workspaceId: string; orderId: string; accessToken: string }
->(`query CommerceOrderByToken($workspaceId: ID!, $orderId: ID!, $accessToken: String!) {
+  { orderId: string; accessToken: string }
+>(`query CommerceOrderByToken($orderId: ID!, $accessToken: String!) {
   public {
     order {
-      byToken(workspaceId: $workspaceId, orderId: $orderId, accessToken: $accessToken) {
+      byToken(orderId: $orderId, accessToken: $accessToken) {
         id orderNumber state paymentStatus currency total ${ORDER_PROGRESS_FIELDS}
         items { id name sku quantity price }
       }
