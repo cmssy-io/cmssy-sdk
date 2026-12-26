@@ -6,6 +6,19 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.8.0
+
+Nothing to do, unless your shop sells in a currency without two decimals.
+
+- `@cmssy/core` exports `currencyFractionDigits`, `fromMinorUnits` and
+  `toMinorUnits`: how many decimals cmssy counts a currency with, and the
+  conversion both ways. **Check how your shop formats an amount.** Dividing by 100
+  prints ¥1,000 as ¥10. Taking the decimals from `Intl.NumberFormat` prints
+  HUF 4,900 as HUF 490,000.
+- `cmssy template` says which missing template changes fix code that handles
+  money, and what was wrong. See
+  [Fixes in code that handles money](docs/cli.md#fixes-in-code-that-handles-money).
+
 ## 20.7.0
 
 Nothing to do. `cmssy link` does one more step for a deployed Next.js site.

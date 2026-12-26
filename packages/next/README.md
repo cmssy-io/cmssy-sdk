@@ -6,7 +6,7 @@ components, with live edit-mode preview built in. Pairs with
 [`@cmssy/react`](https://www.npmjs.com/package/@cmssy/react) for blocks and `@cmssy/core` for delivery.
 
 ```bash
-pnpm add @cmssy/core@20.7.0 @cmssy/next@20.7.0 @cmssy/react@20.7.0
+pnpm add @cmssy/core@20.8.0 @cmssy/next@20.8.0 @cmssy/react@20.8.0
 ```
 
 [`createSite` from `@cmssy/next/server`](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md#use-a-site-adapter)
