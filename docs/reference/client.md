@@ -9,6 +9,21 @@ Use `createClient` for data in any JavaScript runtime. Use `createSite` when the
 framework also needs to resolve routes, render blocks and handle preview.
 Existing [page factories](../wiring.md) still work.
 
+## A method or your own operation
+
+The SDK is a small toolset. It has no method for every field of the API.
+
+| You want to | Use |
+| --- | --- |
+| Read pages, layouts, settings, records or a form | a method, such as `cms.pages.get` or `cms.records.list` |
+| Follow a protocol: walk a list, wait for stock, check that an order can be paid | a method, such as `iterate`, `orders.waitForStock` or `orders.requirePayable` |
+| Build a cart, a checkout, order pages or a member account | [your own operation](#write-your-own-operations) |
+| Read other fields than a method returns | your own operation |
+
+A method exists where it gives you something that a query with generated types
+cannot: rules to follow between requests, or types that the schema does not
+have, such as your models from `cmssy types`.
+
 ## Read a blog
 
 The organization and workspace slugs identify the delivery endpoint. Public
@@ -46,6 +61,199 @@ locale. Page lists return localized titles and descriptions, the original
   missing configuration must stop a build.
 - `forms.get(formId)` reads a definition. `forms.submit(formId, values)`
   returns the submission result, including `success` and `message`.
+
+## Write your own operations
+
+You select the fields, codegen types them, and the client sends them. This is
+the main path for a cart, orders and a member account.
+
+Keep each operation in a file:
+
+```graphql
+# graphql/mutation/add-to-cart.graphql
+mutation AddToCart($channel: String, $recordId: ID!, $quantity: Int!) {
+  cart {
+    addItem(
+      input: { channel: $channel, recordId: $recordId, quantity: $quantity }
+    ) {
+      id
+      itemCount
+      totalGross
+      currency
+    }
+  }
+}
+```
+
+```graphql
+# graphql/query/cart.graphql
+query Cart($channel: String) {
+  cart {
+    get(channel: $channel) {
+      id
+      itemCount
+      totalGross
+      currency
+    }
+  }
+}
+```
+
+Generate types from the schema of your workspace's delivery route. It holds only
+what a storefront may call, so an admin operation fails here and not in
+production.
+
+```ts
+// codegen.ts
+import type { CodegenConfig } from "@graphql-codegen/cli";
+
+const { CMSSY_ORG_SLUG, CMSSY_WORKSPACE_SLUG } = process.env;
+
+const config: CodegenConfig = {
+  schema: `https://api.cmssy.io/public/${CMSSY_ORG_SLUG}/${CMSSY_WORKSPACE_SLUG}/graphql`,
+  documents: ["graphql/**/*.graphql"],
+  generates: {
+    "graphql/generated/": {
+      preset: "client",
+      config: { documentMode: "string" },
+    },
+  },
+};
+
+export default config;
+```
+
+Derive a client for the shopper and run the documents on it:
+
+```ts
+// services/cart.ts
+import { createClient } from "@cmssy/core";
+import { AddToCartDocument, CartDocument } from "../graphql/generated/graphql";
+
+const shop = createClient({
+  org: "studio",
+  workspaceSlug: "shop",
+  channel: "retail",
+});
+
+export interface Shopper {
+  cartToken: string;
+  accessToken?: string;
+}
+
+function clientFor({ cartToken, accessToken }: Shopper) {
+  return shop.with({
+    headers: {
+      "x-cart-session": cartToken,
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+    },
+  });
+}
+
+export async function readCart(shopper: Shopper) {
+  const data = await clientFor(shopper).graphql.query(CartDocument);
+  return data.cart.get;
+}
+
+export async function addToCart(
+  shopper: Shopper,
+  recordId: string,
+  quantity: number,
+) {
+  const data = await clientFor(shopper).graphql.mutate(AddToCartDocument, {
+    recordId,
+    quantity,
+  });
+  return data.cart.addItem;
+}
+```
+
+- **`with()` returns a new client and sends nothing.** Call it once per request.
+  The headers of one shopper never reach another. For a single call, pass
+  `{ headers }` after the variables instead.
+- **The cart token is yours.** Make one per browser from 32 random bytes in
+  base64url and keep it in an `HttpOnly` cookie. The API accepts 40 to 128
+  characters from `A-Z`, `a-z`, `0-9`, `_` and `-`.
+- **`$channel` comes from the client** when the document declares it and the
+  call does not pass one. See
+  [sales channels](../auth/member-auth.md#sales-channels).
+- **A document needs no `$workspaceId`.** The route names the workspace. The
+  client still fills a declared one, at the cost of a request that looks the id
+  up. In development it warns once per operation that the variable can be
+  removed, except for the operations the SDK ships.
+- **`query` is retried, `mutate` is sent once.** Use `retry: "build"` for
+  prerendering, `retry: false` for a single attempt, or pass `signal` and
+  `timeout` in milliseconds.
+- **On a server, forward the visitor's address.** Otherwise all your visitors
+  share one rate limit. See [the gateway](sdk-api.md#gateway).
+
+[next-storefront](https://github.com/cmssy-io/examples/tree/main/next-storefront)
+runs its whole cart, checkout and member account this way: the documents are in
+`graphql/`, the calls in `services/`.
+
+### Without codegen
+
+`typedOperation` marks a string with what it sends and what it returns:
+
+```ts
+import { createClient, typedOperation } from "@cmssy/core";
+
+const cms = createClient({ org: "studio", workspaceSlug: "journal" });
+const idQuery = typedOperation<
+  { public: { page: { get: { id: string } | null } } },
+  { workspaceSlug: string; slug: string }
+>(`query PageId($workspaceSlug: String!, $slug: String!) {
+  public { page { get(workspaceSlug: $workspaceSlug, slug: $slug) { id } } }
+}`);
+
+export async function pageId(slug: string) {
+  const result = await cms.graphql.query(idQuery, { workspaceSlug: "journal", slug });
+  return result.public.page.get?.id ?? null;
+}
+```
+
+Nothing checks these types against the schema. Pass variables such as
+`workspaceSlug`, `locale` and `previewSecret` yourself.
+
+### When a request fails
+
+A failed request rejects with a `CmssyError`, so a missing record and an API that
+does not answer can look different on your page.
+
+```ts
+import { CmssyGraphqlError, isCmssyError } from "@cmssy/core";
+
+const WRITTEN_FOR_CUSTOMERS = [
+  "BAD_USER_INPUT",
+  "CONFLICT",
+  "NOT_FOUND",
+  "NOT_APPLICABLE",
+  "LIMIT_EXCEEDED",
+  "SHIPPING_METHOD_UNAVAILABLE",
+  "NO_SHIPPING_TO_ADDRESS",
+];
+
+export function refusalText(error: unknown): string | null {
+  if (!isCmssyError(error) || error.retryable) return null;
+  const refusal = error.cause;
+  if (!(refusal instanceof CmssyGraphqlError)) return null;
+  const readable = refusal.errors.every(({ extensions }) =>
+    WRITTEN_FOR_CUSTOMERS.includes(extensions?.code ?? ""),
+  );
+  if (!readable) return null;
+  return refusal.errors.map(({ message }) => message).join(" ");
+}
+```
+
+- **Never show `error.message` to a customer.** It is written for your log:
+  `cmssy: request error - Product not found`. `refusalText` returns the API's own
+  sentence, or `null` when your page needs a text of its own. One response can
+  carry several errors and `error.code` is the code of the first, so check them
+  all, and against the codes you want to show rather than the ones you do not.
+- **`RATE_LIMITED` is also the answer to too many sign-in attempts.** Catch it in
+  the sign-in form. `error.retryAfterMs` is set when the API says how long to wait.
+- **After a `TIMEOUT` or a `NETWORK_ERROR`, a mutation may still have run.** Read
+  the cart again before you repeat it. Never repeat a checkout on your own.
 
 ## Generate types for a catalog
 
@@ -249,7 +457,7 @@ are never retried automatically.
 ## Load a product and add it to a cart
 
 ```ts
-import { createClient, type FetchLike } from "@cmssy/core";
+import { createClient } from "@cmssy/core";
 
 const shop = createClient({ org: "studio", workspaceSlug: "shop" });
 
@@ -265,15 +473,21 @@ export async function productBySlug(slug: string, locale: string) {
   return result.items[0] ?? null;
 }
 
-export function addToCart(fetchForShopper: FetchLike, recordId: string) {
-  const buyer = shop.with({ fetch: fetchForShopper, channel: "retail" });
+export function addToCart(cartToken: string, recordId: string) {
+  const buyer = shop.with({
+    channel: "retail",
+    headers: { "x-cart-session": cartToken },
+  });
   return buyer.commerce.cart.addItem({ recordId, quantity: 1 });
 }
 ```
 
-Create the shopper transport per request. Your app supplies the session cookie
-and returns upstream `Set-Cookie` headers to that shopper. The SDK keeps no
-cart session. Read the current cart with `cart.get()`, change a line with
+`commerce.cart` covers a small cart with a fixed set of fields. Discount codes,
+shipping, the merge at sign-in and any other field need
+[your own operations](#write-your-own-operations). With the same cart token and
+channel both work on one cart, so you can mix them.
+
+Read the current cart with `cart.get()`, change a line with
 `cart.updateItem(itemId, { quantity })` or remove it with `cart.removeItem(itemId)`.
 For a quantity selector, call
 `cart.quote({ recordId, quantity: 5, variantSelections, currency: "PLN" })`
@@ -340,45 +554,12 @@ It throws `PAYMENT_NOT_ALLOWED` with the server's `reason` otherwise. Do not
 decide it from `HELD` or from a state you read earlier. Shops whose stock is in
 cmssy need none of this, and their checkout does not change.
 
-## Preview, failures and custom operations
+## Preview
 
 On the server, after validating preview access, derive a client with
 `cms.with({ preview: true, draftSecret, locale })`. Use `pages.get(path)` or
 `pages.getById(id)` for a draft. `pages.published` rejects preview. Keep secrets
 out of browser code and never share preview responses with public requests.
-
-```ts
-import { createClient, isCmssyError, typedOperation } from "@cmssy/core";
-
-const cms = createClient({ org: "studio", workspaceSlug: "journal" });
-const idQuery = typedOperation<
-  { public: { page: { get: { id: string } | null } } },
-  { workspaceSlug: string; slug: string }
->(`query PageId($workspaceSlug: String!, $slug: String!) {
-  public { page { get(workspaceSlug: $workspaceSlug, slug: $slug) { id } } }
-}`);
-
-export async function pageId(slug: string) {
-  try {
-    const result = await cms.graphql.query(idQuery, { workspaceSlug: "journal", slug });
-    return result.public.page.get?.id ?? null;
-  } catch (error) {
-    if (isCmssyError(error, "RATE_LIMITED")) console.warn(error.retryAfterMs);
-    throw error;
-  }
-}
-```
-
-`graphql.query` and `graphql.mutate` accept generated typed documents too.
-A document needs no `$workspaceId`: the route names the workspace. The client
-still fills a declared one, at the cost of a request that looks the id up. In
-development it warns once per operation that the variable can be removed, except
-for the operations the SDK ships. Supply other operation variables
-such as `workspaceSlug`, `locale` and `previewSecret` explicitly. Reads default
-to interactive retries. Use `retry: "build"` for prerendering, `retry: false`
-for a single attempt, or pass `signal` and `timeout` in milliseconds. Use
-`mutate` for writes. Mutations are sent once. A failed request rejects, so a
-missing record and an unavailable backend can have different UI.
 
 ## Use a site adapter
 

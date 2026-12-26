@@ -77,9 +77,11 @@ the route and passes a request-scoped client to server loaders.
 
 ## Where application code fits
 
-Use `createClient` for records, pages, layouts, forms, settings and commerce.
-Use `cms.graphql.query` for a custom selection such as a page ID without its
-blocks. The app controls sessions, routing, cache invalidation and checkout UI.
+Use the methods of `createClient` for records, pages, layouts, forms and settings.
+Build a cart, a checkout, order pages and a member account on
+[your own GraphQL operations](docs/reference/client.md#write-your-own-operations):
+you choose the fields, codegen types them and `cms.graphql` sends them. The app
+controls sessions, routing, cache invalidation and checkout UI.
 
 Reverse charge and VAT exemptions are the same: cmssy decides the tax
 treatment and records it on the cart and order (`taxTreatment`, with the
