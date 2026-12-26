@@ -6,7 +6,7 @@ browser, build script or framework adapter.
 
 ## Try v20
 
-Install `@cmssy/core@20.6.0`. Public reads need an organization and workspace slug.
+Install `@cmssy/core@20.7.0`. Public reads need an organization and workspace slug.
 
 ```ts
 import { createClient } from "@cmssy/core";
@@ -36,7 +36,7 @@ Start with the [site quickstart](docs/getting-started/quickstart.md),
 | `@cmssy/remix`         | React Router 7+ bindings: page loader, framing CSP. No edit route needed - a React Router page always sees its query string.                                                      |
 | `@cmssy/astro`         | Astro bindings: middleware, page loader. Depends on `@cmssy/core`; `@cmssy/react` is a peer - blocks render as React islands.                                                    |
 | `@cmssy/eslint-plugin` | Catches the crash a build cannot: a client component reaching the cmssy config.                                                                                                  |
-| `@cmssy/codemod`       | `npx @cmssy/codemod@20.6.0 v20 . --dry` previews the import migration.                                                                                                                     |
+| `@cmssy/codemod`       | `npx @cmssy/codemod@20.7.0 v20 . --dry` previews the import migration.                                                                                                                     |
 | `@cmssy/cli`           | [`cmssy init`](docs/cli.md) generates the cmssy wiring; `cmssy link` connects it to a workspace; [`cmssy types`](docs/cli.md#cmssy-types-cmssycli) types the workspace's models; [`cmssy sync-manifest`](docs/cli.md#cmssy-sync-manifest-cmssycli) pushes the block and layout manifest from the build; [`cmssy template`](docs/cli.md#cmssy-template-cmssycli) lists the storefront template changes a shop has not received. |
 
 ## Docs

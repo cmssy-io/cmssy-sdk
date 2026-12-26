@@ -349,9 +349,10 @@ live. It is also what makes the static route safe: a plain POST during
 on-demand generation of a statically declared route is a `DYNAMIC_SERVER_USAGE`
 error, a cached one is a page.
 
-The route below is the second. `cmssy init` writes it; point a
-`content.changed` webhook (Settings -> Webhooks) at `/api/revalidate` and put
-its signing secret in `CMSSY_WEBHOOK_SECRET`:
+The route below is the second. `cmssy init` writes it, and
+[`cmssy link --preview-url`](cli.md#the-publish-webhook) creates its webhook. By
+hand: point a `content.changed` webhook (Settings -> Webhooks) at
+`/api/revalidate` and put its signing secret in `CMSSY_WEBHOOK_SECRET`:
 
 ```ts
 // app/api/revalidate/route.ts

@@ -1,6 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -59,6 +67,19 @@ function adminFetch(overrides: Partial<Record<string, unknown>> = {}): {
           data: {
             siteConfig: { update: { previewUrl: "http://localhost:3000" } },
           },
+        },
+      );
+    }
+    if (body.query.includes("CliWebhooks")) {
+      if (overrides.webhooks instanceof Error) throw overrides.webhooks;
+      return Response.json(
+        overrides.webhooks ?? { data: { webhook: { list: [] } } },
+      );
+    }
+    if (body.query.includes("CliCreateWebhook")) {
+      return Response.json(
+        overrides.createWebhook ?? {
+          data: { webhook: { create: { secret: "new-signing-secret" } } },
         },
       );
     }
@@ -685,5 +706,247 @@ describe("runLink", () => {
     const code = await runLink({ token: "cs_test", workspace: "shop" }, deps);
     expect(code).toBe(0);
     expect(lines.join("\n")).not.toContain("Preview drafts without the editor");
+  });
+});
+
+describe("runLink publish webhook", () => {
+  const origin = "https://shop.example.com";
+  const url = `${origin}/api/revalidate`;
+  const endpoint = {
+    url,
+    enabled: true,
+    disabledReason: null,
+    events: ["content.changed"],
+  };
+  const denied = { errors: [{ message: "Forbidden" }] };
+
+  async function link({
+    route = "app/api/revalidate/route.ts",
+    previewUrl = origin,
+    secret = false,
+    list = [],
+    overrides = {},
+    env = {},
+    prepare,
+    onCreate,
+  }: {
+    env?: Record<string, string>;
+    prepare?: (cwd: string) => void;
+    onCreate?: (cwd: string) => void;
+    route?: string;
+    previewUrl?: string | null;
+    secret?: boolean;
+    list?: unknown[];
+    overrides?: Record<string, unknown>;
+  } = {}) {
+    const { fetch, calls } = adminFetch({
+      webhooks: { data: { webhook: { list } } },
+      ...overrides,
+    });
+    const { deps, lines, cwd } = makeDeps(((url, init) => {
+      if (String(init?.body).includes("CliCreateWebhook")) onCreate?.(cwd);
+      return fetch(url, init);
+    }) as typeof fetch);
+    Object.assign(deps.env, env);
+    if (route) {
+      mkdirSync(dirname(join(cwd, route)), { recursive: true });
+      writeFileSync(join(cwd, route), "");
+    }
+    const path = join(cwd, ".env.local");
+    const existing = secret ? "CMSSY_WEBHOOK_SECRET=old-signing-secret\n" : "";
+    writeFileSync(path, `# keep\nOTHER=value\n${existing}`);
+    prepare?.(cwd);
+    const code = await runLink(
+      {
+        token: "cs_test",
+        workspace: "shop",
+        previewUrl: previewUrl ?? undefined,
+      },
+      deps,
+    );
+    expect(code).toBe(0);
+    const output = lines.join("\n");
+    expect(output).not.toMatch(
+      /new-signing-secret|old-signing-secret|private-query/,
+    );
+    expect(output).toContain("Edit this site visually");
+    const requests = calls.filter((call) => call.query.includes("Webhook"));
+    const written = statSync(path).isFile() ? readFileSync(path, "utf8") : "";
+    if (secret) expect(written).toContain(existing);
+    return { requests, output, written, env: deps.env };
+  }
+
+  it.each([
+    "app/api/revalidate/route.ts",
+    "src/app/api/revalidate/route.tsx",
+    "app/api/revalidate/route.js",
+    "app/api/revalidate/route.jsx",
+  ])("creates and stores a signing secret for %s", async (route) => {
+    const { requests, output, written, env } = await link({
+      route,
+      previewUrl: `${origin}/shop`,
+      list: [{ ...endpoint, url: `${url}/other` }],
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.query).toContain("CliWebhooks");
+    expect(requests[1]?.query).toContain("CliCreateWebhook");
+    for (const request of requests) {
+      expect(request.headers["x-workspace-id"]).toBe("w1");
+    }
+    expect(requests[1]?.variables).toEqual({
+      input: {
+        url,
+        events: ["content.changed"],
+        description: "Publish revalidation (cmssy link)",
+      },
+    });
+    expect(written).toContain("# keep\nOTHER=value\n");
+    expect(written).toContain("CMSSY_DRAFT_SECRET=s3cret");
+    expect(written).toContain("CMSSY_WEBHOOK_SECRET=new-signing-secret");
+    expect(env.CMSSY_WEBHOOK_SECRET).toBe("new-signing-secret");
+    expect(output).toMatch(
+      /✓.*created the webhook.*CMSSY_WEBHOOK_SECRET.*\.env.local.*host and redeploy.*refused/,
+    );
+  });
+
+  it.each([
+    { route: "" },
+    { route: "app/api/revalidate/route.mjs" },
+    { previewUrl: null },
+    { previewUrl: "http://localhost:3000" },
+  ])("skips webhook setup for %j", async (options) => {
+    const { requests, output } = await link(options);
+    expect(requests).toHaveLength(0);
+    expect(output).not.toMatch(/webhook/i);
+  });
+
+  it.each([
+    {
+      name: "disabled with a reason",
+      list: [
+        { ...endpoint, enabled: false, disabledReason: "timeouts", events: [] },
+      ],
+      secret: true,
+      message:
+        /\?.*disabled \(timeouts\).*enable it under Settings -> Webhooks/,
+    },
+    {
+      name: "disabled without a reason",
+      list: [{ ...endpoint, enabled: false }],
+      message: /\?.*disabled - enable it under Settings -> Webhooks/,
+    },
+    {
+      name: "missing event",
+      list: [{ ...endpoint, events: ["other"] }],
+      secret: true,
+      message: /\?.*content.changed.*add the event under Settings -> Webhooks/,
+    },
+    {
+      name: "matching URL with trailing slash and query",
+      list: [{ ...endpoint, url: `${url}/?key=private-query` }],
+      secret: true,
+      message: /✓.*publish webhook.*already exists/,
+    },
+    {
+      name: "working duplicate after disabled and missing-event endpoints",
+      list: [
+        { ...endpoint, enabled: false },
+        { ...endpoint, events: [] },
+        endpoint,
+      ],
+      secret: true,
+      message: /✓.*publish webhook.*already exists/,
+    },
+    {
+      name: "missing local secret",
+      list: [endpoint],
+      message:
+        /\?.*only once.*Copy CMSSY_WEBHOOK_SECRET from your host.*rotate.*Settings -> Webhooks/,
+    },
+    {
+      name: "secret for another origin",
+      list: [{ ...endpoint, url: "https://other.example.com/api/revalidate" }],
+      secret: true,
+      message:
+        /\?.*no webhook created.*CMSSY_WEBHOOK_SECRET belongs to another webhook.*Remove.*run cmssy link again/,
+    },
+    {
+      name: "hidden address",
+      list: [{ ...endpoint, url: null }],
+      message: /\?.*cannot manage.*WEBHOOKS_MANAGE.*Settings -> Webhooks/,
+    },
+    {
+      name: "hidden address alongside a match",
+      list: [endpoint, { ...endpoint, url: null }],
+      message: /\?.*cannot manage.*WEBHOOKS_MANAGE.*Settings -> Webhooks/,
+    },
+    {
+      name: "list denied",
+      overrides: { webhooks: denied },
+      message: /\?.*cannot manage.*WEBHOOKS_MANAGE.*Settings -> Webhooks/,
+    },
+    {
+      name: "network failure",
+      overrides: { webhooks: new Error("offline") },
+      message: /\?.*cannot reach the cmssy API.*check your network connection/,
+    },
+  ])("avoids creation for $name", async (options) => {
+    const { requests, output } = await link(options);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query).toContain("CliWebhooks");
+    expect(output).toMatch(options.message);
+  });
+
+  it("keeps a stored secret that an empty shell variable hides", async () => {
+    const { requests, output } = await link({
+      secret: true,
+      env: { CMSSY_WEBHOOK_SECRET: "" },
+    });
+    expect(requests).toHaveLength(1);
+    expect(output).toMatch(/\?.*no webhook created.*Remove the variable/);
+  });
+
+  it("creates nothing when the secret is set only in the shell", async () => {
+    const { requests, written } = await link({
+      env: { CMSSY_WEBHOOK_SECRET: "old-signing-secret" },
+    });
+    expect(requests).toHaveLength(1);
+    expect(written).not.toContain("CMSSY_WEBHOOK_SECRET");
+  });
+
+  it("continues when the new secret cannot be saved", async () => {
+    const { output, written } = await link({
+      onCreate: (cwd) => {
+        rmSync(join(cwd, ".env.local"));
+        mkdirSync(join(cwd, ".env.local"));
+      },
+    });
+    expect(output).toMatch(
+      /\?.*created the webhook.*could not save its signing secret.*EISDIR.*rotate the secret under Settings -> Webhooks/,
+    );
+    expect(written).toBe("");
+  });
+
+  it("continues when the route file cannot be read", async () => {
+    const { requests, output } = await link({
+      prepare: (cwd) => {
+        const route = join(cwd, "app/api/revalidate/route.ts");
+        rmSync(route);
+        symlinkSync(route, route);
+      },
+    });
+    expect(requests).toHaveLength(0);
+    expect(output).toMatch(/\?.*could not set up the publish webhook.*ELOOP/);
+  });
+
+  it("continues after creation is denied", async () => {
+    const { requests, output, written } = await link({
+      overrides: { createWebhook: denied },
+    });
+    expect(requests[1]?.query).toContain("CliCreateWebhook");
+    expect(output).toMatch(
+      /\?.*cannot manage.*WEBHOOKS_MANAGE.*Settings -> Webhooks/,
+    );
+    expect(written).not.toContain("CMSSY_WEBHOOK_SECRET");
   });
 });

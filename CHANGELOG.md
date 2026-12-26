@@ -6,6 +6,18 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.7.0
+
+Nothing to do. `cmssy link` does one more step for a deployed Next.js site.
+
+- `cmssy link --preview-url <deployed origin>` creates the `content.changed`
+  webhook for the site's `/api/revalidate` route and writes its signing secret to
+  `CMSSY_WEBHOOK_SECRET` in `.env.local`. Set the same value on your host and
+  redeploy, and a publish shows up on the next request. See
+  [The publish webhook](docs/cli.md#the-publish-webhook).
+- A webhook that already exists for that URL is never changed. The token's user
+  needs the `WEBHOOKS_MANAGE` permission; without it the link still succeeds.
+
 ## 20.6.0
 
 Nothing to do. Blocks see the new types after the next `cmssy types`.

@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 function needsQuoting(value: string): boolean {
   return /[\s#"']/.test(value) || value === "";
 }
@@ -29,4 +32,13 @@ export function mergeEnvContent(
     merged.push(serialize(key, value));
   }
   return `${merged.join("\n")}\n`;
+}
+
+export function writeEnvLocal(
+  cwd: string,
+  updates: Record<string, string>,
+): void {
+  const path = join(cwd, ".env.local");
+  const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
+  writeFileSync(path, mergeEnvContent(existing, updates));
 }

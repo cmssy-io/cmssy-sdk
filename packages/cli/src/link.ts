@@ -1,6 +1,3 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
 import {
   buildEditorUrl,
   checkDraftSecret,
@@ -20,7 +17,8 @@ import {
   type CliWorkspace,
 } from "./admin-client";
 import { loadEnvFiles } from "./env-load";
-import { mergeEnvContent } from "./env-write";
+import { writeEnvLocal } from "./env-write";
+import { ensurePublishWebhook } from "./link-webhook";
 import { nextSrcPrefix } from "./framework";
 import {
   formatDraftPreviewLink,
@@ -212,7 +210,7 @@ async function selectWorkspace(
   return selected;
 }
 
-type PreviewUrlChoice =
+export type PreviewUrlChoice =
   | { kind: "none" }
   | { kind: "deployed"; origin: string }
   | { kind: "local"; origin: string };
@@ -274,12 +272,6 @@ async function pushBlockManifest(
     }
     throw error;
   }
-}
-
-function writeEnvLocal(cwd: string, updates: Record<string, string>): void {
-  const path = join(cwd, ".env.local");
-  const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
-  writeFileSync(path, mergeEnvContent(existing, updates));
 }
 
 export async function runLink(
@@ -363,6 +355,13 @@ export async function runLink(
           "wrote CMSSY_ORG_SLUG, CMSSY_WORKSPACE_SLUG and CMSSY_DRAFT_SECRET to .env.local",
       }),
     );
+
+    const webhookResult = await ensurePublishWebhook(
+      previewUrl,
+      { ...admin, workspaceId: workspace.id },
+      deps,
+    );
+    if (webhookResult) log(formatResult(webhookResult));
 
     const manifestResult = await pushBlockManifest(workspace, admin, deps, key);
     if (manifestResult) log(formatResult(manifestResult));

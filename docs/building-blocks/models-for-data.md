@@ -113,7 +113,7 @@ create `testimonial` with fields `quote` (textarea), `author` (text), `role`
 entry, not a deploy. Then generate the types:
 
 ```bash
-npx @cmssy/cli@20.6.0 types
+npx @cmssy/cli@20.7.0 types
 ```
 
 **2. The block (code-first).**
