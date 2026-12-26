@@ -29,7 +29,6 @@ export interface TreeOptions<K extends string> extends RequestOptions {
 
 type BranchVariables = Pick<
   PageVariables,
-  | "workspaceId"
   | "pageType"
   | "locale"
   | "limit"
@@ -48,7 +47,7 @@ type BranchResponse = { public: { page: Record<string, PageRows> } };
 
 function branchesDocument(cursor: boolean) {
   return `query DeliveryTree${cursor ? "Cursor" : "Offset"}(
-    $workspaceId:String!, $parentSlug:String!, $parentSlug1:String!, $parentSlug2:String, $parentSlug3:String,
+    $parentSlug:String!, $parentSlug1:String!, $parentSlug2:String, $parentSlug3:String,
     $include2:Boolean!, $include3:Boolean!, $pageType:String, $limit:Int!, $locale:String,
     $sortBy:PageSortBy, $includeDrafts:Boolean!, $previewSecret:String
   ) {
@@ -56,7 +55,7 @@ function branchesDocument(cursor: boolean) {
       ${[0, 1, 2, 3]
         .map(
           (i) => `${i ? `branch${i}: ` : ""}byType(
-        workspaceId:$workspaceId, parentSlug:$parentSlug${i || ""}, pageType:$pageType,
+        parentSlug:$parentSlug${i || ""}, pageType:$pageType,
         limit:$limit, locale:$locale, sortBy:$sortBy, includeDrafts:$includeDrafts, previewSecret:$previewSecret
       )${i > 1 ? ` @include(if:$include${i})` : ""} { ...Branch }`,
         )
@@ -125,7 +124,6 @@ export async function pageTree<F>(
   const request = runtime.bind(options);
   const site = await runtime.identity(request);
   const vars = {
-    workspaceId: site.id,
     locale,
     pageType: options.type,
     sortBy: "order_asc" as const,

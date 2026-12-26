@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 describe("page windows", () => {
-  it("keeps the original workspace and transport on a shorter final read", async () => {
+  it("keeps the transport that started the walk on a shorter final read", async () => {
     const calls: string[] = [];
     const transport =
       (id: string): FetchLike =>
@@ -79,7 +79,7 @@ describe("page windows", () => {
               },
             },
           });
-        calls.push([id, variables.workspaceId, variables.limit].join("/"));
+        calls.push([id, variables.limit].join("/"));
         return Response.json({
           data: {
             public: {
@@ -107,7 +107,7 @@ describe("page windows", () => {
       }
     }
     expect(ids).toEqual(["a", "b", "c"]);
-    expect(calls).toEqual(["a/a/2", "a/a/1"]);
+    expect(calls).toEqual(["a/2", "a/1"]);
   });
 
   it.each(["cursor", "offset"] as const)(
@@ -183,7 +183,6 @@ describe("page windows", () => {
     expect(reads).toHaveLength(2);
     expect(reads[1]?.query).toContain("nextCursor");
     expect(reads[1]?.variables).toMatchObject({
-      workspaceId: "demo",
       locale: "pl",
       pageType: "doc",
       after: "opaque",
@@ -278,7 +277,6 @@ describe("navigation", () => {
         pageType: "doc",
         includeDrafts: true,
         previewSecret: "local",
-        workspaceId: "demo",
         sortBy: "order_asc",
       });
       expect(read.cache).toBe("no-store");

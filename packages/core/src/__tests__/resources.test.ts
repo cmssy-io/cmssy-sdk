@@ -22,6 +22,8 @@ interface Models {
 }
 
 const config = { org: "acme", workspaceSlug: "blog" };
+const scoped =
+  "query Scoped($workspaceId:String!,$offset:Int){public{model{definitions(workspaceId:$workspaceId,offset:$offset){slug}}}}";
 function fixture() {
   const calls: Array<{
     url: string;
@@ -120,19 +122,20 @@ describe("delivery client", () => {
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {
       const { variables } = JSON.parse(String(init.body));
       const data = variables.workspaceId
-        ? { page: { byType: { items: [], total: 0, hasMore: false } } }
+        ? { model: { definitions: [] } }
         : { siteConfig: { workspaceId: "demo" } };
       return Response.json({ data: { public: data } });
     });
     vi.stubGlobal("fetch", fetch);
     try {
       const cms = createClient(config);
-      const read = (parent: string) => cms.pages.list({ parent, retry: false });
+      const read = (offset: number) =>
+        cms.graphql.query(scoped, { offset }, { retry: false });
       fetch.mockRejectedValueOnce(new TypeError("offline"));
-      const results = await Promise.allSettled([read("/a"), read("/b")]);
+      const results = await Promise.allSettled([read(0), read(1)]);
       expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
       expect(fetch).toHaveBeenCalledTimes(1);
-      await Promise.all([read("/a"), read("/b")]);
+      await Promise.all([read(0), read(1)]);
       expect(fetch).toHaveBeenCalledTimes(4);
       for (const options of [
         { signal: new AbortController().signal },
@@ -143,8 +146,8 @@ describe("delivery client", () => {
         fetch.mockClear();
         const other = createClient(config);
         await Promise.all([
-          other.pages.list({ parent: "/a" }),
-          other.pages.list({ parent: "/b", ...options }),
+          other.graphql.query(scoped, { offset: 0 }),
+          other.graphql.query(scoped, { offset: 1 }, options),
         ]);
         expect(fetch).toHaveBeenCalledTimes(4);
       }
@@ -162,7 +165,7 @@ describe("delivery client", () => {
         const data = {
           public: {
             siteConfig: { workspaceId: id },
-            page: { byType: { items: [], total: 0, hasMore: false } },
+            model: { definitions: [] },
           },
         };
         return Response.json({ data });
@@ -171,11 +174,11 @@ describe("delivery client", () => {
     try {
       install("staging");
       const cms = createClient(config);
-      const first = cms.pages.list({ parent: "/blog" });
+      const first = cms.graphql.query(scoped, { offset: 0 });
       install("production");
-      await Promise.all([first, cms.pages.list({ parent: "/docs" })]);
+      await Promise.all([first, cms.graphql.query(scoped, { offset: 1 })]);
       install("other");
-      await cms.with({ locale: "pl" }).pages.list({ parent: "/blog" });
+      await cms.with({ locale: "pl" }).graphql.query(scoped, { offset: 0 });
       expect(calls.sort()).toEqual([
         "other:other",
         "production:production",
@@ -195,7 +198,7 @@ describe("delivery client", () => {
         const data = {
           public: {
             siteConfig: { workspaceId: id },
-            page: { byType: { items: [], total: 0, hasMore: false } },
+            model: { definitions: [] },
           },
         };
         return { ok: true, status: 200, json: async () => ({ data }) };
@@ -205,8 +208,8 @@ describe("delivery client", () => {
     try {
       const cms = createClient({ ...config, fetch: transport("staging") });
       await cms.site.settings();
-      await cms.with({ fetch: undefined }).pages.list({ parent: "blog" });
-      await cms.with({ locale: "pl" }).pages.list({ parent: "blog" });
+      await cms.with({ fetch: undefined }).graphql.query(scoped);
+      await cms.with({ locale: "pl" }).graphql.query(scoped);
       expect(requests).toEqual([
         "staging:config",
         "live:config",
@@ -218,22 +221,21 @@ describe("delivery client", () => {
     }
   });
 
-  it("keeps a cart write on the transport that resolved its workspace", async () => {
+  it("a cart write makes no lookup on either transport", async () => {
     const replacement = vi.fn();
+    const inputs: unknown[] = [];
     const original = vi.fn(async (_url: string, init: RequestInit) => {
-      const { variables } = JSON.parse(String(init.body));
+      inputs.push(JSON.parse(String(init.body)).variables.input);
       vi.stubGlobal("fetch", replacement);
-      const data = variables.input
-        ? { cart: { addItem: { id: variables.input.workspaceId } } }
-        : { public: { siteConfig: { workspaceId: "shop" } } };
-      return Response.json({ data });
+      return Response.json({ data: { cart: { addItem: { id: "cart" } } } });
     });
     vi.stubGlobal("fetch", original);
     try {
       const cart = createClient(config).commerce.cart;
       const result = await cart.addItem({ recordId: "p", quantity: 1 });
-      expect(result).toEqual({ id: "shop" });
-      expect(original).toHaveBeenCalledTimes(2);
+      expect(result).toEqual({ id: "cart" });
+      expect(inputs).toEqual([{ recordId: "p", quantity: 1 }]);
+      expect(original).toHaveBeenCalledTimes(1);
       expect(replacement).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -326,7 +328,6 @@ describe("delivery client", () => {
     expect(reads[1]?.variables).toMatchObject({
       after: "after1",
       sort: "title_asc",
-      workspaceId: "demo",
     });
     expect(reads[2]?.query).toMatch(/limit:\s*1\b/);
     expect(calls.map((c) => new URL(c.url).pathname)).toEqual(
@@ -519,21 +520,21 @@ describe("delivery client", () => {
       }> = [];
       const writes: Array<{
         by: string;
-        id: string;
+        id: string | null;
         workspace: string | null;
       }> = [];
       const turn: { of?: string } = {};
       const fetch: FetchLike = async (_, init) => {
         const { variables } = JSON.parse(init.body);
         const headers = new Headers(init.headers);
-        const id = variables.workspaceId ?? variables.input?.workspaceId;
+        const id = variables.workspaceId ?? variables.input?.workspaceId ?? null;
         const by = variables.by ?? variables.input?.recordId ?? turn.of;
         requests.push({
           by,
           session: headers.get("x-cart-session"),
           trace: headers.get("x-trace"),
         });
-        if (id)
+        if (variables.by ?? variables.input)
           writes.push({ by, id, workspace: headers.get("x-workspace-id") });
         const data = {
           public: { siteConfig: { workspaceId: "demo" } },
@@ -565,7 +566,7 @@ describe("delivery client", () => {
     const expectedWrites = (names: string[]) =>
       names.flatMap((by) => [
         { by, id: "demo", workspace: "demo" },
-        { by, id: "demo", workspace: null },
+        { by, id: null, workspace: null },
       ]);
     const sorted = <Row>(rows: Row[]) =>
       [...rows].sort((left, right) =>

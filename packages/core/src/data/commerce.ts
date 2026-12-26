@@ -107,7 +107,7 @@ export function createCommerce<Models = DefaultModels>(
           );
         }
         const result = await runtime.execute(
-          PUBLIC_PRICES_QUERY,
+          COMMERCE_PUBLIC_PRICES_QUERY,
           {
             items: priceItems(items, CMSSY_PUBLIC_PRICES_MAX_ITEMS),
             channel: channel.trim(),
@@ -134,7 +134,7 @@ export function createCommerce<Models = DefaultModels>(
         }
         if (!items.length) return [];
         const result = await runtime.execute(
-          BUYER_PRICES_QUERY,
+          COMMERCE_BUYER_PRICES_QUERY,
           {
             items: priceItems(items, CMSSY_BUYER_PRICES_MAX_ITEMS),
             channel: channel?.trim(),

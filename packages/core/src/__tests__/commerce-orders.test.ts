@@ -59,7 +59,7 @@ describe("checkout for a shop that can wait for stock", () => {
     expect(order.payment.allowed).toBe(false);
     expect(calls.map((c) => c.name)).toEqual(["CommercePendingCheckout"]);
     expect(calls[0]!.variables).toEqual({
-      input: { customerEmail: "a@example.test", acceptsPendingReservation: true, workspaceId: "w1" },
+      input: { customerEmail: "a@example.test", acceptsPendingReservation: true },
     });
   });
 
@@ -69,7 +69,7 @@ describe("checkout for a shop that can wait for stock", () => {
     expectTypeOf(order).not.toHaveProperty("reservation");
     expect(calls[0]!.query).toBe(COMMERCE_CHECKOUT_MUTATION);
     expect(calls[0]!.query).not.toMatch(/reservation|payment/i);
-    expect(calls[0]!.variables).toEqual({ input: { customerEmail: "a@example.test", workspaceId: "w1" } });
+    expect(calls[0]!.variables).toEqual({ input: { customerEmail: "a@example.test" } });
   });
 
   it("passes on the refusal of a shop that did not agree, after one attempt", async () => {
@@ -96,7 +96,7 @@ describe("following an order", () => {
     expect((await commerce.orders.get(access)).reservation?.status).toBe("HELD");
     expect(calls[0]).toMatchObject({
       name: "CommerceOrderByToken",
-      variables: { workspaceId: "w1", orderId: "o1", accessToken: "secret" },
+      variables: { orderId: "o1", accessToken: "secret" },
       cache: "no-store",
     });
   });

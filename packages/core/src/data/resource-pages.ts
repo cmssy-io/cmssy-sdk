@@ -40,7 +40,6 @@ export interface PageRow {
     { fieldKey: string; value: unknown }[] | Record<string, unknown>;
 }
 export interface PageVariables {
-  workspaceId: string;
   parentSlug?: string;
   pageType?: string;
   limit: number;
@@ -66,8 +65,8 @@ export const PAGES_BY_TYPE_QUERY = typedOperation<
   PageResponse,
   PageVariables & { offset: number }
 >(
-  `query DeliveryPages($workspaceId:String!, $parentSlug:String, $pageType:String, $limit:Int!, $offset:Int!, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
- public { page { byType(workspaceId:$workspaceId,parentSlug:$parentSlug,pageType:$pageType,limit:$limit,offset:$offset,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
+  `query DeliveryPages($parentSlug:String, $pageType:String, $limit:Int!, $offset:Int!, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
+ public { page { byType(parentSlug:$parentSlug,pageType:$pageType,limit:$limit,offset:$offset,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
  items { id slug fullSlug pageType displayName seoTitle seoDescription publishedAt customFields }
  total hasMore
  } } }
@@ -77,8 +76,8 @@ export const PAGES_BY_TYPE_CURSOR_QUERY = typedOperation<
   PageResponse,
   PageVariables & { after?: string }
 >(
-  `query DeliveryPagesCursor($workspaceId:String!, $parentSlug:String, $pageType:String, $limit:Int!, $after:String, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
- public { page { byType(workspaceId:$workspaceId,parentSlug:$parentSlug,pageType:$pageType,limit:$limit,after:$after,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
+  `query DeliveryPagesCursor($parentSlug:String, $pageType:String, $limit:Int!, $after:String, $locale:String, $search:String, $sortBy:PageSortBy, $customFieldFilters:[PageCustomFieldFilterInput!], $customFieldSort:PageCustomFieldSortInput, $includeDrafts:Boolean!, $previewSecret:String){
+ public { page { byType(parentSlug:$parentSlug,pageType:$pageType,limit:$limit,after:$after,locale:$locale,search:$search,sortBy:$sortBy,customFieldFilters:$customFieldFilters,customFieldSort:$customFieldSort,includeDrafts:$includeDrafts,previewSecret:$previewSecret) {
  items { id slug fullSlug pageType displayName seoTitle seoDescription publishedAt customFields }
  total hasMore nextCursor
  } } }
@@ -259,7 +258,6 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       : undefined;
     const site = await runtime.identity(request);
     const vars: PageVariables = {
-      workspaceId: site.id,
       parentSlug: parent,
       pageType: type,
       locale,
