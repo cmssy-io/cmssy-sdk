@@ -281,16 +281,21 @@ export function preambleImports(): string[] {
 export interface GenerateOptions {
   workspace: string;
   command?: string;
+  register?: boolean;
   pages?: ModelDefinition[];
   /** Language the doc comments are written in; the workspace's default. */
   language?: string;
+}
+
+export function typesCommand({ pages, register }: Pick<GenerateOptions, "pages" | "register">): string {
+  return `types${pages ? " --include-pages" : ""}${register === false ? " --no-register" : ""}`;
 }
 
 export function generateModelTypes(
   models: ModelDefinition[],
   options: GenerateOptions,
 ): string {
-  const command = options.command ?? "npx @cmssy/cli@latest types";
+  const command = options.command ?? `npx @cmssy/cli@latest ${typesCommand(options)}`;
   const sorted = [...models].sort((a, b) => a.slug.localeCompare(b.slug));
 
   const used = new Map<string, string>();
@@ -364,6 +369,17 @@ export function generateModelTypes(
       ...(pages.length ? ["export interface PageTypes {",
       ...pages.map((page) => contract(page, true, slugs, options.language)),
       "}"] : ["export type PageTypes = Record<never, never>;"]),
+      "",
+    );
+  }
+  if (sorted.length && options.register !== false) {
+    blocks.push(
+      "/** Types the records of `fields.relation` in your blocks. */",
+      'declare module "@cmssy/core" {',
+      "  interface CmssyRegister {",
+      "    models: Models;",
+      "  }",
+      "}",
       "",
     );
   }

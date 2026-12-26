@@ -62,3 +62,17 @@ export function templateArgs(args: string[]) {
   });
   return values;
 }
+
+export function typesArgs(args: string[]) {
+  return {
+    out: flagValue(args, "--out"),
+    org: flagValue(args, "--org"),
+    workspace: flagValue(args, "--workspace"),
+    check: hasFlag(args, "--check"),
+    includePages: hasFlag(args, "--include-pages"),
+    token: flagValue(args, "--token"),
+    operationsOut: flagValue(args, "--operations-out"),
+    noRegister: hasFlag(args, "--no-register"),
+    noOperations: hasFlag(args, "--no-operations"),
+  };
+}

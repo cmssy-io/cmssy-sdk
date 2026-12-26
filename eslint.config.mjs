@@ -12,6 +12,7 @@ export default defineConfig(globalIgnores(["**/dist/"]), {
   extends: [js.configs.recommended, tseslint.configs.recommended],
   languageOptions: { globals: globals.node },
   rules: {
+    "@typescript-eslint/no-empty-object-type": ["error", { allowWithName: "^CmssyRegister$" }],
     // a leading underscore marks a binding that exists only to be type-checked or skipped
     "@typescript-eslint/no-unused-vars": [
       "error",
