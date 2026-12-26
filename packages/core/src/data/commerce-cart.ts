@@ -72,6 +72,8 @@ export type CmssyCartUpdateItem =
   | { quantity?: number; notes: string | null };
 
 export interface CmssyCheckoutInput {
+  /** Generate one random UUID per purchase. Reuse it with unchanged input only after a lost response. */
+  idempotencyKey?: string;
   customerEmail: string;
   customerNote?: string;
   /** Send the displayed cart.totalGross to reject a change at checkout. */
@@ -98,7 +100,7 @@ export interface CmssyCheckoutOrder {
   state: CmssyOrderState;
   currency: string;
   total: number;
-  /** Only the original checkout response can include this confirmation token. */
+  /** Returned at checkout and on an authorized retry while the token is valid. */
   accessToken: string | null;
 }
 
@@ -211,7 +213,7 @@ export function createCart(runtime: DeliveryRuntime) {
   /**
    * With `acceptsPendingReservation` the order comes back at once and may still
    * wait for its stock. Keep its id and access token, then follow it with
-   * `commerce.orders`. Never call checkout again to learn the result.
+   * `commerce.orders`. Retry a lost response only with the original key and input.
    */
   function checkout(
     input: CmssyPendingCheckoutInput,

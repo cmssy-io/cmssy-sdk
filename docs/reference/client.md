@@ -253,7 +253,7 @@ export function refusalText(error: unknown): string | null {
 - **`RATE_LIMITED` is also the answer to too many sign-in attempts.** Catch it in
   the sign-in form. `error.retryAfterMs` is set when the API says how long to wait.
 - **After a `TIMEOUT` or a `NETWORK_ERROR`, a mutation may still have run.** Read
-  the cart again before you repeat it. Never repeat a checkout on your own.
+  the cart again before you repeat it. Only retry checkout with the original purchase key.
 
 ## Generate types for a catalog
 
@@ -500,6 +500,25 @@ Cart discounts, shipping and checkout adjustments are separate.
 Call `cart.checkout({ customerEmail, expectedTotal })` on explicit confirmation,
 using the displayed `totalGross` as `expectedTotal`.
 
+### Recover a lost checkout response
+
+On servers that support `CheckoutInput.idempotencyKey`, generate a random UUID
+once when the buyer confirms. Keep it with the original input across retries.
+
+```ts
+const purchase = { customerEmail, expectedTotal, idempotencyKey: crypto.randomUUID() };
+const submit = () => shopper.commerce.cart.checkout(purchase);
+const order = await submit();
+```
+
+If the response is lost, call `submit()` with the saved purchase in the same
+workspace, channel and active guest session or member account. The SDK sends
+one request per call. If checkout succeeded, the same order and its valid
+token come back even after a new cart is opened. Otherwise the request can
+place an order. Preserve `acceptsPendingReservation: true` if originally set.
+A changed input or expired access can return `CONFLICT`. Check the original
+purchase before issuing another key. Never retry an unkeyed checkout blindly.
+
 Use `products.variants(id)` for up to five detailed variants per request.
 `commerce.prices.public({ channel, items })` accepts up to 50 items.
 `commerce.prices.buyer({ accessToken, items })` accepts up to 100 and needs the
@@ -521,7 +540,7 @@ const access = { orderId: order.id, accessToken: order.accessToken! };
 ```
 
 The order comes back at once. Keep `access` in an `HttpOnly` cookie, so a
-refresh reads the order. **Never call checkout again to learn the result.**
+refresh reads the order. Use the order id and token to check stock after checkout.
 
 ```ts
 const current = await shopper.commerce.orders.waitForStock(access, { signal });
