@@ -61,12 +61,15 @@ see. Before a major is merged to `main`:
 ## Release a critical fix for the previous major
 
 The release service publishes `main` under `latest`, so it cannot do this. Work
-by hand, from a branch that starts at the last tag of that major:
+by hand, from a branch that starts at the last tag of that major. For v19:
 
-1. `git switch -c release-19 v19.46.3`, or the newest `v19` tag. Fix, add a test,
-   set the next patch version in the eight packages, add a changelog entry.
-2. Run the checks from "Prepare a release" and open a pull request for review
-   against that branch, never against `main`.
+1. Push a branch `release-19` at the newest `v19` tag, unless it exists:
+   `git push origin "v19.46.3^{commit}:refs/heads/release-19"`. Start a fix branch from
+   it. Fix, add a test, set the next patch version in the eight packages, add a
+   changelog entry.
+2. Run the checks from "Prepare a release" and open a pull request from the fix
+   branch into `release-19`, never into `main`. Merge it after review and publish
+   from `release-19`.
 3. In each of the eight packages run `pnpm pack`, then publish the tarball under
    its own tag. npm refuses `v19` as a tag name, and without `--tag` the old major
    becomes `latest` for everyone.
