@@ -34,11 +34,6 @@ function shop(respond: (call: Call) => unknown) {
     expect(new URL(url).pathname).toBe("/public/acme/shop/graphql");
     const { query, variables } = JSON.parse(init.body);
     const name = getOperationAST(parse(query))!.name!.value;
-    if (name === "PublicSiteConfig") {
-      return Response.json({
-        data: { public: { siteConfig: { workspaceId: "w1" } } },
-      });
-    }
     const call: Call = { ...init, name, query, variables };
     calls.push(call);
     const payload = respond(call);

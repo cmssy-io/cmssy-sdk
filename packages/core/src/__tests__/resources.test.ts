@@ -242,7 +242,7 @@ describe("delivery client", () => {
     }
   });
 
-  it("preserves inherited cancellation before resolving a checkout workspace", async () => {
+  it("preserves inherited cancellation before a checkout request", async () => {
     const controller = new AbortController();
     controller.abort();
     class Options {

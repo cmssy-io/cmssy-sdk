@@ -32,8 +32,6 @@ function shop(...answers: (object | Response)[]) {
   const fetch: FetchLike = async (_url, init) => {
     const { query, variables } = JSON.parse(init.body);
     const name = getOperationAST(parse(query))!.name!.value;
-    if (name === "PublicSiteConfig")
-      return Response.json({ data: { public: { siteConfig: { workspaceId: "w1" } } } });
     calls.push({ name, query, variables, cache: (init as { cache?: string }).cache });
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
     if (answer instanceof Response) return answer;
