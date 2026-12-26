@@ -223,29 +223,32 @@ does not answer can look different on your page.
 ```ts
 import { CmssyGraphqlError, isCmssyError } from "@cmssy/core";
 
-const TECHNICAL = [
-  "INTERNAL_SERVER_ERROR",
-  "GRAPHQL_VALIDATION_FAILED",
-  "GRAPHQL_PARSE_FAILED",
+const WRITTEN_FOR_CUSTOMERS = [
+  "BAD_USER_INPUT",
+  "CONFLICT",
+  "NOT_FOUND",
+  "NOT_APPLICABLE",
+  "LIMIT_EXCEEDED",
+  "SHIPPING_METHOD_UNAVAILABLE",
+  "NO_SHIPPING_TO_ADDRESS",
 ];
 
 export function refusalText(error: unknown): string | null {
-  if (!isCmssyError(error) || error.retryable) return null;
-  const refusal = error.cause;
+  const refusal = isCmssyError(error) ? error.cause : null;
   if (!(refusal instanceof CmssyGraphqlError)) return null;
-  const readable = refusal.errors.every(({ extensions }) => {
-    const code = extensions?.code;
-    return code !== undefined && !TECHNICAL.includes(code);
-  });
+  const readable = refusal.errors.every(({ extensions }) =>
+    WRITTEN_FOR_CUSTOMERS.includes(extensions?.code ?? ""),
+  );
   if (!readable) return null;
-  return refusal.errors.map((entry) => entry.message).join(" ");
+  return refusal.errors.map(({ message }) => message).join(" ");
 }
 ```
 
 - **Never show `error.message` to a customer.** It is written for your log:
   `cmssy: request error - Product not found`. `refusalText` returns the API's own
   sentence, or `null` when your page needs a text of its own. One response can
-  carry several errors and `error.code` is the code of the first, so check them all.
+  carry several errors and `error.code` is the code of the first, so check them
+  all, and against the codes you want to show rather than the ones you do not.
 - **`RATE_LIMITED` is also the answer to too many sign-in attempts.** Catch it in
   the sign-in form. `error.retryAfterMs` is set when the API says how long to wait.
 - **After a `TIMEOUT` or a `NETWORK_ERROR`, a mutation may still have run.** Read
