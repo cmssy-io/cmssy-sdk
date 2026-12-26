@@ -17,6 +17,7 @@ export type {
 } from "./commerce/client";
 export type {
   ChangeAction,
+  ClaimExternalOperationInput,
   ChangeType,
   ExternalKeyInput,
   ExternalOperationResult,

@@ -4,6 +4,7 @@ import type { IterationOptions } from "../data/pagination";
 import * as op from "./operations";
 import type {
   ChangeType,
+  ClaimExternalOperationInput,
   CommerceChangesListQuery,
   CommerceOrderCreateMutation,
   CommerceOrderFragment,
@@ -203,6 +204,16 @@ export function createCommerceApi(options: CommerceApiOptions) {
     },
     allOpen(query: PageOptions & IterationOptions = {}, request?: Request) {
       return walk(query, (page) => stockCommands.open(page, request));
+    },
+    /** Open operations including single-use recovery IDs. A read never authorizes execution. */
+    async recoveries(page: PageOptions = {}, request?: Request) {
+      const data = await execute(op.COMMERCE_STOCK_RECOVERIES, page, request);
+      return data.order.openExternalOperations;
+    },
+    /** Claim once after checking the original ERP hold. Reconcile a lost response by key. */
+    async claim(input: ClaimExternalOperationInput, request?: Request) {
+      const data = await execute(op.COMMERCE_STOCK_COMMAND_CLAIM, { input }, request);
+      return data.order.claimExternalOperation;
     },
     /** Report only what your system has recorded. Repeating a report changes nothing. */
     async report(input: ReportExternalOperationInput, request?: Request) {

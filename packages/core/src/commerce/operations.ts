@@ -289,6 +289,31 @@ export const COMMERCE_STOCK_COMMANDS_OPEN = typedOperation<
   ${STOCK_COMMAND}
 `);
 
+export const COMMERCE_STOCK_RECOVERIES = typedOperation<
+  T.CommerceStockRecoveriesQuery,
+  T.CommerceStockRecoveriesQueryVariables
+>(/* GraphQL */ `
+  query CommerceStockRecoveries($first: Int, $after: String) {
+    order {
+      openExternalOperations(first: $first, after: $after) {
+        nextCursor
+        items { orderId poolId qualification commands { ...CommerceStockCommand recoveryId } }
+      }
+    }
+  }
+  ${STOCK_COMMAND}
+`);
+
+export const COMMERCE_STOCK_COMMAND_CLAIM = typedOperation<
+  T.CommerceStockCommandClaimMutation,
+  T.CommerceStockCommandClaimMutationVariables
+>(/* GraphQL */ `
+  mutation CommerceStockCommandClaim($input: ClaimExternalOperationInput!) {
+    order { claimExternalOperation(input: $input) { ...CommerceStockCommand } }
+  }
+  ${STOCK_COMMAND}
+`);
+
 export const COMMERCE_STOCK_COMMAND_STATUS = typedOperation<
   T.CommerceStockCommandStatusQuery,
   T.CommerceStockCommandStatusQueryVariables

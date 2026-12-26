@@ -644,6 +644,7 @@ enum AuditLogAction {
   MODEL_UPDATED
   ORDER_ANONYMIZED
   ORDER_CLOSED
+  ORDER_COMMIT_RECOVERY
   ORDER_DELETED
   ORDER_PAYMENT_APPROVED
   ORDER_PAYMENT_SETTLED
@@ -2047,6 +2048,22 @@ input CheckoutInput {
   workspaceId: ID
 }
 
+input ClaimExternalOperationInput {
+  """
+  Only true when the original ERP can atomically check the hold, apply the original key once and persist the outcome.
+  """
+  confirmDeduplication: Boolean!
+
+  """
+  Read the original live reservation reference independently from your ERP.
+  """
+  holdReference: String!
+  key: String!
+  orderId: ID!
+  poolId: ID!
+  recoveryId: String!
+}
+
 type CommentUser {
   avatarUrl: String
   displayName: String
@@ -2996,12 +3013,17 @@ type ExternalOperation {
   integrationId: ID!
   key: String!
   lines: [ExternalOperationLine!]!
+
+  """
+  One-use authorization for an orphaned COMMIT. Verify the original hold in the ERP before claiming.
+  """
+  recoveryId: String
   resolvedAt: DateTime
   returnId: ID
   sentAt: DateTime
 
   """
-  PENDING was never sent. UNKNOWN was sent and has no answer. CONFLICT got contradicting answers.
+  PENDING was never sent. UNKNOWN may have reached the ERP and has no final answer. CONFLICT got contradicting answers.
   """
   status: ExternalOperationStatus!
 }
@@ -5085,6 +5107,11 @@ type Order {
   items: [OrderItem!]!
   notes: String
   orderNumber: Int
+
+  """
+  Session only. A paid order whose COMMIT lost its webhook recipient. UNKNOWN permits reconciliation only.
+  """
+  orphanedCommit: ExternalOperation
   paidAt: DateTime
   paymentProvider: String
   paymentReference: String
@@ -5413,6 +5440,11 @@ type OrderMutations {
     """Order.updatedAt as you read it. CONFLICT when the order changed since."""
     version: DateTime!
   ): PaymentOperation!
+
+  """
+  Session only. After verifying the active hold in the original ERP, authorize its connector to claim one orphaned, unsent COMMIT. Replacing the ERP hold reference invalidates the previous grant.
+  """
+  beginCommitRecovery(holdReference: String!, key: String!, orderId: ID!): ExternalOperation!
   cancel(input: CancelOrderInput!): Order!
 
   """
@@ -5424,6 +5456,11 @@ type OrderMutations {
   Withdraw a requested or approved return that has no refund. Its units become returnable again.
   """
   cancelReturn(input: ReturnActionInput!): Order!
+
+  """
+  Integration only. Take responsibility once for an authorized unsent COMMIT. On timeout reconcile by the original key. Never execute from a status read.
+  """
+  claimExternalOperation(input: ClaimExternalOperationInput!): ExternalOperation!
 
   """
   Mark an order done. It reopens by itself if a later change leaves it unpaid or not fulfilled.
@@ -9224,6 +9261,11 @@ enum RelationType {
 }
 
 input ReportExternalOperationInput {
+  """
+  On the first successful RESERVE report, bind a stable reservation reference from the original ERP for future recovery.
+  """
+  holdReference: String
+
   """The key of the command, exactly as it was delivered."""
   key: String!
   orderId: ID!

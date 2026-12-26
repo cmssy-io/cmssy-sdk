@@ -34,7 +34,7 @@ type comes from the cmssy schema. Amounts are integers in minor units.
 | | `setOnHand`, `adjustOnHand` | `inventory:adjust`, while cmssy owns the stock |
 | | `sync` | `inventory:sync`, while your system owns the stock |
 | `reservations` | `reserve`, `commit`, `release`, `operation` | `inventory:reserve` |
-| `stockCommands` | `announce`, `open`, `allOpen`, `report`, `status` | `inventory:confirm` |
+| `stockCommands` | `announce`, `open`, `allOpen`, `recoveries`, `claim`, `report`, `status` | `inventory:confirm` |
 | `sales` | `check`, `import`, `result` | `sales:import` |
 | `orders` | `get`, `list`, `all` | `orders:read` |
 | | `create`, `operation` | `orders:create` |
@@ -124,3 +124,28 @@ event. Answer 200 once the command is saved, then send the result with
 `stockCommands.report`. The
 [connector example](https://github.com/cmssy-io/examples/tree/main/commerce-connector)
 is a complete one, over plain HTTP and over this client.
+
+### Recover a paid order after its COMMIT endpoint was deleted
+
+Requires a server with commit recovery support. Existing open and report calls
+do not request the new fields. Use an integration with `inventory:confirm`.
+
+On the first successful RESERVE report, include the optional `holdReference`
+from the ERP. Cmssy retains a fingerprint and checks it on recovery. Legacy
+orders without that fingerprint require independent manual verification.
+Do not use the command key or the attempt ID as the ERP reference.
+
+1. Check the original ERP reservation and its durable command log. Ask an
+   administrator to authorize the unsent COMMIT using the ERP hold reference.
+   A token or a matching URL alone cannot establish continuity of the ERP data.
+2. Page through `stockCommands.recoveries({ first, after })` using nextCursor.
+   Select the PENDING COMMIT with a recoveryId. Check the integration, epoch,
+   attempt, lines and live hold in the original ERP independently.
+3. Call `stockCommands.claim({ orderId, poolId, key, recoveryId, holdReference, confirmDeduplication: true })`
+   once. Only a successful claim permits execution. Under the original key,
+   atomically recheck hold expiry and ownership, apply the stock change once
+   and persist its result in the ERP. An existing result wins.
+4. Send that result with `stockCommands.report`. If an answer was lost, look
+   up the original key in the ERP and repeat only the confirmed report.
+   UNKNOWN or a missing key never authorizes another stock change. If the
+   original ledger cannot be verified, stop and reconcile manually.
