@@ -45,10 +45,10 @@ function write(folder: string, path: string, value: string) {
   writeFileSync(join(folder, path), value);
 }
 
-function commit(title: string) {
-  git(repository, "add", ".");
-  git(repository, "commit", "-m", title);
-  return git(repository, "rev-parse", "HEAD");
+function commit(title: string, cwd = repository) {
+  git(cwd, "add", ".");
+  git(cwd, "commit", "-m", title);
+  return git(cwd, "rev-parse", "HEAD");
 }
 
 const short = (hash: string) => hash.slice(0, 7);
@@ -205,6 +205,59 @@ Files: 10 current, 1 older, 1 new, 1 changed, 1 removed, 1 retired
 Files this project removed
   removed`,
   });
+});
+
+it("marks only missing money fixes from the changelog at the tip of main", async () => {
+  const source = join(root, "marked");
+  cpSync(repository, source, { recursive: true });
+  const storefront = join(source, "next-storefront");
+  write(storefront, "currency", "NOK");
+  const currency = commit("Use workspace currency (#155)", source);
+  write(storefront, "logo", "logo");
+  const logo = commit("Add logo (#156)", source);
+  write(
+    source,
+    "CHANGELOG.md",
+    `# Changes
+- **Money** [#1](https://github.com/cmssy-io/examples/pull/1)
+  [#155](https://github.com/cmssy-io/examples/pull/155)
+  Prices used EUR whatever the workspace
+  currency was.
+- [#156](https://github.com/cmssy-io/examples/pull/156) New logo.
+`,
+  );
+  commit("Document fixes", source);
+
+  const cwd = shop();
+  const { text } = await run(cwd, {}, source);
+  const note = "  Money: Prices used EUR whatever the workspace currency was.";
+  expect(text).toContain(
+    "Template changes this project does not have: 4, 2 of them fix code that handles money\n",
+  );
+  expect(text).toContain(`/commit/${merge}\n${note}\n`);
+  expect(text).toContain(`/commit/${currency}\n${note}\n`);
+  expect(text).toContain(`/commit/${logo}\n  1 file you can take as it is`);
+
+  write(cwd, "currency", "NOK");
+  git(cwd, "add", "currency");
+  const updated = await run(cwd, {}, source);
+  expect(updated.text).toContain(
+    "Template changes this project does not have: 3, 1 of them fixes code that handles money\n",
+  );
+  expect(updated.text).not.toContain(currency);
+  expect(updated.text).toContain(`/commit/${merge}\n${note}\n`);
+
+  const edited = shop(storefront);
+  write(edited, "cart", "a\nb\nc\ncustom");
+  git(edited, "add", ".");
+  expect((await run(edited, {}, source)).text).toContain(
+    `Template changes this project does not have: 1, 1 of them fixes code that handles money
+
+${date}  ${short(merge)}  Update cart
+  https://github.com/cmssy-io/examples/commit/${merge}
+${note}
+  1 file you edited: cart`,
+  );
 });
 
 it("checks changes counted only for an edited file behind the starting commit", async () => {

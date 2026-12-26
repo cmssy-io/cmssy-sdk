@@ -542,25 +542,31 @@ page's currency: the channel's currency, else the workspace default, even on
 an empty page or with prices withheld. Every row on the page is in it - a
 product has no currency of its own. Format each amount with its row's
 `currency`.
-Amounts are minor units of that currency - divide by its
-own number of decimals (`Intl.NumberFormat(locale, { style: "currency",
-currency }).resolvedOptions().maximumFractionDigits`), not by 100: JPY has
-none. On a channel whose currency is not the default, read listing and product
+Amounts are minor units of that currency. Convert one with `fromMinorUnits`,
+not by dividing by 100: JPY has no decimals and KWD has three. Do not take the
+number of decimals from `Intl.NumberFormat` either: it gives HUF none, and cmssy
+counts HUF in hundredths. On a channel whose currency is not the default, read listing and product
 prices from `public.pricing` / `account.*`, not from the record's price field -
 that field holds the default-currency price only.
 
 ```ts
-import { getPublicCatalogPrices } from "@cmssy/core";
+import {
+  currencyFractionDigits,
+  fromMinorUnits,
+  getPublicCatalogPrices,
+} from "@cmssy/core";
 
 const page = await getPublicCatalogPrices(
   cmssy,
   { modelSlug: "products", limit: 24 },
   { workspaceId, channel: "eu-export" },
 );
-const format = (minor: number, currency: string) => {
-  const nf = new Intl.NumberFormat("de-DE", { style: "currency", currency });
-  return nf.format(minor / 10 ** nf.resolvedOptions().maximumFractionDigits!);
-};
+const format = (minor: number, currency: string) =>
+  new Intl.NumberFormat("de-DE", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: currencyFractionDigits(currency),
+  }).format(fromMinorUnits(minor, currency));
 const cards = page.items.map(({ record, price }) => ({
   id: record.id,
   label: price ? format(price.price, price.currency) : null,
