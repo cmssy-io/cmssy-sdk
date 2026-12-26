@@ -234,7 +234,8 @@ const WRITTEN_FOR_CUSTOMERS = [
 ];
 
 export function refusalText(error: unknown): string | null {
-  const refusal = isCmssyError(error) ? error.cause : null;
+  if (!isCmssyError(error) || error.retryable) return null;
+  const refusal = error.cause;
   if (!(refusal instanceof CmssyGraphqlError)) return null;
   const readable = refusal.errors.every(({ extensions }) =>
     WRITTEN_FOR_CUSTOMERS.includes(extensions?.code ?? ""),
