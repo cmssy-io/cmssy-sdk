@@ -7,7 +7,7 @@ import {
   type CmssySiteLocales,
 } from "../data/site-locales";
 import { createCmssyClient } from "../data/client";
-import { FORM_QUERY } from "../data/queries";
+import { MODEL_RECORDS_QUERY } from "../data/queries";
 
 describe("localesFromSiteConfig", () => {
   it("maps the workspace languages", () => {
@@ -224,8 +224,8 @@ describe("the site-config read a render already pays for (CMS-1618)", () => {
 
     await resolveSiteLocales(config, { fetch });
     await createCmssyClient(config).queryScoped(
-      FORM_QUERY,
-      { formId: "f1" },
+      MODEL_RECORDS_QUERY,
+      { modelSlug: "posts" },
       { fetch },
     );
 

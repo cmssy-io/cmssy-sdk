@@ -6,6 +6,23 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.9.0
+
+Nothing to do. Records, relations and forms you read outside a page take one
+request on a cold start instead of two.
+
+- **The SDK no longer looks the workspace id up for its own reads.** Records,
+  relations, forms, prices, a page and `cmssy types` send no `workspaceId`: the
+  delivery route names the workspace. `context.workspace` in a block loader is
+  what it was.
+- `workspaceId` is optional in `getBuyerPrices`, `getBuyerCatalogPrices`,
+  `getPublicPrices` and `getPublicCatalogPrices`. Leave it out, and drop the
+  lookup you did only to pass it.
+- `resolveWorkspaceId()` and the `workspaceId` options are deprecated and leave
+  in v21, no earlier than 2027-06-21. A document of yours that declares
+  `$workspaceId` still gets it until then. The list is in
+  [Leaving in v21](docs/reference/support.md#leaving-in-v21).
+
 ## 20.8.1
 
 Nothing to do, unless you call `orders.waitForStock` with a short `maxWaitMs`.

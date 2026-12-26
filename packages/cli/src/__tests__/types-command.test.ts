@@ -424,7 +424,6 @@ describe("runTypes", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]?.url).toBe("https://api.cmssy.io/public/acme/shop/graphql");
     expect(calls[1]?.body.variables).toEqual({
-      workspaceId: "ws_1",
       limit: 4,
       offset: 0,
     });

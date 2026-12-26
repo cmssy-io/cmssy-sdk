@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/eslint-plugin",
-  "version": "20.8.1",
+  "version": "20.9.0",
   "engines": {
     "node": ">=20"
   },

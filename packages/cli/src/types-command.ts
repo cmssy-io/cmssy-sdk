@@ -33,10 +33,10 @@ export const SITE_CONFIG_QUERY = `query CliSiteConfig($workspaceSlug: String!) {
 
 const DEFINITIONS_PAGE = 4;
 
-export const LEGACY_DEFINITIONS_QUERY = `query CliModelDefinitions($workspaceId: String!, $limit: Int!, $offset: Int!) {
+export const LEGACY_DEFINITIONS_QUERY = `query CliModelDefinitions($limit: Int!, $offset: Int!) {
   public {
     model {
-      definitions(workspaceId: $workspaceId, limit: $limit, offset: $offset) {
+      definitions(limit: $limit, offset: $offset) {
         slug
         name
         description
@@ -524,14 +524,13 @@ async function syncOperations(options: TypesOptions, deps: TypesDeps, outPath: s
 async function readDefinitions(
   deps: TypesDeps,
   endpoint: string,
-  workspaceId: string,
 ): Promise<ModelDefinition[]> {
   const models: ModelDefinition[] = [];
   let query = DEFINITIONS_QUERY;
   for (let offset = 0; ; offset += DEFINITIONS_PAGE) {
     const read = () => request<{
       public: { model: { definitions: ModelDefinition[] } };
-    }>(deps, endpoint, query, { workspaceId, limit: DEFINITIONS_PAGE, offset });
+    }>(deps, endpoint, query, { limit: DEFINITIONS_PAGE, offset });
     const result = await read().catch((error: unknown) => {
       if (offset !== 0 || !olderSchema(error)) throw error;
       deps.log("cmssy: older delivery schema - using conservative filter and sort types");
@@ -583,7 +582,7 @@ export async function runTypes(
       );
     }
 
-    const models = await readDefinitions(deps, endpoint, workspaceId);
+    const models = await readDefinitions(deps, endpoint);
 
     const pages = options.includePages && token
       ? await fetchPageTypes({

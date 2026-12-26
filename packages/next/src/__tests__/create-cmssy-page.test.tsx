@@ -430,7 +430,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: true,
       devToken: "cs_devtoken",
-      workspaceId: "ws_123",
     });
   });
 
@@ -457,7 +456,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: true,
       devToken: "cs_devtoken",
-      workspaceId: "ws_123",
     });
   });
 
@@ -474,7 +472,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: undefined,
       devToken: undefined,
-      workspaceId: undefined,
     });
   });
 
@@ -495,7 +492,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: undefined,
       devToken: undefined,
-      workspaceId: undefined,
     });
   });
 
@@ -775,7 +771,6 @@ describe("createCmssyPage", () => {
       retry: "interactive",
       devPreview: undefined,
       devToken: undefined,
-      workspaceId: undefined,
     });
   });
 
@@ -1169,7 +1164,6 @@ describe("createCmssyPage data cache (CMS-952)", () => {
       previewSecret: undefined,
       devPreview: true,
       devToken: "cs_devtoken",
-      workspaceId: "ws_123",
       retry: "interactive",
     });
     expect(resolveWorkspaceId).toHaveBeenCalledWith({ retry: "interactive" });

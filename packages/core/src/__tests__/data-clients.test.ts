@@ -181,12 +181,44 @@ describe("createCmssyClient().queryScoped", () => {
                 },
               }
             : (expect(init.headers["x-workspace-id"]).toBe("w7"),
-              { data: { public: { form: { get: null } } } }),
+              expect(JSON.parse(init.body).variables.workspaceId).toBe("w7"),
+              { data: { public: { model: { records: null } } } }),
       };
     };
     const client = createCmssyClient(config);
-    await client.queryScoped(FORM_QUERY, { formId: "f1" }, { fetch });
+    await client.queryScoped(
+      MODEL_RECORDS_QUERY,
+      { modelSlug: "posts" },
+      { fetch },
+    );
     expect(call).toBe(2);
+  });
+
+  it("asks for nothing but the document when it does not declare $workspaceId", async () => {
+    const { fetch, calls } = capturingFetch({
+      data: { public: { form: { get: null } } },
+    });
+    await createCmssyClient(config).queryScoped(
+      FORM_QUERY,
+      { formId: "f1" },
+      { fetch },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.variables).toEqual({ formId: "f1" });
+    expect(calls[0]?.headers).not.toHaveProperty("x-workspace-id");
+  });
+
+  it("looks nothing up when the caller's variables already carry the id", async () => {
+    const { fetch, calls } = capturingFetch({
+      data: { public: { model: { records: null } } },
+    });
+    await createCmssyClient(config).queryScoped(
+      MODEL_RECORDS_QUERY,
+      { workspaceId: "explicit", modelSlug: "posts" },
+      { fetch },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.variables.workspaceId).toBe("explicit");
   });
 
   it("caches the resolved workspace id across calls (single round-trip)", async () => {
@@ -209,8 +241,8 @@ describe("createCmssyClient().queryScoped", () => {
       };
     };
     const client = createCmssyClient(config);
-    await client.queryScoped(FORM_QUERY, { formId: "f1" }, { fetch });
-    await client.queryScoped(FORM_QUERY, { formId: "f2" }, { fetch });
+    for (const modelSlug of ["posts", "authors"])
+      await client.queryScoped(MODEL_RECORDS_QUERY, { modelSlug }, { fetch });
     expect(siteConfigCalls).toBe(1);
   });
 });
@@ -356,20 +388,16 @@ describe("clients built from the same config share the workspace id (CMS-1618)",
   it("pays the site-config round trip once, however many clients a render builds", async () => {
     const { fetch, siteConfigCalls } = countingFetch();
 
-    await createCmssyClient(config).queryScoped(
-      FORM_QUERY,
-      { formId: "f1" },
-      { fetch },
-    );
-    await createCmssyClient(config).queryScoped(
-      FORM_QUERY,
-      { formId: "f2" },
-      { fetch },
-    );
+    for (const modelSlug of ["posts", "authors"])
+      await createCmssyClient(config).queryScoped(
+        MODEL_RECORDS_QUERY,
+        { modelSlug },
+        { fetch },
+      );
 
     expect(
       siteConfigCalls(),
-      "resolveRelationContent and resolveForms build a fresh client per call; a per-client cache starts cold every render and public delivery is metered.",
+      "A site builds a client per render; a per-client cache starts cold every time and public delivery is metered.",
     ).toBe(1);
   });
 
@@ -779,53 +807,27 @@ it("bounds concurrent form fetches without truncating the page", async () => {
   expect(peak).toBeLessThanOrEqual(8);
 });
 
-it("keeps the workspace pinned across form batches if its cache expires", async () => {
+it("sends every form batch without looking the workspace id up", async () => {
   clearWorkspaceIdCache();
-  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
   const formIds = Array.from({ length: 9 }, (_, i) => String(i));
-  let lookups = 0;
-  const seen: string[] = [];
+  const sent: Array<{ query: string; headers: Record<string, string> }> = [];
   const fetch: FetchLike = async (url, init) => {
-    const id = JSON.parse(init.body).variables.formId;
-    if (id === undefined) {
-      lookups++;
-      return mockFetch({ data: { public: { siteConfig: { workspaceId: "ws"+lookups } } } })(url, init);
-    }
-    clock.mockReturnValue(62000);
-    seen.push(new Headers(init.headers).get("x-workspace-id") ?? "");
-    return mockFetch({ data: { public: { form: { get: { id } } } } })(url, init);
+    const { query, variables } = JSON.parse(init.body);
+    sent.push({ query, headers: init.headers });
+    return mockFetch({
+      data: { public: { form: { get: { id: variables.formId } } } },
+    })(url, init);
   };
-  try {
-    const forms = await resolveForms(config, [], {}, "en", "en", { formIds, fetch });
-    expect(Object.keys(forms)).toEqual(formIds);
-    expect(lookups).toBe(1);
-    expect(seen).toEqual(formIds.map(() => "ws1"));
-  } finally {
-    clock.mockRestore();
-    clearWorkspaceIdCache();
-  }
-});
 
-it("can resolve later form batches after a failed workspace lookup", async () => {
-  clearWorkspaceIdCache();
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  let lookups = 0;
-  const fetch: FetchLike = async (url, init) => {
-    const id = JSON.parse(init.body).variables.formId;
-    if (id === undefined) {
-      if (++lookups === 1) return { ok: false, status: 503, json: async () => ({}) };
-      return mockFetch({ data: { public: { siteConfig: { workspaceId: "demo" } } } })(url, init);
-    }
-    return mockFetch({ data: { public: { form: { get: { id } } } } })(url, init);
-  };
-  try {
-    const formIds = Array.from({ length: 17 }, (_, i) => String(i));
-    const forms = await resolveForms(config, [], {}, "en", "en", { formIds, fetch, retry: false });
-    expect(Object.keys(forms)).toEqual(formIds.slice(8));
-    expect(lookups).toBe(2);
-    expect(warn).toHaveBeenCalledTimes(1);
-  } finally {
-    warn.mockRestore();
-    clearWorkspaceIdCache();
+  const forms = await resolveForms(config, [], {}, "en", "en", {
+    formIds,
+    fetch,
+  });
+
+  expect(Object.keys(forms)).toEqual(formIds);
+  expect(sent).toHaveLength(formIds.length);
+  for (const { query, headers } of sent) {
+    expect(query).not.toContain("siteConfig");
+    expect(headers).not.toHaveProperty("x-workspace-id");
   }
 });

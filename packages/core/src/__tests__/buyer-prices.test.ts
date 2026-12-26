@@ -119,6 +119,23 @@ describe("getBuyerPrices", () => {
     });
   });
 
+  it("names no workspace when the call gives none", async () => {
+    const { fetch, calls } = capturingFetch({
+      data: { account: { prices: [RANGE] } },
+    });
+
+    await getBuyerPrices(config, [{ recordId: "p1" }], {
+      accessToken: "tok",
+      fetch,
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers.authorization).toBe("Bearer tok");
+    expect(calls[0]?.headers).not.toHaveProperty("x-workspace-id");
+    expect(calls[0]?.query).not.toContain("workspaceId");
+    expect(calls[0]?.variables).toEqual({ items: [{ recordId: "p1" }] });
+  });
+
   it("prices on the config's channel, declared and passed through to account.prices", async () => {
     const { fetch, calls } = capturingFetch({
       data: { account: { prices: [RANGE] } },
@@ -628,6 +645,23 @@ describe("getBuyerCatalogPrices", () => {
       sort: "PRICE_ASC",
       limit: 1,
     });
+  });
+
+  it("names no workspace when the call gives none", async () => {
+    const { fetch, calls } = capturingFetch({
+      data: { account: { catalogPrices: PAGE } },
+    });
+
+    await getBuyerCatalogPrices(
+      config,
+      { modelSlug: "products" },
+      { accessToken: "tok", fetch },
+    );
+
+    expect(calls[0]?.headers.authorization).toBe("Bearer tok");
+    expect(calls[0]?.headers).not.toHaveProperty("x-workspace-id");
+    expect(calls[0]?.query).not.toContain("workspaceId");
+    expect(calls[0]?.variables).toEqual({ modelSlug: "products" });
   });
 
   it("lists on the config's channel", async () => {

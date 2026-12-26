@@ -3,7 +3,7 @@ import { isVerifiedPreviewUrl } from "../edit-request";
 import { createCmssyClient } from "./client";
 import type { GraphqlRequestOptions } from "./graphql-request";
 import {
-  MODEL_RECORDS_QUERY,
+  DELIVERY_RECORDS_QUERY,
   type CmssyModelRecord,
   type CmssyRecordList,
   type CmssyRecordSort,
@@ -47,7 +47,7 @@ export async function fetchCmssyRecords(
     apiToken: config.apiToken,
   });
   const data = await client.queryScoped(
-    MODEL_RECORDS_QUERY,
+    DELIVERY_RECORDS_QUERY,
     {
       ...variables,
       modelSlug,

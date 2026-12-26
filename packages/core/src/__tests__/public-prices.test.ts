@@ -107,6 +107,24 @@ describe("getPublicPrices", () => {
     });
   });
 
+  it("names no workspace when the call gives none", async () => {
+    const { fetch, calls } = capturingFetch({
+      data: { public: { pricing: { prices: RESULT } } },
+    });
+
+    await getPublicPrices({ ...config, channel: "horeca" }, [{ recordId: "p1" }], {
+      fetch,
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers).not.toHaveProperty("x-workspace-id");
+    expect(calls[0]?.query).not.toContain("workspaceId");
+    expect(calls[0]?.variables).toEqual({
+      channel: "horeca",
+      items: [{ recordId: "p1" }],
+    });
+  });
+
   it("previews unpublished products with the draft secret", async () => {
     const { fetch, calls } = capturingFetch({
       data: { public: { pricing: { prices: RESULT } } },
@@ -231,6 +249,25 @@ describe("getPublicCatalogPrices", () => {
       modelSlug: "products",
       sort: "PRICE_DESC",
       limit: 10,
+    });
+  });
+
+  it("names no workspace when the call gives none", async () => {
+    const { fetch, calls } = capturingFetch({
+      data: { public: { pricing: { catalogPrices: PAGE } } },
+    });
+
+    await getPublicCatalogPrices(
+      { ...config, channel: "horeca" },
+      { modelSlug: "products" },
+      { fetch },
+    );
+
+    expect(calls[0]?.headers).not.toHaveProperty("x-workspace-id");
+    expect(calls[0]?.query).not.toContain("workspaceId");
+    expect(calls[0]?.variables).toEqual({
+      channel: "horeca",
+      modelSlug: "products",
     });
   });
 

@@ -168,7 +168,7 @@ import { getBuyerPrices } from "@cmssy/core";
 const prices = await getBuyerPrices(
   cmssy,
   products.map((product) => ({ recordId: product.id })),
-  { workspaceId, accessToken },
+  { accessToken },
 );
 ```
 
@@ -466,13 +466,12 @@ const { items, displayMode, priceWithheld, nextChangeAt } =
   await getPublicPrices(
     cmssy,
     products.map((product) => ({ recordId: product.id })),
-    { workspaceId },
   );
 ```
 
-`getPublicPrices(config, items, { workspaceId, channel?, locale? })` takes up to
+`getPublicPrices(config, items, { channel?, locale? })` takes up to
 `CMSSY_PUBLIC_PRICES_MAX_ITEMS` (50) items; `getPublicCatalogPrices(config,
-query, { workspaceId, channel? })` lists, filters and sorts a model by the
+query, { channel? })` lists, filters and sorts a model by the
 channel's price, with the same arguments as `getBuyerCatalogPrices`. Both read
 the channel from the options, else from the config, and throw before the network
 when neither has one. Each item is `{ record, price }`; an unknown or hidden
@@ -559,7 +558,7 @@ import {
 const page = await getPublicCatalogPrices(
   cmssy,
   { modelSlug: "products", limit: 24 },
-  { workspaceId, channel: "eu-export" },
+  { channel: "eu-export" },
 );
 const format = (minor: number, currency: string) =>
   new Intl.NumberFormat("de-DE", {

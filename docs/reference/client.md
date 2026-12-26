@@ -180,7 +180,8 @@ export async function addToCart(
 - **A document needs no `$workspaceId`.** The route names the workspace. The
   client still fills a declared one, at the cost of a request that looks the id
   up. In development it warns once per operation that the variable can be
-  removed, except for the operations the SDK ships.
+  removed, except for the operations the SDK ships. v21 stops filling it. See
+  [Leaving in v21](./support.md#leaving-in-v21).
 - **`query` is retried, `mutate` is sent once.** Use `retry: "build"` for
   prerendering, `retry: false` for a single attempt, or pass `signal` and
   `timeout` in milliseconds.
@@ -262,8 +263,8 @@ Run [`cmssy types`](../cli.md#cmssy-types-cmssycli) with `CMSSY_ORG_SLUG` and
 a server-side `CMSSY_API_TOKEN` with `PAGE_TYPES_VIEW` in the same workspace.
 
 ```bash
-npx @cmssy/cli@20.8.1 types --include-pages
-npx @cmssy/cli@20.8.1 types --include-pages --check
+npx @cmssy/cli@20.9.0 types --include-pages
+npx @cmssy/cli@20.9.0 types --include-pages --check
 ```
 
 This example assumes a `product` model with a `slug`, translated `title`,

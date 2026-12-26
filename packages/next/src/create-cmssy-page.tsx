@@ -172,15 +172,10 @@ function buildCmssyPageRenderer(
       ? await config.resolveLocale()
       : split.locale;
 
-    const devWorkspaceId = devAllowed
-      ? await client.resolveWorkspaceId(requestOptions)
-      : undefined;
-
     const page = await fetchPage(clientConfig, pagePath, {
       previewSecret: editMode ? config.draftSecret : undefined,
       devPreview: devAllowed || undefined,
       devToken: devAllowed ? config.devToken : undefined,
-      workspaceId: devWorkspaceId,
       ...requestOptions,
     });
 

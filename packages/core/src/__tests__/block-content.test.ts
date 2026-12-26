@@ -2,12 +2,12 @@ import { describe, it, expect } from "vitest";
 import type { FetchLike } from "../content/content-client";
 import { fields } from "../fields";
 import {
-  RECORDS_BY_IDS_QUERY,
+  DELIVERY_RECORDS_BY_IDS_QUERY,
   normalizeBlockContent,
   resolveRelationContent,
   type BlockSchemaMap,
 } from "../data/block-content";
-import { MODEL_RECORDS_QUERY } from "../data/queries";
+import { DELIVERY_RECORDS_QUERY } from "../data/queries";
 
 const config = {
   apiUrl: "https://api.test/graphql",
@@ -133,7 +133,7 @@ describe("resolveRelationContent", () => {
       ),
     ).toEqual(["A", "B"]);
     expect(content).not.toHaveProperty("author");
-    const byIdsCall = calls.find((c) => c.query === RECORDS_BY_IDS_QUERY);
+    const byIdsCall = calls.find((c) => c.query === DELIVERY_RECORDS_BY_IDS_QUERY);
     expect(byIdsCall?.variables.ids).toEqual(["a", "gone", "b"]);
   });
 
@@ -153,8 +153,8 @@ describe("resolveRelationContent", () => {
       "draft-1",
     );
 
-    const byIds = calls.find((c) => c.query === RECORDS_BY_IDS_QUERY);
-    const collection = calls.find((c) => c.query === MODEL_RECORDS_QUERY);
+    const byIds = calls.find((c) => c.query === DELIVERY_RECORDS_BY_IDS_QUERY);
+    const collection = calls.find((c) => c.query === DELIVERY_RECORDS_QUERY);
     expect(
       byIds?.variables.previewSecret,
       "Without the secret the API drops an unpublished record, so the editor preview of a block picking it shows nothing.",
@@ -173,7 +173,7 @@ describe("resolveRelationContent", () => {
     );
 
     expect(
-      calls.find((c) => c.query === RECORDS_BY_IDS_QUERY)?.variables
+      calls.find((c) => c.query === DELIVERY_RECORDS_BY_IDS_QUERY)?.variables
         .previewSecret,
     ).toBeNull();
   });
@@ -195,7 +195,7 @@ describe("resolveRelationContent", () => {
       content.author,
       "the block data route hands back content that has already been through here once",
     ).toEqual(record("a1", { name: "Ann" }));
-    const byIdsCall = calls.find((c) => c.query === RECORDS_BY_IDS_QUERY);
+    const byIdsCall = calls.find((c) => c.query === DELIVERY_RECORDS_BY_IDS_QUERY);
     expect(byIdsCall?.variables.ids).toEqual(["a1"]);
   });
 
@@ -324,32 +324,33 @@ describe("resolveRelationContent", () => {
     expect(cleared).not.toHaveProperty("author");
   });
 
-  it("resolves the workspace once across renders, not once per fresh client (CMS-1618)", async () => {
+  it("reads both kinds of relation without asking for the workspace id", async () => {
     const { fetch, calls } = routerFetch({
       byIds: () => [record("a1", { name: "Ada" })],
+      records: () => [record("p1", { title: "Post" })],
     });
-    const schemas = { hero: { author: fields.relation({ model: "author" }) } };
-    const render = () =>
-      resolveRelationContent(
-        { ...config, workspaceSlug: "ws-per-render" },
-        [{ type: "hero", content: { author: "a1" } }],
-        schemas,
-        "en",
-        { fetch },
-      );
 
-    await render();
-    await render();
-
-    const siteConfigCalls = calls.filter((c) =>
-      c.query.includes("PublicSiteConfig"),
+    await resolveRelationContent(
+      { ...config, workspaceSlug: "ws-per-render" },
+      [
+        { type: "hero", content: { author: "a1" } },
+        { type: "list", content: {} },
+      ],
+      {
+        hero: { author: fields.relation({ model: "author" }) },
+        list: { posts: fields.relation({ model: "post", mode: "all" }) },
+      },
+      "en",
+      { fetch },
     );
-    const recordCalls = calls.filter((c) => c.query.includes("recordsByIds"));
-    expect(recordCalls).toHaveLength(2);
-    expect(
-      siteConfigCalls,
-      "Each render builds its own client; without a shared cache every render pays a metered site-config POST before the records POST.",
-    ).toHaveLength(1);
+
+    expect(calls.map(({ query }) => query.match(/query (\w+)/)?.[1]).sort()).toEqual(
+      ["PublicModelRecords", "PublicRecordsByIds"],
+    );
+    for (const { query, variables } of calls) {
+      expect(query).not.toContain("workspaceId");
+      expect(variables).not.toHaveProperty("workspaceId");
+    }
   });
 
   it("does not touch the network when no block declares a relation", async () => {
