@@ -57,11 +57,12 @@ export function signIn(identity: string, password: string) {
 Authenticated reads carry the access token yourself:
 
 ```ts
-graphqlRequest(cmssy, MY_ORDERS_QUERY, variables, {
-  headers: {
-    "x-workspace-id": workspaceId,
-    authorization: `Bearer ${accessToken}`,
-  },
+import { createClient } from "@cmssy/core";
+
+const client = createClient(cmssy);
+
+client.graphql.query(MY_ORDERS_QUERY, variables, {
+  headers: { authorization: `Bearer ${accessToken}` },
 });
 ```
 
@@ -111,7 +112,7 @@ in the workspace of the route.
 
 | Operation                                                  | Returns                                                                                             | `code` when `success` is `false`                                     |
 | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `account.profile(workspaceId)`                             | `id`, `login`, `pendingLogin`, `data`, `editableFields`, `loginField`, `passwordField`, `priceList` | -                                                                    |
+| `account.profile`                                          | `id`, `login`, `pendingLogin`, `data`, `editableFields`, `loginField`, `passwordField`, `priceList` | -                                                                    |
 | `siteMember.updateProfile(fields)`                         | the updated profile                                                                                 | - (refusals are GraphQL errors)                                      |
 | `siteMember.changePassword(currentPassword, newPassword)`  | `success`, `code`, a fresh token pair - every older session ends                                    | `NOT_SIGNED_IN`, `NOT_ALLOWED_FOR_MEMBERS`, `WEAK_PASSWORD`, `WRONG_PASSWORD` |
 | `siteMember.requestLoginChange(newLogin, currentPassword)` | `success`, `code`, `message` - raises `account.login_change_requested`                              | `NOT_SIGNED_IN`, `NOT_ALLOWED_FOR_MEMBERS`, `ALREADY_YOUR_LOGIN`, `WRONG_PASSWORD`, `INVALID_IDENTITY`, `INVALID_EMAIL`, `INVALID_FIELDS` |
@@ -192,12 +193,13 @@ cannot see, or that does not exist, is left out - match rows by `recordId`
 and `variantKey`, not by position.
 
 The operation is vendored as `BuyerPrices` by `cmssy types`; the raw document
-is `BUYER_PRICES_QUERY`:
+is `BUYER_PRICES_QUERY`. Write your own to pick the fields, with no workspace
+id - the delivery route names the workspace:
 
 ```graphql
-query BuyerPrices($workspaceId: ID!, $items: [PriceQueryItem!]!) {
+query MyPrices($items: [PriceQueryItem!]!) {
   account {
-    prices(workspaceId: $workspaceId, items: $items) {
+    prices(items: $items) {
       recordId
       variantKey
       currency
@@ -227,9 +229,9 @@ The profile names the list, for a label like "Gold dealer" -
 `account.profile.priceList { name }`, `null` when none applies:
 
 ```graphql
-query MyPriceList($workspaceId: ID!) {
+query MyPriceList {
   account {
-    profile(workspaceId: $workspaceId) {
+    profile {
       priceList {
         name
       }
@@ -247,9 +249,9 @@ above `unitPrice`, since a list with a markup prices above the catalogue; it is
 `null` on a line added before price lists existed.
 
 ```graphql
-query CartBasePrices($workspaceId: ID!) {
+query CartBasePrices {
   cart {
-    get(workspaceId: $workspaceId) {
+    get {
       items {
         id
         unitPrice
@@ -273,9 +275,9 @@ checkout. VAT for a company buyer is rounded per line or per rate as the
 workspace (or the company) chose; a consumer is always per line.
 
 ```graphql
-query CartAmounts($workspaceId: ID!) {
+query CartAmounts {
   cart {
-    get(workspaceId: $workspaceId) {
+    get {
       displayMode
       amounts {
         subtotal { net tax gross }
@@ -365,9 +367,9 @@ checkout: a foreign address sent only to `checkout` changes the treatment the
 buyer saw and is refused with `TAX_TREATMENT_CHANGED`.
 
 ```graphql
-query CartTaxTreatment($workspaceId: ID!) {
+query CartTaxTreatment {
   cart {
-    get(workspaceId: $workspaceId) {
+    get {
       taxTreatment {
         kind
         legalNote
@@ -431,9 +433,9 @@ cart, it never reprices one. `Cart.channel` is the key the cart was started on,
 `null` for a cart without one. Declare `$channel` and the config fills it:
 
 ```graphql
-query ChannelCart($workspaceId: ID!, $channel: String) {
+query ChannelCart($channel: String) {
   cart {
-    get(workspaceId: $workspaceId, channel: $channel) {
+    get(channel: $channel) {
       id
       channel
       totalGross
