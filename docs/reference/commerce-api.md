@@ -7,7 +7,7 @@ description: Connect an ERP, a warehouse or a marketplace to cmssy from your ser
 
 `@cmssy/core/commerce` calls the commerce API with the token of an integration.
 It runs on a server only and refuses to start in a browser. For a shop, use
-[`createClient().commerce`](client.md#load-a-product-and-add-it-to-a-cart).
+[`createClient`](client.md#write-your-own-operations).
 
 ```ts
 import { createCommerceApi } from "@cmssy/core/commerce";

@@ -6,8 +6,9 @@ description: The public GraphQL delivery API - which queries exist, how workspac
 # Delivery API
 
 The [v20 delivery client](./client.md) covers pages, layouts, site config,
-forms, records and commerce. Use `cms.graphql.query` or `cms.graphql.mutate`
-for custom operations and generated documents.
+forms, records and commerce lists. For a cart, orders, a member account or other
+fields, [write your own operations](./client.md#write-your-own-operations) and run
+them with `cms.graphql.query` or `cms.graphql.mutate`.
 
 ## Endpoint & scoping
 
