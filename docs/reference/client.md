@@ -548,8 +548,10 @@ const current = await shopper.commerce.orders.waitForStock(access, { signal });
 ```
 
 `waitForStock` looks for up to 30 seconds, as often as the server asks, and
-returns the last state. After a refresh, `orders.get(access)` does the same with
-one read.
+returns the last state. The limit, `maxWaitMs`, covers the requests too. When not
+even the first one has an answer by then, it throws `TIMEOUT`. That says nothing
+about the order, so do not check out again: read it later. After a refresh,
+`orders.get(access)` does the same with one read.
 
 | `reservation.status` | Show |
 | --- | --- |
