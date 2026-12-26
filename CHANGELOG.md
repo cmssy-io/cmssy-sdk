@@ -6,6 +6,21 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.6.0
+
+Nothing to do. Blocks see the new types after the next `cmssy types`.
+
+- The file `cmssy types` writes now registers the workspace's models, so
+  `fields.relation({ model: "faq-item" })` gives a block records with the model's
+  own fields instead of `Record<string, unknown>`. The `typeof` checks on
+  `record.data` can go. See
+  [Models for data](docs/building-blocks/models-for-data.md#what-the-component-receives).
+- After that run, TypeScript reports a relation to a model the workspace does not
+  have and a field the model does not have. Such a block was already broken at
+  runtime.
+- An app that reads two workspaces writes the second file with
+  `cmssy types --no-register`.
+
 ## 20.5.1
 
 Nothing to do. No code change: the packages now say how long they are supported.

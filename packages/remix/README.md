@@ -7,8 +7,8 @@ robots. Blocks come from
 through [`@cmssy/core`](https://www.npmjs.com/package/@cmssy/core).
 
 ```bash
-npm install --save-exact @cmssy/core@20.5.1 @cmssy/react@20.5.1 @cmssy/remix@20.5.1
-npx @cmssy/cli@20.5.1 init
+npm install --save-exact @cmssy/core@20.6.0 @cmssy/react@20.6.0 @cmssy/remix@20.6.0
+npx @cmssy/cli@20.6.0 init
 ```
 
 `init` writes the config, the route and a first block. The

@@ -15,7 +15,7 @@ and `.env.example`.
 ```bash
 npx create-next-app@latest my-site
 cd my-site
-npx @cmssy/cli@20.5.1 init --move-root
+npx @cmssy/cli@20.6.0 init --move-root
 npm install
 ```
 
@@ -25,7 +25,7 @@ so the generated routes can serve `/`.
 
 ## Running the CLI
 
-Use `npx @cmssy/cli@20.5.1` for v20. Use the same version for the runtime packages. Commands
+Use `npx @cmssy/cli@20.6.0` for v20. Use the same version for the runtime packages. Commands
 shown with `@latest` elsewhere in this guide target the stable channel.
 
 `npx @cmssy/cli@latest` always runs the current release - a bare
@@ -89,9 +89,9 @@ wiring. It never grants permission to move root files.
 ## Add routes to an existing app
 
 ```bash
-npx @cmssy/cli@20.5.1 routes --dry-run
-npx @cmssy/cli@20.5.1 routes
-npx @cmssy/cli@20.5.1 doctor --offline
+npx @cmssy/cli@20.6.0 routes --dry-run
+npx @cmssy/cli@20.6.0 routes
+npx @cmssy/cli@20.6.0 doctor --offline
 ```
 
 Run in your Next, Astro or React Router project after configuring the site
@@ -106,7 +106,7 @@ to `doctor` to compare the expected origin with the workspace setting.
 ## Check the installation
 
 ```bash
-npx @cmssy/cli@20.5.1 doctor
+npx @cmssy/cli@20.6.0 doctor
 ```
 
 Run from the app directory. `doctor` checks that the declared SDK runtime
@@ -294,21 +294,28 @@ definitions and writes `cmssy/models.ts` and `cmssy/operations.graphql`.
 A new workspace with no visible models skips the models file.
 
 ```bash
-npx @cmssy/cli@20.5.1 types
-npx @cmssy/cli@20.5.1 types --check
+npx @cmssy/cli@20.6.0 types
+npx @cmssy/cli@20.6.0 types --check
 ```
 
 Import `Models` and pass it to `createClient<Models>` for typed record data,
 filters, sort keys and relation targets. The existing `CmssyModels` map
 and per-model interfaces remain available.
 
+The file also registers `Models` with `@cmssy/core`, so
+[`fields.relation({ model })`](building-blocks/models-for-data.md#what-the-component-receives)
+gives a block records with the model's own fields and accepts only slugs of the
+workspace. There is nothing to import, but the file has to be in the `include` of
+your `tsconfig.json`. If a wrong slug still compiles, look for the file under
+`exclude`.
+
 For `PageTypes`, add `--include-pages`. Only the admin `pageType.list` query
 needs a token with `PAGE_TYPES_VIEW`. Supply it with `CMSSY_API_TOKEN` or
 `--token`. Use the same flags when checking generated files in CI.
 
 ```bash
-npx @cmssy/cli@20.5.1 types --include-pages
-npx @cmssy/cli@20.5.1 types --include-pages --check
+npx @cmssy/cli@20.6.0 types --include-pages
+npx @cmssy/cli@20.6.0 types --include-pages --check
 ```
 
 See [typed catalog reads](reference/client.md#generate-types-for-a-catalog)
@@ -318,6 +325,9 @@ Flags: `--out <path>` moves the models file; `--operations-out <path>` moves the
 operations file; `--no-operations` skips it entirely; `--check` writes nothing and
 exits non-zero when either file is out of date; `--org <slug>` and
 `--workspace <slug>` override what the env files say.
+
+`--no-register` leaves the registration out. Use it for the second file of an app
+that reads two workspaces: one project can register one set of models.
 
 The legacy shape for a `product` model looks like this.
 
@@ -476,8 +486,8 @@ without a merge. It changes nothing in your project and needs no token, no
 workspace and no `.env`.
 
 ```bash
-npx @cmssy/cli@20.5.1 template
-npx @cmssy/cli@20.5.1 template --files
+npx @cmssy/cli@20.6.0 template
+npx @cmssy/cli@20.6.0 template --files
 ```
 
 Run it in the shop's git repository. It needs `git` and access to
@@ -543,7 +553,7 @@ names the last template commit you have dealt with, taken or decided against,
 so only later changes count:
 
 ```yaml
-- run: npx @cmssy/cli@20.5.1 template --check --since 8179350
+- run: npx @cmssy/cli@20.6.0 template --check --since 8179350
 ```
 
 Use a commit hash from the report, for example the last change it names. A change you ported by hand can stay on the

@@ -66,12 +66,24 @@ sees ids:
 
 | Schema                      | `content` type                  |
 | --------------------------- | ------------------------------- |
-| `mode: "all"` or `multiple` | `CmssyModelRecord[]`            |
-| picked single               | `CmssyModelRecord` or `undefined` |
+| `mode: "all"` or `multiple` | `CmssyModelRecord<Data>[]`            |
+| picked single               | `CmssyModelRecord<Data>` or `undefined` |
 
-A record's fields live under `record.data` as a `fieldKey → value` map typed
-`Record<string, unknown>` - narrow each value before rendering, and use
-`record.id` as the React key. A picked single is `undefined` when the
+A record's fields live under `record.data`. `Data` is the model's own type once
+the project has the file [`cmssy types`](../cli.md#cmssy-types-cmssycli) writes:
+
+- `item.data.quote` is a `string`, with no `typeof` in the component.
+- A model slug the workspace does not have is a compile error.
+- So is a field the model no longer has, after you run `cmssy types` again.
+
+The file registers the models for the whole project, so the block has nothing to
+import. Without it, any slug is accepted and `data` is `Record<string, unknown>`:
+narrow each value before rendering.
+
+The type describes the model, not every stored record. A record saved before a
+field became required can still miss it: save it again in cmssy.
+
+Use `record.id` as the React key. A picked single is `undefined` when the
 reference dangles (the record was deleted); no `required` flag can rule that
 out, so the component must render sensibly without it.
 
@@ -93,7 +105,12 @@ the [simple-blog example](https://github.com/cmssy-io/examples/tree/main/simple-
 
 **1. The model (CMS-first).** In the admin - or over MCP with `create_model` -
 create `testimonial` with fields `quote` (textarea), `author` (text), `role`
-(text), `order` (number). Add records. This is data entry, not a deploy.
+(text), `order` (number). Make `quote` required. Add records. This is data
+entry, not a deploy. Then generate the types:
+
+```bash
+npx @cmssy/cli@20.6.0 types
+```
 
 **2. The block (code-first).**
 
@@ -127,21 +144,16 @@ export const testimonialsProps = {
 export default function Testimonials({
   content,
 }: BlockProps<typeof testimonialsProps>) {
-  const quoted = (content.testimonials ?? []).flatMap((item) => {
-    const quote = typeof item.data.quote === "string" ? item.data.quote : "";
-    if (!quote) return [];
-    const author = typeof item.data.author === "string" ? item.data.author : "";
-    return [{ id: item.id, quote, author }];
-  });
+  const testimonials = content.testimonials ?? [];
   return (
     <section>
       {content.heading ? <h2>{content.heading}</h2> : null}
-      {quoted.length ? (
+      {testimonials.length ? (
         <ul>
-          {quoted.map((item) => (
-            <li key={item.id}>
-              <blockquote>{item.quote}</blockquote>
-              {item.author ? <cite>{item.author}</cite> : null}
+          {testimonials.map(({ id, data }) => (
+            <li key={id}>
+              <blockquote>{data.quote}</blockquote>
+              {data.author ? <cite>{data.author}</cite> : null}
             </li>
           ))}
         </ul>
@@ -152,9 +164,9 @@ export default function Testimonials({
 ```
 
 The split in one glance: `heading` is view copy and belongs to the block;
-the testimonials are content with identity and belong to the model. Renaming
-a model field breaks nothing at compile time (the `data` map is untyped) -
-which is exactly why the component narrows every value instead of casting.
+the testimonials are content with identity and belong to the model. After you
+rename a model field, run `cmssy types`: TypeScript names every block that still
+reads the old key.
 
 **3. Register it** in `cmssy/blocks.ts` - or scaffold steps 2-3 with
 `cmssy add block testimonials` and swap the generated fields for the relation.
