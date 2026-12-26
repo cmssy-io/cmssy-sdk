@@ -49,3 +49,16 @@ export function doctorArgs(args: string[]) {
     previewUrl: values["preview-url"],
   };
 }
+
+export function templateArgs(args: string[]) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      dir: { type: "string" },
+      since: { type: "string" },
+      files: { type: "boolean" },
+      check: { type: "boolean" },
+    },
+  });
+  return values;
+}

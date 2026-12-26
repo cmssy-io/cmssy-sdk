@@ -6,10 +6,20 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
-## Unreleased
+## 20.5.0
 
+Nothing to do. Existing calls and commands behave as in 20.4.0.
+
+- New command: `cmssy template` lists the fixes and changes of the storefront
+  templates (`next-storefront`, `astro-storefront`, `remix-storefront`) that a
+  shop started from one of them does not have, and the files it can take
+  without a merge. It works for shops that already exist, changes nothing in
+  the project and needs git, but no token. With `--check` it exits with `1` when
+  a change is missing, for the shop's CI. See
+  [the CLI guide](docs/cli.md#cmssy-template-cmssycli).
 - Optional `cart.checkout({ customerEmail, idempotencyKey })` lets you retry a
-  lost response with the same input on servers supporting the new field.
+  lost response with the same input on servers supporting the new field. On
+  2026-12-26 `api.cmssy.io` did not serve it yet and refuses a call that sends it.
   Existing calls are unchanged. The SDK never retries checkout automatically.
 
 ## 20.4.0

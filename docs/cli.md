@@ -1,6 +1,6 @@
 ---
 title: The cmssy CLI
-description: cmssy init generates the cmssy wiring into an existing app; cmssy add block scaffolds and registers a new block; cmssy link connects the app to a workspace; cmssy types generates TypeScript for the workspace models, so a record is typed instead of unknown; cmssy sync-manifest pushes the block and layout manifest from the build.
+description: cmssy init generates the cmssy wiring into an existing app; cmssy add block scaffolds and registers a new block; cmssy link connects the app to a workspace; cmssy types generates TypeScript for the workspace models, so a record is typed instead of unknown; cmssy sync-manifest pushes the block and layout manifest from the build; cmssy template lists the storefront template changes a shop has not received.
 ---
 
 # `cmssy init` (@cmssy/cli)
@@ -15,7 +15,7 @@ and `.env.example`.
 ```bash
 npx create-next-app@latest my-site
 cd my-site
-npx @cmssy/cli@20.4.0 init --move-root
+npx @cmssy/cli@20.5.0 init --move-root
 npm install
 ```
 
@@ -25,7 +25,7 @@ so the generated routes can serve `/`.
 
 ## Running the CLI
 
-Use `npx @cmssy/cli@20.4.0` for v20. Use the same version for the runtime packages. Commands
+Use `npx @cmssy/cli@20.5.0` for v20. Use the same version for the runtime packages. Commands
 shown with `@latest` elsewhere in this guide target the stable channel.
 
 `npx @cmssy/cli@latest` always runs the current release - a bare
@@ -89,9 +89,9 @@ wiring. It never grants permission to move root files.
 ## Add routes to an existing app
 
 ```bash
-npx @cmssy/cli@20.4.0 routes --dry-run
-npx @cmssy/cli@20.4.0 routes
-npx @cmssy/cli@20.4.0 doctor --offline
+npx @cmssy/cli@20.5.0 routes --dry-run
+npx @cmssy/cli@20.5.0 routes
+npx @cmssy/cli@20.5.0 doctor --offline
 ```
 
 Run in your Next, Astro or React Router project after configuring the site
@@ -106,7 +106,7 @@ to `doctor` to compare the expected origin with the workspace setting.
 ## Check the installation
 
 ```bash
-npx @cmssy/cli@20.4.0 doctor
+npx @cmssy/cli@20.5.0 doctor
 ```
 
 Run from the app directory. `doctor` checks that the declared SDK runtime
@@ -294,8 +294,8 @@ definitions and writes `cmssy/models.ts` and `cmssy/operations.graphql`.
 A new workspace with no visible models skips the models file.
 
 ```bash
-npx @cmssy/cli@20.4.0 types
-npx @cmssy/cli@20.4.0 types --check
+npx @cmssy/cli@20.5.0 types
+npx @cmssy/cli@20.5.0 types --check
 ```
 
 Import `Models` and pass it to `createClient<Models>` for typed record data,
@@ -307,8 +307,8 @@ needs a token with `PAGE_TYPES_VIEW`. Supply it with `CMSSY_API_TOKEN` or
 `--token`. Use the same flags when checking generated files in CI.
 
 ```bash
-npx @cmssy/cli@20.4.0 types --include-pages
-npx @cmssy/cli@20.4.0 types --include-pages --check
+npx @cmssy/cli@20.5.0 types --include-pages
+npx @cmssy/cli@20.5.0 types --include-pages --check
 ```
 
 See [typed catalog reads](reference/client.md#generate-types-for-a-catalog)
@@ -466,6 +466,99 @@ itself keeps validating, because the field it selects is `data`, not `price`.
 Commit the generated file and re-run the command after changing a model in the
 CMS - a field you removed there becomes a compile error here, which is the whole
 point.
+
+# `cmssy template` (@cmssy/cli)
+
+A shop started from `next-storefront`, `astro-storefront` or `remix-storefront`
+is a copy: a later fix in the template does not reach it. `cmssy template`
+lists the template changes your shop does not have and the files you can take
+without a merge. It changes nothing in your project and needs no token, no
+workspace and no `.env`.
+
+```bash
+npx @cmssy/cli@20.5.0 template
+npx @cmssy/cli@20.5.0 template --files
+```
+
+Run it in the shop's git repository. It needs `git` and access to
+`github.com`, where it downloads the history of
+[cmssy-io/examples](https://github.com/cmssy-io/examples) (about 5 MB) into a
+temporary folder and removes it at the end.
+
+## What the report says
+
+1. The template and the commit your shop started from, found by comparing your
+   files with every version of the three templates. Nothing has to be recorded
+   in your project.
+2. The template changes you do not have, oldest first: how many files you can
+   take as they are, and which files you edited yourself.
+3. Every template file you edited, with the template version it is closest to,
+   the number of later changes and the last of them. `--files` lists each one.
+4. How many files are in each state:
+
+| State          | Meaning                                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `current`      | The same as in the template now.                                                                                                                                              |
+| `older`        | An earlier version of the template file, not edited. Take the new one.                                                                                                        |
+| `new`          | The template added it after your shop started. Take it if you want the change.                                                                                                |
+| `retired`      | Not edited, and the template deleted it since.                                                                                                                                |
+| `changed`      | You edited it. Merge the listed changes by hand.                                                                                                                              |
+| `unrecognised` | A file at a template path that shares less than half of its lines with every version of it: yours, or rewritten. Every change of that path is listed, because nothing shows which ones it has. |
+| `removed`      | The template has it and your shop deleted it. `--files` lists it.                                                                                                             |
+
+A folder that shares fewer than 10 files with every template version is refused.
+The command compares what git tracks, so a staged edit counts and an unstaged
+one does not. Lockfiles and generated files are listed like any other file:
+regenerate them after taking a change instead of copying them.
+
+## Take a change
+
+Add the templates as a second remote once:
+
+```bash
+git remote add template https://github.com/cmssy-io/examples.git
+git fetch --no-tags template main
+```
+
+A file you did not edit, taken as it is:
+
+```bash
+git show template/main:next-storefront/lib/shop-copy.ts > lib/shop-copy.ts
+```
+
+A file you edited, starting from the commit the report calls closest to it:
+
+```bash
+git diff --relative=next-storefront e894c3d template/main -- \
+  next-storefront/components/shop/cart-view.tsx | git apply -3
+```
+
+Take all files of a change together, then run your typecheck and tests: a new
+version of one file can need a change in another.
+
+## Use it in CI
+
+`--check` exits with `1` when your shop misses a template change. `--since`
+names the last template commit you have dealt with, taken or decided against,
+so only later changes count:
+
+```yaml
+- run: npx @cmssy/cli@20.5.0 template --check --since 8179350
+```
+
+Use a commit hash from the report, for example the last change it names. A change you ported by hand can stay on the
+list until `--since` covers it.
+
+An edited file is matched to the template version it resembles most. If you made
+part of a template change yourself, the file can look newer than it is, and that
+change is not listed. When the closest version looks wrong, compare the file by
+hand.
+
+Flags: `--dir <path>` compares a shop in a subfolder of a repository; `--files`
+adds the file paths; `--since <commit>` skips changes up to that commit;
+`--check` exits with `1` when a change is missing. Without `--check` the command
+exits with `0` whenever it made the report. A failure exits with `1` and prints
+what to do.
 
 # `cmssy sync-manifest` (@cmssy/cli)
 
