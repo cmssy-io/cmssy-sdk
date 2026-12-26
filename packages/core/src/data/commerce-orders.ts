@@ -2,6 +2,7 @@ import type { CmssyOrderState } from "@cmssy/types";
 import {
   CmssyError,
   isCmssyError,
+  normalize,
   type DeliveryRuntime,
   type RequestOptions,
 } from "./delivery-runtime";
@@ -64,7 +65,10 @@ export interface CmssyPlacedOrder extends CmssyOrderProgressState {
 }
 
 export interface CmssyOrderWaitOptions extends RequestOptions {
-  /** How long to look, 30 seconds by default. The order may wait longer. */
+  /**
+   * How long to look, requests included, 30 seconds by default. The order may
+   * wait longer.
+   */
   maxWaitMs?: number;
   /** Called with every state that was read. */
   onState?: (order: CmssyPlacedOrder) => void;
@@ -90,19 +94,38 @@ export const COMMERCE_ORDER_BY_TOKEN_QUERY = typedOperation<
 }`);
 
 const DEFAULT_WAIT_MS = 30_000;
+// setTimeout fires at once when the delay is longer than this, 24.8 days.
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
-function pause(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const stop = () => {
+// An abort ends it early. The next look sends nothing then and settles the wait.
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
       clearTimeout(timer);
-      reject(signal!.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", stop);
+      signal.removeEventListener("abort", done);
       resolve();
-    }, ms);
-    signal?.addEventListener("abort", stop, { once: true });
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+    if (signal.aborted) done();
+  });
+}
+
+// Ends with the signal also when the transport does not listen to it.
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      try {
+        normalize(signal.reason, signal);
+      } catch (error) {
+        reject(error);
+      }
+    };
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+    void work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", stop));
   });
 }
 
@@ -128,32 +151,56 @@ export function createOrders(runtime: DeliveryRuntime) {
      * Look at the order for a short time, no more often than the server asks.
      * Returns the last state: `reservation.pollAfterSeconds` is still set when
      * the order waits on. That is not a refusal, so keep the page open and look
-     * again later.
+     * again later. `maxWaitMs` covers the requests too: a look without an answer
+     * by then is cancelled. When it was the first one there is no state to
+     * return, so it throws `TIMEOUT`. The order still exists: read it with `get`.
      */
     async waitForStock(
       access: CmssyOrderAccess,
       { maxWaitMs = DEFAULT_WAIT_MS, onState, ...options }: CmssyOrderWaitOptions = {},
     ) {
-      const until = Date.now() + maxWaitMs;
+      const until = performance.now() + maxWaitMs;
+      const limit = new AbortController();
+      const stop = () =>
+        limit.abort(new DOMException("maxWaitMs is over", "TimeoutError"));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = (left: number) => {
+        if (!(left > 0)) return stop();
+        if (left === Infinity) return;
+        // A delayed callback must not extend the next chunk of the same budget.
+        timer = left > MAX_TIMER_MS
+          ? setTimeout(() => arm(until - performance.now()), MAX_TIMER_MS)
+          : setTimeout(stop, left);
+      };
+      arm(maxWaitMs);
+      const signal = options.signal
+        ? AbortSignal.any([options.signal, limit.signal])
+        : limit.signal;
       let order: CmssyPlacedOrder | undefined;
-      for (;;) {
-        let waitMs: number;
-        try {
-          order = await get(access, options);
-          onState?.(order);
-          const seconds = order.reservation?.pollAfterSeconds;
-          if (seconds == null) return order;
-          waitMs = seconds * 1000;
-        } catch (error) {
-          // One failed look says nothing about the order that is already known.
-          if (!order || !isCmssyError(error) || !error.retryable) throw error;
-          waitMs = Math.max(
-            error.retryAfterMs ?? 0,
-            (order.reservation?.pollAfterSeconds ?? 0) * 1000,
-          );
+      try {
+        for (;;) {
+          let waitMs: number;
+          try {
+            order = await untilAborted(get(access, { ...options, signal }), signal);
+            onState?.(order);
+            const seconds = order.reservation?.pollAfterSeconds;
+            if (seconds == null) return order;
+            waitMs = seconds * 1000;
+          } catch (error) {
+            // One failed look says nothing about the order that is already known.
+            if (!order || options.signal?.aborted) throw error;
+            if (limit.signal.aborted) return order;
+            if (!isCmssyError(error) || !error.retryable) throw error;
+            waitMs = Math.max(
+              error.retryAfterMs ?? 0,
+              (order.reservation?.pollAfterSeconds ?? 0) * 1000,
+            );
+          }
+          if (performance.now() + waitMs >= until) return order;
+          await pause(waitMs, signal);
         }
-        if (Date.now() + waitMs > until) return order;
-        await pause(waitMs, options.signal);
+      } finally {
+        clearTimeout(timer);
       }
     },
 
