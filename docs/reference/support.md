@@ -37,7 +37,7 @@ promise is about time.
 
 - **A field, argument, input field or enum value stays for at least 6 months**
   after it is marked `@deprecated`. The reason in the schema names the
-  replacement and ends with the date: `Removed on or after 2027-06-26.`
+  replacement and ends with the date: `Removed on or after 2027-07-01.`
 - **A change that would break a valid query counts as a removal.** The new shape
   is added next to the old one, and the old one is deprecated.
 - **The one exception is a security hole.** It is closed at once, and the

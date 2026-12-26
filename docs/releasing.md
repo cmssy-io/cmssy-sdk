@@ -70,7 +70,10 @@ by hand, from a branch that starts at the last tag of that major. For v19:
 2. Run the checks from "Prepare a release" and open a pull request from the fix
    branch into `release-19`, never into `main`. Merge it after review and publish
    from `release-19`.
-3. In each of the eight packages run `pnpm pack`, then publish the tarball under
+3. Check out the merged commit of `release-19` in a clean worktree. Install, build
+   and run the same checks again there: `pnpm pack` takes `dist` as it is, so a
+   build from before the merge would be published.
+4. In each of the eight packages run `pnpm pack`, then publish the tarball under
    its own tag. npm refuses `v19` as a tag name, and without `--tag` the old major
    becomes `latest` for everyone.
 
@@ -78,7 +81,7 @@ by hand, from a branch that starts at the last tag of that major. For v19:
    npm publish <tarball> --tag release-19 --access public --auth-type=web
    ```
 
-4. Check that `latest` did not move, then create the GitHub release from the
+5. Check that `latest` did not move, then create the GitHub release from the
    branch, not marked as latest.
 
 ## Schema drift
