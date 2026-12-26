@@ -2033,6 +2033,11 @@ input CheckoutInput {
   """
   expectedTotal: Int
 
+  """
+  Use a random key (16-128 letters, digits, _ or -) per purchase. Retry with identical input, buyer and channel to recover an existing order.
+  """
+  idempotencyKey: String
+
   """Buyer's purchase-order reference, frozen on the order"""
   poNumber: String
   shippingAddress: ShippingAddressInput
