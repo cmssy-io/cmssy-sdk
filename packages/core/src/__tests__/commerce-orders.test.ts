@@ -106,7 +106,7 @@ describe("checkout for a shop that can wait for stock", () => {
 });
 
 describe("following an order", () => {
-  beforeEach(() => void vi.useFakeTimers());
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] }));
   afterEach(() => void vi.useRealTimers());
   const run = async <T>(work: Promise<T>, ms = 120_000) => {
     const result = work.then((value) => ({ value }), (error: unknown) => ({ error }));
@@ -196,7 +196,7 @@ describe("following an order", () => {
 });
 
 describe("the time limit of a wait covers the requests (CMS-2683)", () => {
-  beforeEach(() => void vi.useFakeTimers());
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] }));
   afterEach(() => void vi.useRealTimers());
   type Look = [ms: number, answer: object | number];
 
@@ -295,14 +295,15 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
     expect([isCmssyError(error, "TIMEOUT"), at]).toEqual([true, 12_000]);
   });
 
-  it.each<[string, Look[], number, number]>([
-    ["a look", [[100, pending], [60_000, held]], 12_000, 2],
-    ["a pause", [[9_000, pending], [100, held]], 5_000, 1],
-  ])("ends in time when the clock of the device is set back before %s that passes the limit", async (_name, looks, at, sent) => {
+  it.each<[string, Look[], number, number, number]>([
+    ["a look", [[100, pending], [60_000, held]], 12_000, 2, 15_000],
+    // At 9 s the next allowed look is at 19 s, beyond the 15 s budget.
+    ["a pause", [[9_000, pending], [100, held]], 5_000, 1, 9_000],
+  ])("ends in time when the clock of the device is set back before %s that passes the limit", async (_name, looks, at, sent, elapsed) => {
     const { asked, wait } = slowShop(looks);
     const hour = 3_600_000;
     const result = await wait({ maxWaitMs: 15_000 }, { at, run: () => vi.setSystemTime(Date.now() - hour) });
-    expect(result).toEqual({ status: "PENDING_RESERVATION", at: 15_000 - hour });
+    expect(result).toEqual({ status: "PENDING_RESERVATION", at: elapsed - hour });
     expect(asked).toHaveLength(sent);
   });
 
@@ -324,6 +325,25 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
     expect(await wait({ maxWaitMs: 15_000 })).toEqual({ status: "PENDING_RESERVATION", at: 15_000 });
     expect(asked.length).toBeGreaterThan(2);
     expect(Math.max(...asked)).toBeLessThan(15_000);
+  });
+
+  it("does not grant extra time after a late timer callback", async () => {
+    const chunk = 2 ** 31 - 1;
+    const { wait } = slowShop([[Infinity, held]]);
+    const start = Date.now();
+    let lag = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => Date.now() - start + lag);
+    try {
+      // The first timer wakes two seconds late, beyond the remaining second.
+      const result = await wait(
+        { maxWaitMs: chunk + 1_000 },
+        { at: chunk - 1, run: () => { lag = 2_000; } },
+        chunk + 3_000,
+      ) as { error: unknown; at: number };
+      expect([isCmssyError(result.error, "TIMEOUT"), result.at]).toEqual([true, chunk]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("keeps a limit that is longer than one timer can run", async () => {

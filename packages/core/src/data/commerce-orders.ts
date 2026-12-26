@@ -159,19 +159,20 @@ export function createOrders(runtime: DeliveryRuntime) {
       access: CmssyOrderAccess,
       { maxWaitMs = DEFAULT_WAIT_MS, onState, ...options }: CmssyOrderWaitOptions = {},
     ) {
-      const until = Date.now() + maxWaitMs;
+      const until = performance.now() + maxWaitMs;
       const limit = new AbortController();
       const stop = () =>
         limit.abort(new DOMException("maxWaitMs is over", "TimeoutError"));
       let timer: ReturnType<typeof setTimeout> | undefined;
       const arm = (left: number) => {
-        timer = setTimeout(
-          () => (left > MAX_TIMER_MS ? arm(left - MAX_TIMER_MS) : stop()),
-          Math.min(left, MAX_TIMER_MS),
-        );
+        if (!(left > 0)) return stop();
+        if (left === Infinity) return;
+        // A delayed callback must not extend the next chunk of the same budget.
+        timer = left > MAX_TIMER_MS
+          ? setTimeout(() => arm(until - performance.now()), MAX_TIMER_MS)
+          : setTimeout(stop, left);
       };
-      if (maxWaitMs > 0) arm(maxWaitMs);
-      else stop();
+      arm(maxWaitMs);
       const signal = options.signal
         ? AbortSignal.any([options.signal, limit.signal])
         : limit.signal;
@@ -195,7 +196,7 @@ export function createOrders(runtime: DeliveryRuntime) {
               (order.reservation?.pollAfterSeconds ?? 0) * 1000,
             );
           }
-          if (Date.now() + waitMs >= until) return order;
+          if (performance.now() + waitMs >= until) return order;
           await pause(waitMs, signal);
         }
       } finally {
