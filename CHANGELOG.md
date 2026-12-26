@@ -6,6 +6,20 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.5.1
+
+Nothing to do. No code change: the packages now say how long they are supported.
+
+- A new major comes out at most once every 6 months, and the previous one gets
+  critical fixes for 6 months after it. v19 gets them until 2027-06-21, and v21
+  is not released before that date.
+- A field, argument, input field or enum value of the Delivery API stays for at
+  least 6 months after it is marked `@deprecated`. The only exception is a
+  security hole.
+- Dates, and what counts as a critical fix:
+  [Versions and support](docs/reference/support.md).
+- `@cmssy/astro` and `@cmssy/remix` now have a README on npm.
+
 ## 20.5.0
 
 Nothing to do. Existing calls and commands behave as in 20.4.0.
