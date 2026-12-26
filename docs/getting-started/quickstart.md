@@ -16,10 +16,10 @@ Create a Next.js project with TypeScript and App Router.
 ```bash
 npx create-next-app@latest my-site --yes
 cd my-site
-npx @cmssy/cli@20.5.0 init --move-root
+npx @cmssy/cli@20.5.1 init --move-root
 npm install
-npx @cmssy/cli@20.5.0 link
-npx @cmssy/cli@20.5.0 doctor
+npx @cmssy/cli@20.5.1 link
+npx @cmssy/cli@20.5.1 doctor
 npm run dev
 ```
 
