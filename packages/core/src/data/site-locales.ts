@@ -20,9 +20,8 @@ interface SiteSettings {
 
 const cache = new Map<
   string,
-  { value: SiteSettings | null; expires: number; startedAs: number }
+  { value: SiteSettings | null; expires: number }
 >();
-let reads = 0;
 
 export function localesFromSiteConfig(
   siteConfig: {
@@ -38,6 +37,28 @@ export function localesFromSiteConfig(
   };
 }
 
+async function readSiteSettings(
+  config: CmssyClientConfig,
+  options?: GraphqlRequestOptions,
+): Promise<SiteSettings | null> {
+  try {
+    const data = await graphqlRequest(
+      config,
+      SITE_CONFIG_QUERY,
+      { workspaceSlug: config.workspaceSlug },
+      { ...options, public: true, retry: options?.retry ?? "build" },
+      "site config",
+    );
+    const siteConfig = data.public?.siteConfig ?? null;
+    return {
+      siteLocales: localesFromSiteConfig(siteConfig),
+      workspaceId: siteConfig?.workspaceId || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function loadSiteSettings(
   config: CmssyClientConfig,
   options?: GraphqlRequestOptions,
@@ -47,35 +68,20 @@ async function loadSiteSettings(
   if (cached && cached.expires > Date.now()) return cached.value;
   cache.delete(key);
 
-  const startedAs = ++reads;
-  let value: SiteSettings | null;
-  try {
-    const { commit } = beginWorkspaceIdLookup(config);
-    const data = await graphqlRequest(
-      config,
-      SITE_CONFIG_QUERY,
-      { workspaceSlug: config.workspaceSlug },
-      { ...options, public: true, retry: options?.retry ?? "build" },
-      "site config",
-    );
-    const siteConfig = data.public?.siteConfig ?? null;
-    if (siteConfig?.workspaceId) commit(siteConfig.workspaceId);
-    value = {
-      siteLocales: localesFromSiteConfig(siteConfig),
-      workspaceId: siteConfig?.workspaceId || undefined,
+  const { commit } = beginWorkspaceIdLookup(config);
+  const value = await readSiteSettings(config, options);
+  const newest = value?.workspaceId ? commit(value.workspaceId) : false;
+  const current = cache.get(key)?.value;
+  if (current && !newest) return current;
+  if (value?.workspaceId && !newest)
+    return {
+      ...value,
+      workspaceId: knownWorkspaceId(config) ?? value.workspaceId,
     };
-  } catch {
-    value = null;
-  }
-
-  const current = cache.get(key);
-  if (current?.value && (!value || current.startedAs > startedAs))
-    return current.value;
 
   if (cache.size >= MAX_ENTRIES) cache.clear();
   cache.set(key, {
     value,
-    startedAs,
     expires: Date.now() + (value ? TTL_MS : FAILURE_TTL_MS),
   });
   return value;

@@ -289,7 +289,7 @@ describe("resolveSiteSettings", () => {
     );
     const config = { apiUrl: "https://api.test", org: "acme", workspaceSlug };
     const read = () => resolveSiteSettings(config, { fetch, retry: false });
-    return { fetch, read, pending };
+    return { config, fetch, read, pending };
   }
 
   const found = (workspaceId: string) => ({
@@ -336,6 +336,59 @@ describe("resolveSiteSettings", () => {
 
     expect(await newer).toEqual(found("w-alive"));
     expect(await read()).toEqual(found("w-alive"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not store a late answer over a workspace a query found since", async () => {
+    const { config, fetch, read, pending } = answers("moved");
+    const older = read();
+    await createCmssyClient(config).resolveWorkspaceId({
+      fetch: settings({ workspaceId: "after-move" }),
+    });
+    pending[0]!("before-move");
+    expect((await older).workspaceId).toBe("after-move");
+
+    const next = read();
+    pending[1]!("after-move");
+    expect(await next).toEqual(found("after-move"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  async function evictAll(prefix: string) {
+    for (let i = 0; i < 64; i++)
+      await resolveSiteSettings(
+        { apiUrl: "https://api.test", org: "acme", workspaceSlug: `${prefix}-${i}` },
+        { fetch: settings({ workspaceId: `w-${i}` }) },
+      );
+  }
+
+  it("does not store a late answer after the newer one was evicted", async () => {
+    const { fetch, read, pending } = answers("evicted");
+    const older = read();
+    const newer = read();
+    pending[1]!("after-move");
+    await newer;
+    await evictAll("after-newer");
+    pending[0]!("before-move");
+    await older;
+
+    const next = read();
+    pending[2]!("after-move");
+    expect(await next).toEqual(found("after-move"));
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not store a late answer whose own turn was evicted", async () => {
+    const { fetch, read, pending } = answers("evicted-first");
+    const older = read();
+    await evictAll("before-newer");
+    const newer = read();
+    pending[1]!("after-move");
+    await newer;
+    pending[0]!("before-move");
+
+    expect(await older).toEqual(found("after-move"));
+    expect(await read()).toEqual(found("after-move"));
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 

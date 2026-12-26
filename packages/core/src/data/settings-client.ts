@@ -61,12 +61,12 @@ export function beginWorkspaceIdLookup(config: CmssyClientConfig) {
   return {
     slot,
     revision,
-    commit(id: string) {
+    commit(id: string): boolean {
       // Only successful lookups supersede previous requests.
-      if (!slot.value || revision > slot.value.revision) {
-        slot.value = { id, revision, expires: Date.now() + TTL_MS };
-        if (slot.pending && slot.pending.revision < revision) delete slot.pending;
-      }
+      if (slot.value && revision <= slot.value.revision) return false;
+      slot.value = { id, revision, expires: Date.now() + TTL_MS };
+      if (slot.pending && slot.pending.revision < revision) delete slot.pending;
+      return workspaceIdCache.get(key) === slot;
     },
   };
 }
