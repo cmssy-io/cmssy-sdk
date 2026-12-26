@@ -61,7 +61,7 @@ describe("checkout for a shop that can wait for stock", () => {
     });
   });
 
-  it("sends the old operation without the choice, so an older API still takes it", async () => {
+  it("asks for no reservation or payment state without the choice", async () => {
     const { calls, commerce } = shop({});
     const order = await commerce.cart.checkout({ customerEmail: "a@example.test" });
     expectTypeOf(order).not.toHaveProperty("reservation");

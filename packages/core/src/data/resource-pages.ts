@@ -105,7 +105,7 @@ async function readWindow(
     : await runtime.execute(PAGES_BY_TYPE_QUERY, { ...vars, offset }, request);
   return {
     rows: data.public.page.byType,
-    language: data.public.siteConfig?.defaultLanguage,
+    language: data.public.siteConfig?.defaultLanguage ?? "en",
   };
 }
 
@@ -218,8 +218,9 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       }),
     );
   }
-  async function list<K extends keyof T & string = never>(
+  async function windows<K extends keyof T & string>(
     options: PageOptions<T, K>,
+    walk: { language?: string },
   ): Promise<ListResult<PageItem<Fields<T, K>>>> {
     const request = bindList(runtime, options, "pages");
     const { parent, type, offset = 0, search, filter, after } = request;
@@ -290,12 +291,13 @@ export function createPages<T>(runtime: DeliveryRuntime) {
       );
       if (!Array.isArray(result?.items) || typeof result.hasMore !== "boolean")
         throw new CmssyError("INVALID_RESPONSE", "cmssy: invalid page list");
+      const fallback = (walk.language ??= language);
       const next =
         cursor && result.hasMore
           ? nextCursor(result.nextCursor ?? null, token)
           : null;
       const items = result.items.map((row) =>
-        pageItem<Fields<T, K>>(row, locale, language ?? "en"),
+        pageItem<Fields<T, K>>(row, locale, fallback),
       );
       return nextPage({ ...result, items, nextCursor: next }, async () => {
         if (next !== null) return read(0, next);
@@ -310,13 +312,20 @@ export function createPages<T>(runtime: DeliveryRuntime) {
     return read(offset, after);
   }
 
+  function list<K extends keyof T & string = never>(
+    options: PageOptions<T, K>,
+  ) {
+    return windows<K>(options, {});
+  }
+
   function all<K extends keyof T & string = never>(
     options: PageOptions<T, K> & IterationOptions,
   ) {
     const request = bindList(runtime, options, "pages");
+    const walk = {};
     return iterate(
       request,
-      list<K>,
+      (window: typeof request) => windows<K>(window, walk),
       request.pagination !== "cursor" && request.after === undefined,
     );
   }

@@ -119,7 +119,6 @@ function translationMode(mode?: RecordTranslations): TranslationVariables["trans
   return undefined;
 }
 
-// Keep legacy documents valid on servers without RecordTranslationMode.
 export const TRANSLATED_RECORDS_QUERY = typedOperation<
   ModelRecordsResult, Omit<ModelRecordsVariables, "workspaceId"> & TranslationVariables
 >(`query TranslatedRecords($modelSlug:String!, $filter:JSON, $sort:String, $locale:String, $populate:[String!], $previewSecret:String, $translations:RecordTranslationMode!, $limit:Int, $offset:Int, $after:String){

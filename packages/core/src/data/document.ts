@@ -16,7 +16,7 @@ export function typedOperation<Result, Variables>(
 }
 
 export function withoutWorkspaceId(text: string): string {
-  return text
+  const result = text
     .replace(
       /^[ \t]*\$workspaceId\s*:\s*(?:String|ID)!?,?[ \t]*\r?\n|\$workspaceId\s*:\s*(?:String|ID)!?\s*,[ \t]*/gm,
       "",
@@ -25,6 +25,11 @@ export function withoutWorkspaceId(text: string): string {
       /^[ \t]*workspaceId\s*:\s*\$workspaceId,?[ \t]*\r?\n|\bworkspaceId\s*:\s*\$workspaceId\s*,[ \t]*/gm,
       "",
     );
+  if (/\$workspaceId\b|\(\s*\)/.test(result))
+    throw new TypeError(
+      "cmssy: cannot take $workspaceId out of this document",
+    );
+  return result;
 }
 
 interface AstNode {

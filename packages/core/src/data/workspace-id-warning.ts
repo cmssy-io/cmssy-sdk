@@ -10,13 +10,17 @@ const sdkOperations = new Set([
   "PublicModelDefinitions",
 ]);
 
+const commentOrString = /"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|#.*/g;
+const declaration =
+  /\b(?:query|mutation|subscription)\b\s*([_A-Za-z]\w*)?\s*\([^)]*\$workspaceId\s*:/;
+
 const warned = new Set<string>();
 
 export function warnWorkspaceIdDeclared(document: string): void {
   if (!isDevelopment()) return;
-  const name = /\b(?:query|mutation|subscription)\s+([_A-Za-z]\w*)/.exec(
-    document.replace(/^[ \t]*#.*$/gm, ""),
-  )?.[1];
+  const declared = declaration.exec(document.replace(commentOrString, ""));
+  if (!declared) return;
+  const name = declared[1];
   if (name && sdkOperations.has(name)) return;
   const key = name ?? document;
   if (warned.has(key)) return;

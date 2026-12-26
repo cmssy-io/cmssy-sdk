@@ -184,6 +184,33 @@ describe("withoutWorkspaceId", () => {
     expect(withoutWorkspaceId(source)).toBe(source);
   });
 
+  it.each([
+    [
+      "the variable first and the argument last",
+      "query A($workspaceId: String!, $a: Int) { list(a: $a, workspaceId: $workspaceId) { id } }",
+    ],
+    [
+      "the variable last and the argument first",
+      "query A($a: Int, $workspaceId: String!) { list(workspaceId: $workspaceId, a: $a) { id } }",
+    ],
+    [
+      "the only variable, on its own line",
+      "query A(\n  $workspaceId: String!\n) { list(workspaceId: $workspaceId, a: 1) { id } }",
+    ],
+    [
+      "the only argument, on its own line",
+      "query A($workspaceId: String!, $a: Int) { list(\n  workspaceId: $workspaceId\n) { id } }",
+    ],
+    [
+      "the only variable, on one line",
+      "query A($workspaceId: String!) { list(workspaceId: $workspaceId) { id } }",
+    ],
+  ])("refuses a document it cannot rewrite: %s", (_shape, text) => {
+    expect(() => withoutWorkspaceId(text)).toThrow(
+      new TypeError("cmssy: cannot take $workspaceId out of this document"),
+    );
+  });
+
   it.each(DERIVED)(
     "%s as the v20 client sends it is the exported text less the declaration and the argument",
     (_name, source, derived, [declaration, argument]) => {

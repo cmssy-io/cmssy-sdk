@@ -188,10 +188,6 @@ export const COMMERCE_PENDING_CHECKOUT_MUTATION = typedOperation<
   }
 }`);
 
-function writeOptions(options?: RequestOptions): RequestOptions {
-  return { ...options, cache: "no-store", retry: false };
-}
-
 /**
  * The active cart belongs to the shopper's session, workspace and channel.
  * Supply a per-request fetch that carries the shopper's session and forwards
@@ -199,9 +195,17 @@ function writeOptions(options?: RequestOptions): RequestOptions {
  */
 export function createCart(runtime: DeliveryRuntime) {
   // GraphQL scope injection only applies to top-level variables. These three
-  // mutations carry their channel inside the input object.
-  function scope(): CartScope {
-    return { channel: runtime.config.channel?.trim() || undefined };
+  // mutations carry their channel inside the input object, and never the
+  // workspace: the delivery route names it.
+  function scope(): CartScope & { workspaceId: undefined } {
+    return {
+      channel: runtime.config.channel?.trim() || undefined,
+      workspaceId: undefined,
+    };
+  }
+
+  function writeOptions(options?: RequestOptions): RequestOptions {
+    return { ...runtime.bind(options), cache: "no-store", retry: false };
   }
 
   /**
@@ -221,20 +225,18 @@ export function createCart(runtime: DeliveryRuntime) {
     input: CmssyCheckoutInput | CmssyPendingCheckoutInput,
     options?: RequestOptions,
   ) {
-    const request = runtime.bind(options);
     const variables = { input: { ...input, ...scope() } };
-    // A server that does not know the new fields still takes the old operation.
     const result = await ("acceptsPendingReservation" in input &&
     input.acceptsPendingReservation === true
       ? runtime.execute(
           COMMERCE_PENDING_CHECKOUT_MUTATION,
           variables as { input: CartScope & CmssyPendingCheckoutInput },
-          writeOptions(request),
+          writeOptions(options),
         )
       : runtime.execute(
           COMMERCE_CHECKOUT_MUTATION,
           variables,
-          writeOptions(request),
+          writeOptions(options),
         ));
     return result.cart.checkout;
   }
@@ -265,11 +267,10 @@ export function createCart(runtime: DeliveryRuntime) {
     },
 
     async addItem(input: CmssyCartAddItem, options?: RequestOptions) {
-      const request = runtime.bind(options);
       const result = await runtime.execute(
         COMMERCE_CART_ADD_MUTATION,
         { input: { ...input, ...scope() } },
-        writeOptions(request),
+        writeOptions(options),
       );
       return result.cart.addItem;
     },
@@ -279,11 +280,10 @@ export function createCart(runtime: DeliveryRuntime) {
       patch: CmssyCartUpdateItem,
       options?: RequestOptions,
     ) {
-      const request = runtime.bind(options);
       const result = await runtime.execute(
         COMMERCE_CART_UPDATE_MUTATION,
         { input: { ...patch, itemId, ...scope() } },
-        writeOptions(request),
+        writeOptions(options),
       );
       return result.cart.updateItem;
     },

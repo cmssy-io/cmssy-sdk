@@ -44,10 +44,7 @@ type BranchVariables = Pick<
   include3: boolean;
 };
 type BranchResponse = {
-  public: {
-    siteConfig: { defaultLanguage: string } | null;
-    page: Record<string, PageRows>;
-  };
+  public: { page: Record<string, PageRows> };
 };
 
 function branchesDocument(cursor: boolean) {
@@ -56,7 +53,7 @@ function branchesDocument(cursor: boolean) {
     $include2:Boolean!, $include3:Boolean!, $pageType:String, $limit:Int!, $locale:String,
     $sortBy:PageSortBy, $includeDrafts:Boolean!, $previewSecret:String
   ) {
-    public { siteConfig { defaultLanguage } page {
+    public { page {
       ${[0, 1, 2, 3]
         .map(
           (i) => `${i ? `branch${i}: ` : ""}byType(
@@ -87,7 +84,7 @@ type ReadWindow = (
   cursor: boolean,
   offset: number,
   after?: string,
-) => Promise<{ rows: PageRows; language?: string }>;
+) => Promise<{ rows: PageRows; language: string }>;
 
 function paginationError(reason: string): never {
   throw new CmssyError("PAGINATION_ERROR", "cmssy: " + reason);
@@ -169,7 +166,6 @@ export async function pageTree<F>(
       },
       request,
     );
-    language ??= response.public.siteConfig?.defaultLanguage;
     return slugs.map(
       (_, i) => response.public.page[i ? "branch" + i : "byType"],
     );
@@ -256,7 +252,7 @@ export async function pageTree<F>(
           paths.add(route(row.fullSlug));
           const { displayName, seoTitle, seoDescription } = row;
           const node: PageTreeNode<F> = {
-            ...item(row, locale, language ?? "en"),
+            ...item(row, locale, language!),
             translations: { displayName, seoTitle, seoDescription },
             children: [],
           };

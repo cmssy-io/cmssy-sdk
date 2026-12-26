@@ -3,8 +3,12 @@ import {
   createClient,
   isCmssyError,
   typedOperation,
+  type Client,
   type FetchLike,
 } from "../index";
+import type { RequestOptions } from "../data/delivery-runtime";
+
+type Cart = Client["commerce"]["cart"];
 
 interface Models {
   article: {
@@ -221,12 +225,10 @@ describe("delivery client", () => {
     }
   });
 
-  it("a cart write makes no lookup on either transport", async () => {
-    const replacement = vi.fn();
+  it("a cart write is one request, with no lookup before it", async () => {
     const inputs: unknown[] = [];
     const original = vi.fn(async (_url: string, init: RequestInit) => {
       inputs.push(JSON.parse(String(init.body)).variables.input);
-      vi.stubGlobal("fetch", replacement);
       return Response.json({ data: { cart: { addItem: { id: "cart" } } } });
     });
     vi.stubGlobal("fetch", original);
@@ -236,13 +238,31 @@ describe("delivery client", () => {
       expect(result).toEqual({ id: "cart" });
       expect(inputs).toEqual([{ recordId: "p", quantity: 1 }]);
       expect(original).toHaveBeenCalledTimes(1);
-      expect(replacement).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("preserves inherited cancellation before a checkout request", async () => {
+  it.each<[string, (cart: Cart, options: RequestOptions) => Promise<unknown>]>([
+    ["addItem", (cart, o) => cart.addItem({ recordId: "p", quantity: 1 }, o)],
+    ["updateItem", (cart, o) => cart.updateItem("line", { quantity: 1 }, o)],
+    ["removeItem", (cart, o) => cart.removeItem("line", o)],
+    [
+      "checkout",
+      (cart, o) => cart.checkout({ customerEmail: "buyer@example.test" }, o),
+    ],
+    [
+      "checkout that may wait for stock",
+      (cart, o) =>
+        cart.checkout(
+          {
+            customerEmail: "buyer@example.test",
+            acceptsPendingReservation: true,
+          },
+          o,
+        ),
+    ],
+  ])("preserves inherited cancellation before %s", async (_name, write) => {
     const controller = new AbortController();
     controller.abort();
     class Options {
@@ -252,11 +272,46 @@ describe("delivery client", () => {
     }
     const fetch = vi.fn().mockRejectedValue(new Error("unexpected request"));
     const { cart } = createClient({ ...config, fetch }).commerce;
-    await expect(
-      cart.checkout({ customerEmail: "buyer@example.test" }, new Options()),
-    ).rejects.toBe(controller.signal.reason);
+    await expect(write(cart, new Options())).rejects.toBe(
+      controller.signal.reason,
+    );
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["retail", { channel: "retail" }],
+    [undefined, {}],
+  ])(
+    "sends neither a workspace nor a channel a cart input carries (client channel %s)",
+    async (channel, scope) => {
+      const inputs: unknown[] = [];
+      const fetch: FetchLike = async (_, init) => {
+        inputs.push(JSON.parse(init.body).variables.input);
+        const cart = { addItem: {}, updateItem: {}, checkout: {} };
+        return Response.json({ data: { cart } });
+      };
+      const { cart } = createClient({ ...config, channel, fetch }).commerce;
+      const carried = { workspaceId: "other", channel: "wholesale" };
+      const line = { ...carried, recordId: "p", quantity: 1 };
+      const patch = { ...carried, quantity: 2 };
+      const order = { ...carried, customerEmail: "buyer@example.test" };
+      const waiting = { ...order, acceptsPendingReservation: true as const };
+      await cart.addItem(line);
+      await cart.updateItem("line", patch);
+      await cart.checkout(order);
+      await cart.checkout(waiting);
+      expect(inputs).toEqual([
+        { recordId: "p", quantity: 1, ...scope },
+        { itemId: "line", quantity: 2, ...scope },
+        { customerEmail: "buyer@example.test", ...scope },
+        {
+          customerEmail: "buyer@example.test",
+          acceptsPendingReservation: true,
+          ...scope,
+        },
+      ]);
+    },
+  );
 
   it.each(["development", "production", "browser"])(
     "scopes the dev overlay to server page reads (%s)",
@@ -510,6 +565,40 @@ describe("delivery client", () => {
     expect(calls.map((c) => c.variables)).toEqual([{ workspaceSlug: "blog" }]);
     await cms.graphql.query(scoped, { workspaceId: "demo" });
     expect(calls.at(-1)?.variables).toEqual({ workspaceId: "demo" });
+    await cms.graphql.query(scoped, { workspaceId: null });
+    expect(calls.at(-1)?.variables).toEqual({ workspaceId: "demo" });
+  });
+  it.each([null, { workspaceId: null }])(
+    "refuses a caller's scoped document when the lookup answers %j",
+    async (siteConfig) => {
+      const fetch = vi.fn<FetchLike>(async () =>
+        Response.json({ data: { public: { siteConfig } } }),
+      );
+      await expect(
+        createClient({ ...config, fetch }).graphql.query(scoped),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        message: "cmssy: workspace unavailable",
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("looks the workspace up again after a minute", async () => {
+    vi.useFakeTimers();
+    try {
+      const { cms, calls } = fixture();
+      const lookups = () =>
+        calls.filter((c) => c.query.includes("siteConfig(")).length;
+      await cms.graphql.query(scoped);
+      vi.advanceTimersByTime(59_999);
+      await cms.graphql.query(scoped);
+      expect(lookups()).toBe(1);
+      vi.advanceTimersByTime(1);
+      await cms.graphql.query(scoped);
+      expect(lookups()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   describe("headers of a client and the clients derived from it", () => {
     const carried: Record<string, { session: string | null; trace: string }> =

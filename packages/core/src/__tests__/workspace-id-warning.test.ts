@@ -94,11 +94,61 @@ describe("a caller's document that declares $workspaceId, in development", () =>
     );
   });
 
-  it("is named by its operation, not by one in a comment line", async () => {
-    await createClient({ ...config, fetch }).graphql.query(commented);
-    expect(warnings().map((message) => message.split(" ")[1])).toEqual([
-      "Current",
-    ]);
+  it.each([
+    ["not by one in a comment line", commented, "Current"],
+    [
+      "not by a word in a comment behind it",
+      "query($workspaceId:String!){ # query for the sidebar\npublic{model{definitions(workspaceId:$workspaceId){slug}}}}",
+      "an anonymous operation",
+    ],
+    [
+      "past a string with a comment sign and a bracket",
+      'query Labelled($q:String="#1)",$workspaceId:String!){public{model{definitions(workspaceId:$workspaceId,search:$q){slug}}}}',
+      "Labelled",
+    ],
+    [
+      "past a block string with a quote and a comment sign",
+      'query Block($q:String="""one " # two""",$workspaceId:String!){a(workspaceId:$workspaceId,q:$q)}',
+      "Block",
+    ],
+    [
+      "when it is a subscription",
+      "subscription Watch($workspaceId:String!){a(workspaceId:$workspaceId)}",
+      "Watch",
+    ],
+    [
+      "with its digits and underscores",
+      named.replace("Posts", "_Posts_2_all"),
+      "_Posts_2_all",
+    ],
+    [
+      "behind a fragment",
+      "fragment F on M{slug}query Behind($workspaceId:String!){public{model{definitions(workspaceId:$workspaceId){...F}}}}",
+      "Behind",
+    ],
+    [
+      "not by one beside it that does not declare the variable",
+      "query Plain{a}query Second(\n  $limit:Int\n  $workspaceId:String!\n){b(workspaceId:$workspaceId,limit:$limit)}",
+      "Second",
+    ],
+  ])("is named by its operation, %s", (_case, text, name) => {
+    warnWorkspaceIdDeclared(text);
+    expect(warnings().map((message) => message.split(" declares ")[0])).toEqual(
+      ["cmssy: " + name],
+    );
+  });
+
+  it("is named once for two texts of one operation", () => {
+    warnWorkspaceIdDeclared(named);
+    warnWorkspaceIdDeclared(named + " ");
+    expect(warnings()).toHaveLength(1);
+  });
+
+  it("is not named once the variable is only in a comment", () => {
+    warnWorkspaceIdDeclared(
+      "# $workspaceId: gone\nquery Clean($limit:Int # $workspaceId: String!\n){a(limit:$limit)}",
+    );
+    expect(warnings()).toEqual([]);
   });
 
   it("stays silent for a document that does not declare it and for the SDK's own reads", async () => {
