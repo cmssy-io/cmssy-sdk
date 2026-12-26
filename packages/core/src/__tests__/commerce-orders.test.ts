@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "v
 import {
   createClient,
   isCmssyError,
+  type CmssyCheckoutInput,
   type CmssyPlacedOrder,
   type FetchLike,
 } from "../index";
@@ -34,6 +35,7 @@ function shop(...answers: (object | Response)[]) {
     const name = getOperationAST(parse(query))!.name!.value;
     calls.push({ name, query, variables, cache: (init as { cache?: string }).cache });
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
+    if (answer instanceof Error) throw answer;
     if (answer instanceof Response) return answer;
     const order = { id: "o1", ...answer };
     return Response.json({
@@ -47,6 +49,26 @@ function shop(...answers: (object | Response)[]) {
 }
 
 describe("checkout for a shop that can wait for stock", () => {
+  it.each([false, true])("preserves a purchase key on explicit retry (pending=%s)", async (pendingStock) => {
+    const { calls, commerce } = shop(new TypeError("response lost"), {
+      ...(pendingStock ? pending : native),
+      accessToken: access.accessToken,
+    });
+    const input: CmssyCheckoutInput = {
+      customerEmail: "a@example.test",
+      expectedTotal: 1250,
+      idempotencyKey: "31d4d722-6294-402e-a11e-a1dbdde52001",
+    };
+    const submit = () => pendingStock
+      ? commerce.cart.checkout({ ...input, acceptsPendingReservation: true })
+      : commerce.cart.checkout(input);
+    await expect(submit()).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+    expect(calls).toHaveLength(1);
+    expect((await submit()).accessToken).toBe(access.accessToken);
+    const expected = pendingStock ? { ...input, acceptsPendingReservation: true } : input;
+    expect(calls.map(call => call.variables)).toEqual([{ input: expected }, { input: expected }]);
+  });
+
   it("returns the waiting order at once and asks for its state only when the shop agreed", async () => {
     const { calls, commerce } = shop(pending);
     const order = await commerce.cart.checkout({

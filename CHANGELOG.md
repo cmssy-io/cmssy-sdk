@@ -6,6 +6,12 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## Unreleased
+
+- Optional `cart.checkout({ customerEmail, idempotencyKey })` lets you retry a
+  lost response with the same input on servers supporting the new field.
+  Existing calls are unchanged. The SDK never retries checkout automatically.
+
 ## 20.4.0
 
 Nothing to do on `api.cmssy.io`. The exported documents and their types,
