@@ -19,11 +19,7 @@ export {
   clearWorkspaceIdCache,
 } from "./data/settings-client";
 export { collectFormIds, resolveForms } from "./data/resolve-forms";
-export {
-  resolveSiteLocales,
-  resolveSiteSettings,
-  splitLocaleFromPath,
-} from "./data/site-locales";
+export { resolveSiteLocales, splitLocaleFromPath } from "./data/site-locales";
 export type { CmssySiteLocales } from "./data/site-locales";
 export { localizeHref } from "./data/localize-href";
 export {

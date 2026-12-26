@@ -26,8 +26,7 @@ its organization**.
 > other code changes are needed - the fetch helpers build the path for you.
 
 The org-scoped route identifies the workspace, so a request needs no
-`workspaceId`. Since 20.9.0 no read of the SDK sends one or looks it up, and a
-custom document can leave the variable and its argument out. Resource
+`workspaceId`. Since 20.9.0 no read of the SDK sends one, and a custom document can leave the variable and its argument out. Resource
 methods supply the variables they need. For custom documents, pass
 `workspaceSlug` when the query declares it. `cms.graphql.query` still resolves a
 declared `$workspaceId`, at the cost of one more request, and sets the matching

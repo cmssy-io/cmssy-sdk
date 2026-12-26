@@ -10,7 +10,7 @@ import {
   type CmssyFormDefinition,
   type CmssyPageData,
 } from "@cmssy/react";
-import { mintCmssyEditToken } from "@cmssy/core";
+import { createCmssyClient, mintCmssyEditToken } from "@cmssy/core";
 import type { EditBridgeConfig } from "@cmssy/react/client";
 import { CmssyLocaleProvider } from "@cmssy/react/internal";
 import {
@@ -20,7 +20,7 @@ import {
 import {
   fetchPage,
   resolveForms,
-  resolveSiteSettings,
+  resolveSiteLocales,
   splitLocaleFromPath,
   isDevelopment,
   toCspOrigin,
@@ -127,6 +127,7 @@ function buildCmssyPageRenderer(
     channel: config.channel,
     apiToken: config.apiToken,
   };
+  const client = createCmssyClient(clientConfig);
   const retryOptions = { retry: options?.retry ?? nextRetryMode() };
   const cachedFetch = options?.cache
     ? cmssyCachedFetch(options.cache)
@@ -162,10 +163,7 @@ function buildCmssyPageRenderer(
         ? { ...retryOptions, fetch: cachedFetch }
         : retryOptions;
 
-    const { siteLocales, workspaceId } = await resolveSiteSettings(
-      clientConfig,
-      requestOptions,
-    );
+    const siteLocales = await resolveSiteLocales(clientConfig, requestOptions);
     const { defaultLocale, locales: enabledLocales } = siteLocales;
 
     const split = splitLocaleFromPath(path, siteLocales);
@@ -264,9 +262,15 @@ function buildCmssyPageRenderer(
 
     const auth: CmssyBlockAuthContext | undefined = undefined;
 
-    const workspace: CmssyBlockWorkspace | undefined = workspaceId
-      ? { id: workspaceId, slug: config.workspaceSlug }
-      : undefined;
+    let workspace: CmssyBlockWorkspace | undefined;
+    try {
+      workspace = {
+        id: await client.resolveWorkspaceId(requestOptions),
+        slug: config.workspaceSlug,
+      };
+    } catch {
+      workspace = undefined;
+    }
 
     return (
       <CmssyLocaleProvider value={localeContext}>

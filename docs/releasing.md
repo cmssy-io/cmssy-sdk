@@ -67,6 +67,10 @@ Every `@deprecated` tag ends with the major it is removed in: `Removed in v21.`
 The same test fails on a tag without one. Something that must leave but has no
 tag, such as a variable in an exported document, goes into `GONE_IN`.
 
+For v21, one use of the lookup is left on purpose: `createCmssyPage` fills
+`context.workspace.id` from it. Take the id from the site config the page
+already reads.
+
 ## Release a critical fix for the previous major
 
 The release service publishes `main` under `latest`, so it cannot do this. Work
