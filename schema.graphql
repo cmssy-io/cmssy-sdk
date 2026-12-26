@@ -3078,6 +3078,16 @@ type ExternalOrderPayment {
   captureBlock: OrderPaymentBlock
 
   """
+  The ERP refused the reservation but the original promotion use could not be released. Verify its identity and counter before retrying.
+  """
+  discountReturnPending: Boolean!
+
+  """
+  The order no longer holds a promotion use. Review money already collected before retrying the reservation.
+  """
+  discountReturned: Boolean!
+
+  """
   True when the shop holds money for units this order will not get. Refund it, or reserve the units again.
   """
   needsRefund: Boolean!
@@ -4270,7 +4280,7 @@ type MediaUsageResponse {
 type MemberAuthConfig {
   afterLoginUrl: String!
   afterLogoutUrl: String!
-  allowRegistration: Boolean! @deprecated(reason: "Never enforced: siteMember.register ignores it. Close sign-up on the accounts model instead - ModelAuthConfig.registration = closed.")
+  allowRegistration: Boolean! @deprecated(reason: "Never enforced: siteMember.register ignores it. Close sign-up on the accounts model instead - ModelAuthConfig.registration = closed. Removed on or after 2027-08-01.")
   enabled: Boolean!
   loginButtonLabel: JSON!
   loginUrl: String!
@@ -5578,7 +5588,7 @@ type OrderMutations {
   requestShipmentLabel(input: RequestShipmentLabelInput!): Order!
 
   """
-  Ask the external system for the units again after it refused them or the deadline passed. Refused while the previous attempt can still hold units.
+  Ask the external system for the units again after it refused them or the deadline passed. Refused while the previous attempt can still hold units. A returned discount must be available on its original terms. The price never changes.
   """
   reserveAgain(
     orderId: ID!
@@ -5958,6 +5968,16 @@ type OrderReturn {
   receivedAt: DateTime
 
   """
+  The remaining payment covers less than the outstanding value of these units.
+  """
+  refundLimitedByPayment: Boolean!
+
+  """
+  The imported discount could not be attributed safely. Supply a verified amount.
+  """
+  refundRequiresAmount: Boolean!
+
+  """
   Minor units of the order's currency - payments and refunds carry no currency of their own.
   """
   refundedAmount: Int!
@@ -5966,7 +5986,7 @@ type OrderReturn {
   status: OrderReturnStatus!
 
   """
-  What refundReturn records when no amount is sent; 0 once the return can no longer be refunded.
+  Default refund in minor units. Zero when no amount is due or manual verification is required.
   """
   suggestedRefund: Int!
   trackingNumber: String
@@ -8434,7 +8454,7 @@ type PublicPageQueries {
     The workspace to serve. On the delivery route, POST /public/<org>/<workspace>/graphql, leave it out: the path names the workspace, and a slug sent there does not change it. On /graphql the workspace of the request is addressed (the site member's, else the x-workspace-id header's, else the token's or user's own), and the slug is read only when the request has none; a request with neither is refused.
     """
     workspaceSlug: String
-  ): [PublicPage!]! @deprecated(reason: "Use listPage and follow nextCursor while hasMore is true.")
+  ): [PublicPage!]! @deprecated(reason: "Use listPage and follow nextCursor while hasMore is true. Removed on or after 2027-08-01.")
 
   """
   Published pages by creation time then ID, stable across editor reordering.
@@ -9230,7 +9250,7 @@ input RefundOrderInput {
 
 input RefundReturnInput {
   """
-  Defaults to what the returned units cost: their share of the order's discount taken off and any separately charged tax added, less what this return already refunded, capped at what is left refundable on the order.
+  Defaults to what the returned units cost: their original line discount or allocated order discount taken off and any separately charged tax added, less what this return already refunded, capped at what is left refundable on the order. Required when refundRequiresAmount is true.
   """
   amount: Int
   note: String
