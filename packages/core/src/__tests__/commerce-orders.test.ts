@@ -189,6 +189,7 @@ describe("following an order", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     leave.abort(new Error("left"));
     expect(((await work) as Error).message).toBe("left");
+    expect(vi.getTimerCount(), "the pause that ended early must not keep its timer").toBe(0);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(1);
   });
@@ -223,13 +224,17 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
       });
     };
     const { commerce } = createClient({ org: "acme", workspaceSlug: "shop", fetch, retry });
-    const wait = async (options: CmssyOrderWaitOptions, act?: { at: number; run: () => void }) => {
+    const wait = async (
+      options: CmssyOrderWaitOptions,
+      act?: { at: number; run: () => void },
+      watchMs = 120_000,
+    ) => {
       const result = commerce.orders.waitForStock(access, options).then(
         (order) => ({ status: order.reservation?.status, at: Date.now() - started }),
         (error: unknown) => ({ error, at: Date.now() - started }),
       );
       if (act) setTimeout(act.run, act.at);
-      await vi.advanceTimersByTimeAsync(120_000);
+      await vi.advanceTimersByTimeAsync(watchMs);
       expect(vi.getTimerCount(), "a timer that stays behind keeps a Node process alive").toBe(0);
       return result;
     };
@@ -271,6 +276,15 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
     expect(signals.some((signal) => signal?.aborted)).toBe(false);
   });
 
+  it("ends at once when the caller leaves while a state is shown", async () => {
+    const { asked, wait } = slowShop([[100, pending], [0, held]]);
+    const caller = new AbortController();
+    const left = new Error("left");
+    const result = await wait({ signal: caller.signal, onState: () => caller.abort(left) });
+    expect(result).toEqual({ error: left, at: 100 });
+    expect(asked).toHaveLength(1);
+  });
+
   it("does not take a timeout of the caller for its own limit", async () => {
     const { wait } = slowShop([[100, pending], [60_000, held]]);
     const caller = new AbortController();
@@ -281,12 +295,21 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
     expect([isCmssyError(error, "TIMEOUT"), at]).toEqual([true, 12_000]);
   });
 
-  it("ends in time when the clock of the device is set back", async () => {
-    const { asked, wait } = slowShop([[100, pending], [60_000, held]]);
+  it.each<[string, Look[], number, number]>([
+    ["a look", [[100, pending], [60_000, held]], 12_000, 2],
+    ["a pause", [[9_000, pending], [100, held]], 5_000, 1],
+  ])("ends in time when the clock of the device is set back before %s that passes the limit", async (_name, looks, at, sent) => {
+    const { asked, wait } = slowShop(looks);
     const hour = 3_600_000;
-    const result = await wait({ maxWaitMs: 15_000 }, { at: 12_000, run: () => vi.setSystemTime(Date.now() - hour) });
+    const result = await wait({ maxWaitMs: 15_000 }, { at, run: () => vi.setSystemTime(Date.now() - hour) });
     expect(result).toEqual({ status: "PENDING_RESERVATION", at: 15_000 - hour });
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(sent);
+  });
+
+  it.each([0, -1])("sends nothing when there is no time at all (%s)", async (maxWaitMs) => {
+    const { asked, wait } = slowShop([[0, held]]);
+    const { error, at } = await wait({ maxWaitMs }) as { error: unknown; at: number };
+    expect([isCmssyError(error, "TIMEOUT"), at, asked]).toEqual([true, 0, []]);
   });
 
   it("starts no look at the limit itself", async () => {
@@ -303,9 +326,11 @@ describe("the time limit of a wait covers the requests (CMS-2683)", () => {
     expect(Math.max(...asked)).toBeLessThan(15_000);
   });
 
-  it("looks as long as it takes without a limit", async () => {
-    const { wait } = slowShop([[100, pending], [100, pending], [100, pending], [100, pending], [100, held]]);
-    expect(await wait({ maxWaitMs: Infinity })).toEqual({ status: "HELD", at: 40_500 });
+  it("looks as long as it takes without a limit, also longer than one timer can run", async () => {
+    const day = 86_400_000;
+    const tomorrow = { ...pending, reservation: { ...pending.reservation, pollAfterSeconds: day / 1000 } };
+    const { wait } = slowShop([...Array.from({ length: 26 }, (): Look => [100, tomorrow]), [100, held]]);
+    expect(await wait({ maxWaitMs: Infinity }, undefined, 30 * day)).toEqual({ status: "HELD", at: 26 * day + 2_700 });
   });
 });
 

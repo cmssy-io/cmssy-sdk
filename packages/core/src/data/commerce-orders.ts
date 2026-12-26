@@ -94,21 +94,20 @@ export const COMMERCE_ORDER_BY_TOKEN_QUERY = typedOperation<
 }`);
 
 const DEFAULT_WAIT_MS = 30_000;
-// A longer delay makes setTimeout fire at once.
+// setTimeout fires at once when the delay is longer than this, 24.8 days.
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-function pause(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const stop = () => {
+// An abort ends it early. The next look sends nothing then and settles the wait.
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
       clearTimeout(timer);
-      reject(signal!.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", stop);
+      signal.removeEventListener("abort", done);
       resolve();
-    }, ms);
-    signal?.addEventListener("abort", stop, { once: true });
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+    if (signal.aborted) done();
   });
 }
 
@@ -162,10 +161,11 @@ export function createOrders(runtime: DeliveryRuntime) {
     ) {
       const until = Date.now() + maxWaitMs;
       const limit = new AbortController();
-      const timer = setTimeout(
-        () => limit.abort(new DOMException("maxWaitMs is over", "TimeoutError")),
-        Math.min(maxWaitMs, MAX_TIMER_MS),
-      );
+      const stop = () =>
+        limit.abort(new DOMException("maxWaitMs is over", "TimeoutError"));
+      const timer =
+        maxWaitMs <= MAX_TIMER_MS ? setTimeout(stop, maxWaitMs) : undefined;
+      if (maxWaitMs <= 0) stop();
       const signal = options.signal
         ? AbortSignal.any([options.signal, limit.signal])
         : limit.signal;
@@ -190,7 +190,7 @@ export function createOrders(runtime: DeliveryRuntime) {
             );
           }
           if (Date.now() + waitMs >= until) return order;
-          await pause(waitMs, options.signal);
+          await pause(waitMs, signal);
         }
       } finally {
         clearTimeout(timer);
