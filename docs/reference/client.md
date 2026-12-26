@@ -371,8 +371,9 @@ export async function pageId(slug: string) {
 
 `graphql.query` and `graphql.mutate` accept generated typed documents too.
 A document needs no `$workspaceId`: the route names the workspace. The client
-still fills a declared one and, in development, warns once per operation that
-it can be removed. Supply other operation variables
+still fills a declared one, at the cost of a request that looks the id up. In
+development it warns once per operation that the variable can be removed, except
+for the operations the SDK ships. Supply other operation variables
 such as `workspaceSlug`, `locale` and `previewSecret` explicitly. Reads default
 to interactive retries. Use `retry: "build"` for prerendering, `retry: false`
 for a single attempt, or pass `signal` and `timeout` in milliseconds. Use

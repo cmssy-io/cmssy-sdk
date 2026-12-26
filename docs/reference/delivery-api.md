@@ -29,8 +29,9 @@ The org-scoped route identifies the workspace, so a request needs no
 and a custom document can leave the variable and its argument out. Resource
 methods supply the variables they need. For custom documents, pass
 `workspaceSlug` when the query declares it. `cms.graphql.query` still resolves a
-declared `$workspaceId` and sets the matching `x-workspace-id` header, and in
-development warns once per operation that declares it. The lower-level
+declared `$workspaceId` and sets the matching `x-workspace-id` header. In
+development it warns once per operation that declares it, except for the
+operations the SDK exports or `cmssy types` writes. The lower-level
 `createCmssyClient` does the same through `queryScoped`.
 
 A storefront can set `channel` on the client for operations that declare
@@ -114,7 +115,6 @@ raw translation maps.
 
 ```graphql
 query PublicModelRecords(
-  $workspaceId: String!
   $modelSlug: String!
   $filter: JSON
   $sort: String
@@ -125,7 +125,6 @@ query PublicModelRecords(
   public {
     model {
       records(
-        workspaceId: $workspaceId
         modelSlug: $modelSlug
         filter: $filter
         sort: $sort
@@ -181,7 +180,6 @@ promises the shape across a minor.
 
 ```graphql
 query PublicPagesByType(
-  $workspaceId: String!
   $parentSlug: String
   $search: String
   $limit: Int
@@ -191,7 +189,6 @@ query PublicPagesByType(
   public {
     page {
       byType(
-        workspaceId: $workspaceId
         parentSlug: $parentSlug
         search: $search
         limit: $limit

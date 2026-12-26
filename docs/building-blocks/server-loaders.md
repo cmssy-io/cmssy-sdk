@@ -196,15 +196,14 @@ import { typedOperation } from "@cmssy/core";
 
 export const PUBLIC_PAGES_QUERY = typedOperation<
   { public: { page: { byType: { items: unknown[]; hasMore: boolean } } } },
-  { workspaceId: string; parentSlug?: string | null; limit?: number | null }
+  { parentSlug?: string | null; limit?: number | null }
 >(`query PublicPagesByType(
-  $workspaceId: String!
   $parentSlug: String
   $limit: Int
 ) {
   public {
     page {
-      byType(workspaceId: $workspaceId, parentSlug: $parentSlug, limit: $limit) {
+      byType(parentSlug: $parentSlug, limit: $limit) {
         items { id slug fullSlug publishedAt }
         hasMore
       }
@@ -213,10 +212,10 @@ export const PUBLIC_PAGES_QUERY = typedOperation<
 }`);
 ```
 
-`$workspaceId` is no longer needed: the delivery route names the workspace, so
-a new document can leave out the variable and the `workspaceId` argument. A
-document that still declares it keeps working - the client fills it, you never
-pass it - and in development the client warns once per operation.
+The document declares no `$workspaceId`: the delivery route names the workspace.
+An older document that declares it keeps working - the client looks the id up and
+fills it, you never pass it - and in development the client warns once per
+operation that the variable can be removed.
 
 Without `typedOperation` the call still works - a plain string infers nothing, so you supply
 your own generic as before - but a renamed variable is then a 400 at runtime
