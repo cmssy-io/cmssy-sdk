@@ -1,6 +1,6 @@
 {
   "name": "@cmssy/next",
-  "version": "20.9.0",
+  "version": "20.10.0",
   "engines": {
     "node": ">=20"
   },
@@ -66,6 +66,16 @@
         "default": "./dist/client.cjs"
       }
     },
+    "./image-loader": {
+      "import": {
+        "types": "./dist/image-loader.d.ts",
+        "default": "./dist/image-loader.js"
+      },
+      "require": {
+        "types": "./dist/image-loader.d.cts",
+        "default": "./dist/image-loader.cjs"
+      }
+    },
     "./testing": {
       "import": {
         "types": "./dist/testing.d.ts",
@@ -89,7 +99,7 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@cmssy/react": "^20.9.0",
+    "@cmssy/react": "^20.10.0",
     "next": ">=15",
     "react": "^18.2.0 || ^19.0.0",
     "react-dom": "^18.2.0 || ^19.0.0"

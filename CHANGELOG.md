@@ -6,6 +6,12 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.10.0
+
+No migration required. Next.js sites can opt into `@cmssy/next/image-loader`
+to serve responsive images directly from the cmssy CDN. See the
+[Next.js setup](packages/next/README.md#responsive-images).
+
 ## 20.9.0
 
 Nothing to do. Records, relations and forms you read outside a page take one

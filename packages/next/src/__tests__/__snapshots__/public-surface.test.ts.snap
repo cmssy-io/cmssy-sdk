@@ -6,6 +6,13 @@ exports[`@cmssy/next public surface > exports exactly these names from /client 1
 ]
 `;
 
+exports[`@cmssy/next public surface > exports exactly these names from /image-loader 1`] = `
+[
+  "canResizeImage",
+  "default",
+]
+`;
+
 exports[`@cmssy/next public surface > exports exactly these names from /middleware 1`] = `
 [
   "CMSSY_EDIT_HEADER",
@@ -66,6 +73,7 @@ exports[`@cmssy/next public surface > publishes exactly these subpaths 1`] = `
 [
   ".",
   "./client",
+  "./image-loader",
   "./middleware",
   "./server",
   "./testing",

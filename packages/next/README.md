@@ -6,7 +6,7 @@ components, with live edit-mode preview built in. Pairs with
 [`@cmssy/react`](https://www.npmjs.com/package/@cmssy/react) for blocks and `@cmssy/core` for delivery.
 
 ```bash
-pnpm add @cmssy/core@20.9.0 @cmssy/next@20.9.0 @cmssy/react@20.9.0
+pnpm add @cmssy/core@20.10.0 @cmssy/next@20.10.0 @cmssy/react@20.10.0
 ```
 
 [`createSite` from `@cmssy/next/server`](https://github.com/cmssy-io/cmssy-sdk/blob/main/docs/reference/client.md#use-a-site-adapter)
@@ -166,3 +166,23 @@ for at least 6 months after it is marked `@deprecated`. Dates and details:
 ## License
 
 MIT
+
+## Responsive images
+
+To serve responsive cmssy images directly from the CDN, set
+`images: { loader: "custom", loaderFile: "./lib/image-loader.ts" }` in
+`next.config.mjs`. Create the local entry point below.
+
+```ts
+// lib/image-loader.ts
+"use client";
+
+export { default } from "@cmssy/next/image-loader";
+```
+
+This changes the loader for every `next/image` in the app. Only plain PNG,
+JPEG, WebP and AVIF URLs on `https://assets.cmssy.io/` are resized.
+Other URLs pass through unchanged, including local files, GIFs, SVGs,
+URLs with query strings and existing CDN transformations. For mixed sources
+import `{ canResizeImage }` from `@cmssy/next/image-loader` and pass
+`unoptimized={!canResizeImage(src)}` to skip redundant candidates.

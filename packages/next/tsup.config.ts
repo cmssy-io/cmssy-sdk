@@ -6,6 +6,7 @@ const CLIENT_OUTPUTS = ["dist/client.js", "dist/client.cjs"];
 export default defineConfig({
   entry: [
     "src/index.ts",
+    "src/image-loader.ts",
     "src/server.ts",
     "src/middleware.ts",
     "src/testing.ts",
