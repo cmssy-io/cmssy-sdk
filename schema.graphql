@@ -3439,6 +3439,11 @@ type Integration {
   ownerId: String
   revision: Int!
   scopes: [String!]!
+
+  """
+  Last 10 connector reports per area, newest first. Times are receipt times. No report means unknown.
+  """
+  syncReports: [IntegrationSyncReport!]!
   tokens: [IntegrationToken!]!
 
   """
@@ -3458,6 +3463,11 @@ type IntegrationChange {
 type IntegrationMutations {
   create(name: String!, scopes: [String!]!): Integration!
   issueToken(currentPassword: String, id: ID!, mfaCode: String, name: String, replaceId: ID, revision: Int!, scopes: [String!]): IntegrationTokenResult!
+
+  """
+  Append the result of a sync run for the calling integration. Requires sync:report. Count is the number of items processed. Send no credentials or customer data.
+  """
+  reportSync(area: IntegrationSyncArea!, count: Int!, result: IntegrationSyncResult!): Boolean!
   revokeToken(id: ID!, revision: Int!, tokenId: ID!): Integration!
   update(enabled: Boolean, id: ID!, name: String, ownerId: ID, revision: Int!, scopes: [String!]): Integration!
 }
@@ -3494,6 +3504,35 @@ type IntegrationQueries {
   get(id: ID!): Integration
   list: [Integration!]!
   options: IntegrationOptions!
+}
+
+enum IntegrationSyncArea {
+  CUSTOMERS
+  INVENTORY
+  ORDERS
+  OTHER
+  PAYMENTS
+  PRODUCTS
+  REFUNDS
+  SHIPMENTS
+}
+
+type IntegrationSyncReport {
+  area: IntegrationSyncArea!
+  at: DateTime!
+  count: Int!
+  result: IntegrationSyncResult!
+}
+
+enum IntegrationSyncResult {
+  AUTH_FAILED
+  FAILED
+  INVALID_DATA
+  PENDING
+  RATE_LIMITED
+  REVIEW
+  SUCCESS
+  UNAVAILABLE
 }
 
 type IntegrationToken {
@@ -4105,6 +4144,7 @@ type MediaAsset {
   id: String!
   mimeType: String!
   pathname: String!
+  publicRemovalPending: Boolean
   size: Int!
   tags: [String!]!
   type: String!
@@ -4176,7 +4216,7 @@ type MediaMutations {
     size: Int!
 
     """
-    Sign a temporary private key. Registration copies the file to a separate public key.
+    Sign a temporary private key. Registration copies to the requested visibility. Documents default to private, other media to public.
     """
     staged: Boolean
     visibility: String
@@ -4963,6 +5003,7 @@ input OAuthLoginInput {
   mfaCode: String
   name: String
   provider: String!
+  signupAcceptance: SignupAcceptanceInput
 }
 
 enum OAuthOrganizationRole {
@@ -10217,6 +10258,12 @@ input ShippingMethodInput {
   taxRateId: String
 }
 
+input SignupAcceptanceInput {
+  age16Confirmed: Boolean!
+  locale: String!
+  termsVersion: String!
+}
+
 input SignupAttributionInput {
   distinctId: String
   utmCampaign: String
@@ -10233,6 +10280,7 @@ input SignupInput {
   locale: String
   marketingConsent: Boolean
   password: String!
+  signupAcceptance: SignupAcceptanceInput
   username: String
   website: String
 }
@@ -10705,6 +10753,7 @@ type TrashedMediaAsset {
   id: String!
   isPurging: Boolean!
   mimeType: String!
+  publicRemovalPending: Boolean
   size: Int!
   type: String!
   url: String!
@@ -11196,6 +11245,7 @@ type User {
   isVerified: Boolean!
   joinedAt: DateTime
   lastLoginAt: DateTime
+  maintenanceEmails: Boolean
 
   """
   Whether the account agreed to receive the cmssy newsletter. Only on the signed-in account itself; null for anyone else.
@@ -11214,6 +11264,7 @@ type User {
   """
   proofNeedsPassword: Boolean
   updatedAt: DateTime!
+  usageWarningEmails: Boolean
   username: String
 
   """
@@ -11300,7 +11351,8 @@ type ViewerMutations {
   """
   requestEmailChange(currentPassword: String, mfaCode: String, newEmail: String!): UserAuthResponse!
   resendVerificationEmail: UserAuthResponse!
-  setMarketingConsent(granted: Boolean!): User!
+  setMarketingConsent(granted: Boolean!, locale: String): User!
+  setServiceEmails(maintenanceEmails: Boolean, usageWarningEmails: Boolean): User!
 
   """End every session of this account, on every device."""
   signOutEverywhere(revokeApiTokens: Boolean = false): Boolean!
