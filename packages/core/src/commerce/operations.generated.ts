@@ -2,6 +2,21 @@
 type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
 /** Internal type. DO NOT USE DIRECTLY. */
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
+export type AnnounceListingCapabilitiesInput = {
+  accountId: string;
+  assignmentRevision: number;
+  /** Version 1. */
+  contractVersion: number;
+  /** Current declarationRevision, zero before the first announcement. */
+  expectedRevision: number;
+  /** Replace the complete declaration. Empty withdraws every operation. PUBLISH requires END for each kind. */
+  operations: Array<ListingCapabilityInput>;
+  /** Opt in to version 2 for publishing with a gross unit price or changing an offer price. */
+  priceContractVersion?: number | null | undefined;
+  /** Opt in to version 3 for changing an offer quantity. Requires UPDATE_STOCK and a conditional write on the channel. */
+  stockContractVersion?: number | null | undefined;
+};
+
 export type ChangeAction =
   | 'CREATED'
   | 'DELETED'
@@ -90,6 +105,64 @@ export type InventoryReservationStatus =
   | 'EXPIRED'
   | 'HELD'
   | 'RELEASED';
+
+export type ListingCapabilityInput = {
+  /** SIMPLE, VARIANT */
+  kinds: Array<string>;
+  /** PUBLISH, UPDATE_CONTENT, UPDATE_PRICE, UPDATE_STOCK, PAUSE, RESUME, END, IMPORT */
+  operation: string;
+};
+
+export type ListingCapabilityStatus =
+  | 'DISABLED'
+  | 'MISSING'
+  | 'READY'
+  | 'WITHDRAWN';
+
+export type ListingImportOfferInput = {
+  externalOfferId: string;
+  /** Opaque version that changes when the offer changes. */
+  fingerprint: string;
+  namespace: string;
+  price?: ListingImportPriceInput | null | undefined;
+  sku?: string | null | undefined;
+  /** ACTIVE or PAUSED. */
+  state: string;
+};
+
+/** Anonymous gross price of one unit as the marketplace shows it. An observation, never a request to change a price. */
+export type ListingImportPriceInput = {
+  /** Positive integer in minor units. */
+  amountMinor: number;
+  /** Uppercase code. */
+  currency: string;
+  /** Time of the readback. For a command this must be at or after claim. */
+  observedAt: string;
+};
+
+export type ListingKind =
+  | 'SIMPLE'
+  | 'VARIANT';
+
+export type ListingOperation =
+  | 'END'
+  | 'IMPORT'
+  | 'PAUSE'
+  | 'PUBLISH'
+  | 'RESUME'
+  | 'UPDATE_CONTENT'
+  | 'UPDATE_PRICE'
+  | 'UPDATE_STOCK';
+
+/** Quantity of one offer as the marketplace shows it. An observation, never a request to change a quantity. */
+export type ListingStockObservationInput = {
+  /** Time of the read. For a command this must be at or after claim. */
+  observedAt: string;
+  /** Whole units, 0 or more. */
+  quantity: number;
+  /** Opaque version of the offer quantity on the channel. Changes whenever the quantity does. The next write is conditional on it. */
+  sourceVersion: string;
+};
 
 export type ManualOrderItemInput = {
   name?: string | null | undefined;
@@ -191,6 +264,8 @@ export type SaleDocumentInput = {
   shipping?: SaleShippingInput | null | undefined;
   shippingAddress?: ShippingAddressInput | null | undefined;
   soldAt: string;
+  /** Omission or UNKNOWN leaves historical attribution uncertain. */
+  soldAtPrecision?: SaleSoldAtPrecision | null | undefined;
   source: SaleSourceInput;
   taxRounding: SaleTaxRounding;
   totals: SaleTotalsInput;
@@ -202,6 +277,7 @@ export type SaleLineInput = {
   /** The line ID on the marketplace, unique in the sale. */
   id: string;
   name: string;
+  offer?: SaleOfferInput | null | undefined;
   quantity: number;
   /** Omit it when the marketplace has none. */
   sku?: string | null | undefined;
@@ -227,6 +303,23 @@ export type SaleLineProblem =
   | 'VARIANT_ID_MISSING'
   | 'VARIANT_REQUIRED';
 
+/** The seller account's case-sensitive offer key. A listing ID is only a hint and must match its history. */
+export type SaleOfferInput = {
+  externalOfferId: string;
+  listingId?: string | null | undefined;
+  namespace: string;
+};
+
+export type SaleOfferStatus =
+  | 'AMBIGUOUS'
+  | 'CONFLICT'
+  | 'LEGACY'
+  | 'MATCHED'
+  | 'MISSING_ID'
+  | 'PENDING_MAPPING'
+  | 'UNBOUND'
+  | 'UNCERTAIN_TIME';
+
 export type SaleShippingInput = {
   label: string;
   price: number;
@@ -234,6 +327,11 @@ export type SaleShippingInput = {
   /** Percent from 0 to 100, at most 4 decimal places. */
   taxRate: number;
 };
+
+export type SaleSoldAtPrecision =
+  | 'MILLISECOND'
+  | 'SECOND'
+  | 'UNKNOWN';
 
 export type SaleSourceInput = {
   account: string;
@@ -339,6 +437,139 @@ export type UpdateShipmentInput = {
   trackingUrl?: string | null | undefined;
 };
 
+export type CommerceListingCapabilitiesFragment = { contractVersion: number, priceContractVersion: number | null, stockContractVersion: number | null, assignmentRevision: number, declarationRevision: number, status: ListingCapabilityStatus, operations: Array<{ operation: ListingOperation, kinds: Array<ListingKind> }> };
+
+export type CommerceListingCommandFragment = { commandId: string, listingId: string, accountId: string, operation: string, contractVersion: number, assignmentRevision: number, listingRevision: number, status: string, attempt: number, leaseUntil: string | null, retryAfter: string | null, error: { code: string, field: string | null } | null };
+
+export type CommerceListingCapabilitiesGetQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type CommerceListingCapabilitiesGetQuery = { listing: { effectiveCapabilities: { contractVersion: number, priceContractVersion: number | null, stockContractVersion: number | null, assignmentRevision: number, declarationRevision: number, status: ListingCapabilityStatus, operations: Array<{ operation: ListingOperation, kinds: Array<ListingKind> }> } } };
+
+export type CommerceListingCapabilitiesAnnounceMutationVariables = Exact<{
+  input: AnnounceListingCapabilitiesInput;
+}>;
+
+
+export type CommerceListingCapabilitiesAnnounceMutation = { listing: { announceCapabilities: { contractVersion: number, priceContractVersion: number | null, stockContractVersion: number | null, assignmentRevision: number, declarationRevision: number, status: ListingCapabilityStatus, operations: Array<{ operation: ListingOperation, kinds: Array<ListingKind> }> } } };
+
+export type CommerceListingContentQueryVariables = Exact<{
+  accountId: string;
+  listingId: string;
+  expectedContentRevision?: string | null | undefined;
+}>;
+
+
+export type CommerceListingContentQuery = { listing: { content: { contractVersion: number, contentRevision: string, locale: string, title: string, description: string | null, media: Array<string>, attributes: Array<{ key: string, value: string }> } } };
+
+export type CommerceListingSchemaRequestsQueryVariables = Exact<{
+  accountId: string;
+  first?: number | null | undefined;
+  after?: string | null | undefined;
+}>;
+
+
+export type CommerceListingSchemaRequestsQuery = { listing: { schemaRequests: { nextCursor: string | null, generation: number, assignmentRevision: number, items: Array<{ categoryId: string, version: string, requestRevision: number }> } } };
+
+export type CommerceListingCategoriesReportMutationVariables = Exact<{
+  accountId: string;
+  assignmentRevision: number;
+  contractVersion: number;
+  page: unknown;
+}>;
+
+
+export type CommerceListingCategoriesReportMutation = { listing: { reportCategories: { generation: number, page: number, complete: boolean } } };
+
+export type CommerceListingSchemaReportMutationVariables = Exact<{
+  accountId: string;
+  assignmentRevision: number;
+  categoryId: string;
+  contractVersion: number;
+  requestRevision: number;
+  schema: unknown;
+  version: string;
+}>;
+
+
+export type CommerceListingSchemaReportMutation = { listing: { reportSchema: { version: string, digest: string | null, conflict: boolean } } };
+
+export type CommerceListingImportPageMutationVariables = Exact<{
+  sessionId: string;
+  pass: number;
+  page: number;
+  final: boolean;
+  checkpoint: string;
+  kinds: Array<string>;
+  offers: Array<ListingImportOfferInput>;
+}>;
+
+
+export type CommerceListingImportPageMutation = { listing: { submitImportPage: { sessionId: string, pass: number, nextPage: number, complete: boolean } } };
+
+export type CommerceListingCommandsOpenQueryVariables = Exact<{
+  accountId: string;
+  first?: number | null | undefined;
+  after?: string | null | undefined;
+}>;
+
+
+export type CommerceListingCommandsOpenQuery = { listing: { openCommands: { nextCursor: string | null, items: Array<{ commandId: string, listingId: string, accountId: string, operation: string, contractVersion: number, assignmentRevision: number, listingRevision: number, status: string, attempt: number, leaseUntil: string | null, retryAfter: string | null, error: { code: string, field: string | null } | null }> } } };
+
+export type CommerceListingCommandGetQueryVariables = Exact<{
+  accountId: string;
+  commandId: string;
+}>;
+
+
+export type CommerceListingCommandGetQuery = { listing: { command: { commandId: string, listingId: string, accountId: string, operation: string, contractVersion: number, assignmentRevision: number, listingRevision: number, status: string, attempt: number, leaseUntil: string | null, retryAfter: string | null, error: { code: string, field: string | null } | null } } };
+
+export type CommerceListingCommandClaimMutationVariables = Exact<{
+  accountId: string;
+  commandId: string;
+  assignmentRevision: number;
+  listingRevision: number;
+  contractVersion: number;
+}>;
+
+
+export type CommerceListingCommandClaimMutation = { listing: { claimCommand: { leaseToken: string, payload: unknown, command: { commandId: string, listingId: string, accountId: string, operation: string, contractVersion: number, assignmentRevision: number, listingRevision: number, status: string, attempt: number, leaseUntil: string | null, retryAfter: string | null, error: { code: string, field: string | null } | null } } } };
+
+export type CommerceListingCommandReportMutationVariables = Exact<{
+  accountId: string;
+  commandId: string;
+  assignmentRevision: number;
+  listingRevision: number;
+  contractVersion: number;
+  leaseToken: string;
+  outcome: string;
+  namespace?: string | null | undefined;
+  externalOfferId?: string | null | undefined;
+  errorCode?: string | null | undefined;
+  field?: string | null | undefined;
+  retryAfterSeconds?: number | null | undefined;
+  observedPrice?: ListingImportPriceInput | null | undefined;
+  observedStock?: ListingStockObservationInput | null | undefined;
+}>;
+
+
+export type CommerceListingCommandReportMutation = { listing: { reportCommand: { commandId: string, listingId: string, accountId: string, operation: string, contractVersion: number, assignmentRevision: number, listingRevision: number, status: string, attempt: number, leaseUntil: string | null, retryAfter: string | null, error: { code: string, field: string | null } | null } } };
+
+export type CommerceListingStockObserveMutationVariables = Exact<{
+  accountId: string;
+  assignmentRevision: number;
+  listingId: string;
+  namespace: string;
+  externalOfferId: string;
+  observedStock: ListingStockObservationInput;
+  salesReconciledThrough?: string | null | undefined;
+}>;
+
+
+export type CommerceListingStockObserveMutation = { listing: { observeStock: boolean } };
+
 export type CommerceReferenceFragment = { externalType: string, externalId: string, index: number, status: ReferenceStatus, version: string | null, target: { kind: ReferenceKind, id: string, variantId: string | null, shipmentId: string | null } | null };
 
 export type CommerceStockFragment = { recordId: string, variantId: string | null, owner: StockOwner, epoch: number, tracked: boolean, onHand: number | null, reserved: number | null, available: number | null, withdrawn: boolean, revision: number, version: string, asOf: string | null, sourceVersion: string | null, stale: boolean };
@@ -348,6 +579,8 @@ export type CommerceProductFragment = { id: string, createdAt: string, updatedAt
 export type CommerceOrderFragment = { id: string, orderNumber: number | null, createdAt: string, updatedAt: string, state: OrderState, paymentStatus: string, fulfillmentStatus: string, deliveryStatus: OrderDeliveryStatus, fulfillmentBlock: OrderFulfillmentBlock | null, total: number, currency: string, items: Array<{ id: string, sku: string | null, quantity: number, recordId: string | null, variantKey: string | null, price: number, currency: string }>, returns: Array<{ id: string, number: number, status: OrderReturnStatus, origin: ReturnOrigin, carrier: string | null, trackingNumber: string | null, refundedAmount: number, requestedAt: string, receivedAt: string | null, completedAt: string | null, createdAt: string, updatedAt: string, lines: Array<{ itemId: string, quantity: number, reason: ReturnReason, receivedQuantity: number | null, restockQuantity: number | null }>, refunds: Array<{ amount: number, at: string }> }> };
 
 export type CommerceSaleFragment = { id: string, marketplace: string, account: string, saleId: string, status: SaleStatus, revision: number, channelId: string, orderId: string | null, blocked: boolean, poolEpoch: number, createdAt: string, updatedAt: string, stock: { mode: SaleStockMode, epoch: number | null, reference: string | null }, lines: Array<{ lineId: string, sku: string | null, name: string, quantity: number, recordId: string | null, variantId: string | null, mappedBy: SaleLineMapping, problem: SaleLineProblem | null, stock: { itemId: string, owner: StockOwner, epoch: number, mode: SaleStockMode, reference: string | null } | null }> };
+
+export type CommerceSaleWithOfferSourceFragment = { id: string, marketplace: string, account: string, saleId: string, status: SaleStatus, revision: number, channelId: string, orderId: string | null, blocked: boolean, poolEpoch: number, createdAt: string, updatedAt: string, stock: { mode: SaleStockMode, epoch: number | null, reference: string | null }, lines: Array<{ lineId: string, sku: string | null, name: string, quantity: number, recordId: string | null, variantId: string | null, mappedBy: SaleLineMapping, problem: SaleLineProblem | null, stock: { itemId: string, owner: StockOwner, epoch: number, mode: SaleStockMode, reference: string | null } | null, offerSource: { status: SaleOfferStatus } }> };
 
 export type CommerceStockCommandFragment = { key: string, action: ExternalOperationAction, status: ExternalOperationStatus, integrationId: string, attemptId: string, epoch: number, returnId: string | null, createdAt: string, sentAt: string | null, expiresAt: string | null, resolvedAt: string | null, abandonedAt: string | null, disputedStatus: ExternalOperationStatus | null, lines: Array<{ itemId: string, quantity: number }> };
 
@@ -573,6 +806,22 @@ export type CommerceSaleImportMutationVariables = Exact<{
 
 
 export type CommerceSaleImportMutation = { salesImport: { import: { id: string, marketplace: string, account: string, saleId: string, status: SaleStatus, revision: number, channelId: string, orderId: string | null, blocked: boolean, poolEpoch: number, createdAt: string, updatedAt: string, stock: { mode: SaleStockMode, epoch: number | null, reference: string | null }, lines: Array<{ lineId: string, sku: string | null, name: string, quantity: number, recordId: string | null, variantId: string | null, mappedBy: SaleLineMapping, problem: SaleLineProblem | null, stock: { itemId: string, owner: StockOwner, epoch: number, mode: SaleStockMode, reference: string | null } | null }> } } };
+
+export type CommerceSaleResultWithOfferSourceQueryVariables = Exact<{
+  source: SaleSourceInput;
+  saleId: string;
+}>;
+
+
+export type CommerceSaleResultWithOfferSourceQuery = { salesImport: { result: { id: string, marketplace: string, account: string, saleId: string, status: SaleStatus, revision: number, channelId: string, orderId: string | null, blocked: boolean, poolEpoch: number, createdAt: string, updatedAt: string, stock: { mode: SaleStockMode, epoch: number | null, reference: string | null }, lines: Array<{ lineId: string, sku: string | null, name: string, quantity: number, recordId: string | null, variantId: string | null, mappedBy: SaleLineMapping, problem: SaleLineProblem | null, stock: { itemId: string, owner: StockOwner, epoch: number, mode: SaleStockMode, reference: string | null } | null, offerSource: { status: SaleOfferStatus } }> } | null } };
+
+export type CommerceSaleImportWithOfferSourceMutationVariables = Exact<{
+  document: SaleDocumentInput;
+  stock: SaleStockInput;
+}>;
+
+
+export type CommerceSaleImportWithOfferSourceMutation = { salesImport: { import: { id: string, marketplace: string, account: string, saleId: string, status: SaleStatus, revision: number, channelId: string, orderId: string | null, blocked: boolean, poolEpoch: number, createdAt: string, updatedAt: string, stock: { mode: SaleStockMode, epoch: number | null, reference: string | null }, lines: Array<{ lineId: string, sku: string | null, name: string, quantity: number, recordId: string | null, variantId: string | null, mappedBy: SaleLineMapping, problem: SaleLineProblem | null, stock: { itemId: string, owner: StockOwner, epoch: number, mode: SaleStockMode, reference: string | null } | null, offerSource: { status: SaleOfferStatus } }> } } };
 
 export type CommerceOrderGetQueryVariables = Exact<{
   id: string;

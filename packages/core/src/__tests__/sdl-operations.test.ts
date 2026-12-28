@@ -24,6 +24,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { SITE_CONFIG_QUERY } from "../data/queries";
+import { withListings } from "./listing-schema";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../../..");
@@ -33,10 +34,11 @@ const schemaPath = process.env.CMSSY_SCHEMA_FILE
 const loadSchema = (path: string) => buildSchema(readFileSync(path, "utf8"));
 const deliverySchema = loadSchema(schemaPath);
 // Only the admin schema has the commerce API. The backend keeps both files side by side.
-const adminSchema =
+const adminSchema = withListings(
   basename(schemaPath) === "delivery-schema.graphql"
     ? loadSchema(resolve(dirname(schemaPath), "schema.graphql"))
-    : deliverySchema;
+    : deliverySchema,
+);
 
 function schemaOf(file: string): GraphQLSchema {
   return file.includes("/commerce/") ? adminSchema : deliverySchema;

@@ -36,6 +36,11 @@ type comes from the cmssy schema. Amounts are integers in minor units.
 | `reservations` | `reserve`, `commit`, `release`, `operation` | `inventory:reserve` |
 | `stockCommands` | `announce`, `open`, `allOpen`, `recoveries`, `claim`, `report`, `status` | `inventory:confirm` |
 | `sales` | `check`, `import`, `result` | `sales:import` |
+| `listings` | `effectiveCapabilities` | `listings:read` or `listings:schema` |
+| | `announceCapabilities`, `schemaRequests`, `reportCategories`, `reportSchema` | `listings:schema` |
+| | `content` | `catalog:content` |
+| | `submitImportPage` | `listings:import` |
+| | `openCommands`, `command`, `claimCommand`, `reportCommand`, `observeStock` | `listings:commands` |
 | `orders` | `get`, `list`, `all` | `orders:read` |
 | | `create`, `operation` | `orders:create` |
 | `shipments` | `list`, `update` | `shipments:read`, `shipments:write` |
@@ -73,6 +78,61 @@ could do the write twice.
 Errors are `CmssyError` with a `code`, and a more precise `reason` when the API
 gives one. `isCmssyError(error, "CONFLICT")` checks the code. A
 request ends after 30 seconds unless you set `timeout`.
+
+## Run listing commands
+
+Preview only. Check availability on your target API. A listing worker needs
+`listings:commands` and also `catalog:content` to claim PUBLISH and UPDATE_CONTENT.
+This example handles stock only. Page through the queue even when a page holds
+only unresolved commands. Restart at the beginning on each poll.
+
+`listings` is for the connector assigned to a sales account. Each method takes
+the arguments of its GraphQL field as one object and returns that field.
+
+```ts
+let after: string | null = null;
+do {
+  const page = await cmssy.listings.openCommands({ accountId, after });
+  after = page.nextCursor;
+  for (const command of page.items) {
+    if (command.status !== "PENDING" || command.operation !== "UPDATE_STOCK" ||
+        command.contractVersion !== 3 ||
+        (command.retryAfter && Date.parse(command.retryAfter) > Date.now())) continue;
+    const fence = {
+      accountId,
+      commandId: command.commandId,
+      assignmentRevision: command.assignmentRevision,
+      listingRevision: command.listingRevision,
+      contractVersion: command.contractVersion,
+    };
+    const { leaseToken, payload } = await cmssy.listings.claimCommand(fence);
+    if (!payload.usable || payload.operation !== "UPDATE_STOCK") {
+      await cmssy.listings.reportCommand({
+        ...fence, leaseToken, outcome: "REJECTED", errorCode: "UNSUPPORTED",
+      });
+      continue;
+    }
+    // Your durable adapter records the intent first, checks sourceVersion
+    // and returns a fresh reading. An uncertain effect needs reconciliation.
+    const observedStock = await setQuantityOnce(fence, payload.offer, payload.stock);
+    await cmssy.listings.reportCommand({
+      ...fence, leaseToken, outcome: "SUCCEEDED", observedStock,
+    });
+  }
+} while (after);
+```
+
+`claimCommand` checks the payload against the operation and the contract
+version of the command. A payload of an operation or a version this SDK does
+not know, or with a key added or missing, comes back as `usable: false` with a
+`reason` and nothing to act on. The lease is still yours, so report the command.
+`decodeListingCommandPayload` does the same check on a payload you stored.
+
+A sale document needs accurate `soldAtPrecision` (`MILLISECOND` or `SECOND`)
+for historical attribution. Use `UNKNOWN` when the timestamp is unreliable.
+A sale line may name its `offer`, and `sales.import` and `sales.result` read
+`lines[].offerSource.status` with `offerSource: true`. Both need a server with
+listings. Without them the requests are the same as before.
 
 ## Follow changes
 
