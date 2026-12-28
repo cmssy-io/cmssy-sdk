@@ -1,6 +1,7 @@
 import { CmssyError } from "../data/delivery-runtime";
 import type { CmssyOperation } from "../data/document";
 import type { IterationOptions } from "../data/pagination";
+import { createListingsApi } from "./listings";
 import * as op from "./operations";
 import type {
   ChangeType,
@@ -13,6 +14,7 @@ import type {
   CommerceReferenceFragment,
   CommerceReservationFragment,
   CommerceSaleFragment,
+  CommerceSaleWithOfferSourceFragment,
   CommerceShipmentsGetQuery,
   CommerceStockAdjustMutationVariables,
   CommerceStockCommandFragment,
@@ -50,6 +52,7 @@ export type CmssyStockCommandState = CommerceStockCommandFragment;
 export type CmssyOpenStockCommands =
   CommerceStockCommandsOpenQuery["order"]["openExternalOperations"]["items"][number];
 export type CmssySale = CommerceSaleFragment;
+export type CmssySaleWithOfferSource = CommerceSaleWithOfferSourceFragment;
 export type CmssyCommerceOrder = CommerceOrderFragment;
 export type CmssyOrderReceipt =
   CommerceOrderCreateMutation["order"]["createForIntegration"];
@@ -65,6 +68,21 @@ interface PageOptions {
   after?: string;
 }
 type OrderFilter = Omit<CommerceOrderListQueryVariables, "limit" | "after">;
+interface SaleImportInput {
+  document: SaleDocumentInput;
+  stock: SaleStockInput;
+}
+interface SaleResultInput {
+  source: SaleSourceInput;
+  saleId: string;
+}
+interface WithOfferSource {
+  /** Read `offerSource.status` of every line. Needs a server with listings. */
+  offerSource: true;
+}
+interface WithoutOfferSource {
+  offerSource?: false;
+}
 
 /**
  * The commerce API for a connector that runs on your server with the token of
@@ -226,7 +244,33 @@ export function createCommerceApi(options: CommerceApiOptions) {
     },
   };
 
-  /** Sales made on a marketplace. Scope `sales:import`. */
+  async function importSale(input: SaleImportInput & WithOfferSource, request?: Request): Promise<CmssySaleWithOfferSource>;
+  async function importSale(input: SaleImportInput & WithoutOfferSource, request?: Request): Promise<CmssySale>;
+  async function importSale(
+    { offerSource, ...input }: SaleImportInput & { offerSource?: boolean },
+    request?: Request,
+  ) {
+    const document = offerSource ? op.COMMERCE_SALE_IMPORT_WITH_OFFER_SOURCE : op.COMMERCE_SALE_IMPORT;
+    const data = await execute(document, input, request);
+    return data.salesImport.import;
+  }
+
+  async function saleResult(input: SaleResultInput & WithOfferSource, request?: Request): Promise<CmssySaleWithOfferSource | null>;
+  async function saleResult(input: SaleResultInput & WithoutOfferSource, request?: Request): Promise<CmssySale | null>;
+  async function saleResult(
+    { offerSource, ...input }: SaleResultInput & { offerSource?: boolean },
+    request?: Request,
+  ) {
+    const document = offerSource ? op.COMMERCE_SALE_RESULT_WITH_OFFER_SOURCE : op.COMMERCE_SALE_RESULT;
+    const data = await execute(document, input, request);
+    return data.salesImport.result;
+  }
+
+  /**
+   * Sales made on a marketplace. Scope `sales:import`. A line may name its
+   * `offer`, and `offerSource: true` reads how each line was matched to a
+   * listing. For older servers omit offer, soldAtPrecision and offerSource.
+   */
   const sales = {
     /** A dry run: what would stop this document from being imported. */
     async check(document: SaleDocumentInput, request?: Request) {
@@ -234,14 +278,8 @@ export function createCommerceApi(options: CommerceApiOptions) {
       return data.salesImport.check;
     },
     /** The sale ID makes a repeat safe: it returns the first import. */
-    async import(input: { document: SaleDocumentInput; stock: SaleStockInput }, request?: Request) {
-      const data = await execute(op.COMMERCE_SALE_IMPORT, input, request);
-      return data.salesImport.import;
-    },
-    async result(input: { source: SaleSourceInput; saleId: string }, request?: Request) {
-      const data = await execute(op.COMMERCE_SALE_RESULT, input, request);
-      return data.salesImport.result;
-    },
+    import: importSale,
+    result: saleResult,
   };
 
   const orders = {
@@ -323,6 +361,7 @@ export function createCommerceApi(options: CommerceApiOptions) {
     reservations,
     stockCommands,
     sales,
+    listings: createListingsApi(execute),
     orders,
     shipments,
     changes,

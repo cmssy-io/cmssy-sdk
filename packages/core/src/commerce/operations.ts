@@ -61,6 +61,21 @@ const SALE = /* GraphQL */ `
   }
 `;
 
+// CommerceSale plus the offer attribution. A server from before listings does
+// not know offerSource, so only a caller that asks for it sends this selection.
+const SALE_WITH_OFFER_SOURCE = /* GraphQL */ `
+  fragment CommerceSaleWithOfferSource on SaleImport {
+    id marketplace account saleId status revision channelId orderId blocked
+    poolEpoch createdAt updatedAt
+    stock { mode epoch reference }
+    lines {
+      lineId sku name quantity recordId variantId mappedBy problem
+      stock { itemId owner epoch mode reference }
+      offerSource { status }
+    }
+  }
+`;
+
 const STOCK_COMMAND = /* GraphQL */ `
   fragment CommerceStockCommand on ExternalOperation {
     key action status integrationId attemptId epoch returnId createdAt sentAt
@@ -360,6 +375,26 @@ export const COMMERCE_SALE_IMPORT = typedOperation<
     salesImport { import(document: $document, stock: $stock) { ...CommerceSale } }
   }
   ${SALE}
+`);
+
+export const COMMERCE_SALE_RESULT_WITH_OFFER_SOURCE = typedOperation<
+  T.CommerceSaleResultWithOfferSourceQuery,
+  T.CommerceSaleResultWithOfferSourceQueryVariables
+>(/* GraphQL */ `
+  query CommerceSaleResultWithOfferSource($source: SaleSourceInput!, $saleId: String!) {
+    salesImport { result(source: $source, saleId: $saleId) { ...CommerceSaleWithOfferSource } }
+  }
+  ${SALE_WITH_OFFER_SOURCE}
+`);
+
+export const COMMERCE_SALE_IMPORT_WITH_OFFER_SOURCE = typedOperation<
+  T.CommerceSaleImportWithOfferSourceMutation,
+  T.CommerceSaleImportWithOfferSourceMutationVariables
+>(/* GraphQL */ `
+  mutation CommerceSaleImportWithOfferSource($document: SaleDocumentInput!, $stock: SaleStockInput!) {
+    salesImport { import(document: $document, stock: $stock) { ...CommerceSaleWithOfferSource } }
+  }
+  ${SALE_WITH_OFFER_SOURCE}
 `);
 
 export const COMMERCE_ORDER_GET = typedOperation<

@@ -8,6 +8,7 @@ export type {
   CmssyOrderReceipt,
   CmssyReference,
   CmssySale,
+  CmssySaleWithOfferSource,
   CmssyShipment,
   CmssyStock,
   CmssyStockCommandState,
@@ -15,7 +16,31 @@ export type {
   CmssyStockReservation,
   CommerceApi,
 } from "./commerce/client";
+export { decodeListingCommandPayload } from "./commerce/listing-command-payload";
 export type {
+  CmssyListingCommandContent,
+  CmssyListingCommandFields,
+  CmssyListingCommandPayload,
+  CmssyListingCommandPayloadRefusal,
+  CmssyListingCommandPrice,
+  CmssyListingCommandStock,
+  CmssyListingFieldValue,
+  CmssyListingOffer,
+} from "./commerce/listing-command-payload";
+export type {
+  CmssyListingCategory,
+  CmssyListingCategoryPage,
+  CmssyListingRequirementField,
+  CmssyListingRequirementsSchema,
+} from "./commerce/listing-inputs";
+export type {
+  CmssyListingCapabilities,
+  CmssyListingCommand,
+  CmssyListingCommandClaim,
+  CmssyListingContent,
+} from "./commerce/listings";
+export type {
+  AnnounceListingCapabilitiesInput,
   ChangeAction,
   ClaimExternalOperationInput,
   ChangeType,
@@ -23,10 +48,20 @@ export type {
   ExternalOperationResult,
   ExternalOperationStatus,
   IntegrationOrderInput,
+  ListingCapabilityInput,
+  ListingCapabilityStatus,
+  ListingImportOfferInput,
+  ListingImportPriceInput,
+  ListingKind,
+  ListingOperation,
+  ListingStockObservationInput,
   ReferenceTargetInput,
   ReportExternalOperationInput,
   ReserveInventoryInput,
   SaleDocumentInput,
+  SaleOfferInput,
+  SaleOfferStatus,
+  SaleSoldAtPrecision,
   SaleSourceInput,
   SaleStockInput,
   StockTargetInput,
