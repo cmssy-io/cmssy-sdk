@@ -246,7 +246,7 @@ describe("listing command payload", () => {
   it.each([
     { content: { ...fields.content, title: " " } },
     { clearFields: ["color"] },
-    ...[["INTEGER", "2.5"], ["DECIMAL", "NaN"], ["TEXT", " "]].map(([type, value]) => ({
+    ...[["INTEGER", "2.5"], ["DECIMAL", "NaN"], ["TEXT", " "], ["ENUM", ""], ["MULTI_ENUM", " "]].map(([type, value]) => ({
       values: [{ ...fields.values[0], type, values: [value] }],
     })),
     { values: [{ ...fields.values[0], type: "MULTI_ENUM", values: ["x", "x"] }] },
@@ -282,7 +282,7 @@ describe("listing command claim", () => {
   it.each([
     { status: "UNKNOWN" }, { accountId: "a2" }, { commandId: "c2" },
     { assignmentRevision: 3 }, { listingRevision: 6 }, { leaseUntil: null },
-    { leaseUntil: ["2099-12-01"] }, { leaseUntil: "bad" }, { leaseUntil: "2001-01-01T00:00:00Z" },
+    { leaseUntil: ["2099-12-01"] }, { leaseUntil: "bad" }, { leaseUntil: "2099-02-29T12:00:00Z" }, { leaseUntil: "2001-01-01T00:00:00Z" },
   ])("rejects an unusable claim %j", async (patch) => {
     await expect(claimed(patch, offer).commerce.listings.claimCommand(fence)).rejects.toMatchObject({
       code: "INVALID_RESPONSE",

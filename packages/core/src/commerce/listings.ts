@@ -20,6 +20,13 @@ import type {
 } from "./operations.generated";
 import type { CommerceExecute, CommerceRequestOptions } from "./request";
 
+// The API serializes UTC timestamps. Reject calendar rollover before acting.
+function liveLease(value: unknown): boolean {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/.test(value)) return false;
+  const time = Date.parse(value);
+  return time > Date.now() && new Date(time).toISOString() === value.replace(/(\d\d:\d\d:\d\d)Z$/, "$1.000Z");
+}
+
 export type CmssyListingCapabilities = CommerceListingCapabilitiesFragment;
 export type CmssyListingContent = CommerceListingContentQuery["listing"]["content"];
 export type CmssyListingCommand = CommerceListingCommandFragment;
@@ -107,8 +114,7 @@ export function createListingsApi(execute: CommerceExecute) {
         command.assignmentRevision !== submitted.assignmentRevision ||
         command.listingRevision !== submitted.listingRevision ||
         command.status !== "CLAIMED" ||
-        typeof command.leaseUntil !== "string" ||
-        !(Date.parse(command.leaseUntil) > Date.now()) ||
+        !liveLease(command.leaseUntil) ||
         typeof leaseToken !== "string" ||
         !leaseToken.trim()
       ) {

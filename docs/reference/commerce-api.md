@@ -116,7 +116,7 @@ do {
     // and returns a fresh reading. An uncertain effect needs reconciliation.
     const observedStock = await setQuantityOnce(fence, payload.offer, payload.stock);
     await cmssy.listings.reportCommand({
-      ...fence, leaseToken, outcome: "SUCCEEDED", observedStock,
+      ...fence, leaseToken, outcome: "SUCCEEDED", ...payload.offer, observedStock,
     });
   }
 } while (after);

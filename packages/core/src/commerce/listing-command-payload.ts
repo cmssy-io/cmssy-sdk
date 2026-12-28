@@ -332,6 +332,7 @@ function validSelection({ clearFields, values }: CmssyListingCommandFields): boo
     ids.add(field.fieldId);
     if (field.type !== "MULTI_ENUM" && field.values.length !== 1) return false;
     if (new Set(field.values).size !== field.values.length) return false;
+    if ((field.type === "ENUM" || field.type === "MULTI_ENUM") && field.values.some((id) => !id.trim())) return false;
     const value = field.values[0]!;
     if (field.type === "BOOLEAN" && value !== "true" && value !== "false") return false;
     if (field.type === "TEXT" && (!value.trim() || /\p{Cc}/u.test(value))) return false;
