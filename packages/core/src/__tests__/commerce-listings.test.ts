@@ -246,11 +246,19 @@ describe("listing command payload", () => {
   it.each([
     { content: { ...fields.content, title: " " } },
     { clearFields: ["color"] },
+    ...[["INTEGER", "2.5"], ["DECIMAL", "NaN"], ["TEXT", " "]].map(([type, value]) => ({
+      values: [{ ...fields.values[0], type, values: [value] }],
+    })),
+    { values: [{ ...fields.values[0], type: "MULTI_ENUM", values: ["x", "x"] }] },
     { values: [...fields.values, ...fields.values] },
     { values: [{ ...fields.values[0], type: "BOOLEAN", values: ["true", "false"] }] },
     { values: [{ ...fields.values[0], type: "BOOLEAN", values: ["yes"] }] },
   ])("refuses incompatible listing fields %j", (patch) => {
     expect(decode("PUBLISH", 1, { ...fields, ...patch }).usable).toBe(false);
+  });
+
+  it("refuses an identifier that would change on UTF-8 encoding", () => {
+    expect(decode("END", 1, { ...offer, externalOfferId: "x\ud800" }).usable).toBe(false);
   });
 
   it("ignores inherited keys and returns a copy of its own", () => {
@@ -274,11 +282,16 @@ describe("listing command claim", () => {
   it.each([
     { status: "UNKNOWN" }, { accountId: "a2" }, { commandId: "c2" },
     { assignmentRevision: 3 }, { listingRevision: 6 }, { leaseUntil: null },
-    { leaseUntil: "bad" }, { leaseUntil: "2001-01-01T00:00:00Z" },
+    { leaseUntil: ["2099-12-01"] }, { leaseUntil: "bad" }, { leaseUntil: "2001-01-01T00:00:00Z" },
   ])("rejects an unusable claim %j", async (patch) => {
     await expect(claimed(patch, offer).commerce.listings.claimCommand(fence)).rejects.toMatchObject({
       code: "INVALID_RESPONSE",
     });
+  });
+
+  it("treats a missing command as an unknown claim result", async () => {
+    const { commerce } = api(() => ({ listing: { claimCommand: { command: null } } }));
+    await expect(commerce.listings.claimCommand(fence)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
   });
 
   it("checks the submitted revision even if the caller reuses the input", async () => {

@@ -99,14 +99,15 @@ export function createListingsApi(execute: CommerceExecute) {
     ): Promise<CmssyListingCommandClaim> {
       const submitted = { ...input };
       const data = await execute(op.COMMERCE_LISTING_COMMAND_CLAIM, submitted, request);
-      const { command, leaseToken, payload } = data.listing.claimCommand;
+      const { command, leaseToken, payload } = data?.listing?.claimCommand ?? {};
       if (
+        !command ||
         command.accountId !== submitted.accountId ||
         command.commandId !== submitted.commandId ||
         command.assignmentRevision !== submitted.assignmentRevision ||
         command.listingRevision !== submitted.listingRevision ||
         command.status !== "CLAIMED" ||
-        !command.leaseUntil ||
+        typeof command.leaseUntil !== "string" ||
         !(Date.parse(command.leaseUntil) > Date.now()) ||
         typeof leaseToken !== "string" ||
         !leaseToken.trim()

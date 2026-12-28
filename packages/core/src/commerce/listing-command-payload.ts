@@ -176,7 +176,7 @@ function externalKey(max: number): Decoder<string> {
     value.length > 0 &&
     value.length <= max &&
     value === value.trim() &&
-    !value.includes("\0")
+    !/\p{Cc}|\p{Surrogate}/u.test(value)
       ? value
       : undefined;
 }
@@ -331,7 +331,14 @@ function validSelection({ clearFields, values }: CmssyListingCommandFields): boo
     if (ids.has(field.fieldId)) return false;
     ids.add(field.fieldId);
     if (field.type !== "MULTI_ENUM" && field.values.length !== 1) return false;
-    if (field.type === "BOOLEAN" && !["true", "false"].includes(field.values[0]!)) return false;
+    if (new Set(field.values).size !== field.values.length) return false;
+    const value = field.values[0]!;
+    if (field.type === "BOOLEAN" && value !== "true" && value !== "false") return false;
+    if (field.type === "TEXT" && (!value.trim() || /\p{Cc}/u.test(value))) return false;
+    if (field.type === "INTEGER" || field.type === "DECIMAL") {
+      if (value.length > 32 || !/^-?(0|[1-9]\d*)(\.\d+)?$/.test(value)) return false;
+      if (field.type === "INTEGER" && (value.includes(".") || !Number.isSafeInteger(Number(value)))) return false;
+    }
   }
   return true;
 }

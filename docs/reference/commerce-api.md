@@ -128,7 +128,8 @@ not know, or with a key added or missing, comes back as `usable: false` with a
 `reason` and nothing to act on. The lease is still yours, so report the command.
 `decodeListingCommandPayload` does the same check on a payload you stored.
 
-A sale document needs accurate `soldAtPrecision` (`MILLISECOND` or `SECOND`)
+On older servers omit `soldAtPrecision`, `offer` and `offerSource` entirely.
+On a listings server a sale document needs accurate `soldAtPrecision` (`MILLISECOND` or `SECOND`)
 for historical attribution. Use `UNKNOWN` when the timestamp is unreliable.
 A sale line may name its `offer`, and `sales.import` and `sales.result` read
 `lines[].offerSource.status` with `offerSource: true`. Both need a server with

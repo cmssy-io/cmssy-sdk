@@ -269,7 +269,7 @@ export function createCommerceApi(options: CommerceApiOptions) {
   /**
    * Sales made on a marketplace. Scope `sales:import`. A line may name its
    * `offer`, and `offerSource: true` reads how each line was matched to a
-   * listing. Both need a server with listings: leave them out for an older one.
+   * listing. For older servers omit offer, soldAtPrecision and offerSource.
    */
   const sales = {
     /** A dry run: what would stop this document from being imported. */
