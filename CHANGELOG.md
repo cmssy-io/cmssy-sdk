@@ -6,6 +6,13 @@ A breaking change without a migration note is not a release - it is a trap. Two
 consumers shipped a dead editor because 4.0.0 moved the edit path and said so
 nowhere.
 
+## 20.11.0
+
+No migration required. Connectors can use `createCommerceApi({ token }).listings` from
+`@cmssy/core/commerce` to handle listing commands and report results.
+Set `offerSource: true` on sale imports or lookups to see how each line
+matched a listing. See [Run listing commands](docs/reference/commerce-api.md#run-listing-commands).
+
 ## 20.10.0
 
 No migration required. Next.js sites can opt into `@cmssy/next/image-loader`
