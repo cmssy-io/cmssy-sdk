@@ -513,6 +513,32 @@ type AiUsageTotals {
   unmeteredCalls: Int!
 }
 
+input AnnounceListingCapabilitiesInput {
+  accountId: ID!
+  assignmentRevision: Int!
+
+  """Version 1."""
+  contractVersion: Int!
+
+  """Current declarationRevision, zero before the first announcement."""
+  expectedRevision: Int!
+
+  """
+  Replace the complete declaration. Empty withdraws every operation. PUBLISH requires END for each kind.
+  """
+  operations: [ListingCapabilityInput!]!
+
+  """
+  Opt in to version 2 for publishing with a gross unit price or changing an offer price.
+  """
+  priceContractVersion: Int
+
+  """
+  Opt in to version 3 for changing an offer quantity. Requires UPDATE_STOCK and a conditional write on the channel.
+  """
+  stockContractVersion: Int
+}
+
 type Announcement {
   body: String!
   createdAt: DateTime!
@@ -2832,6 +2858,24 @@ input EditorialWorkflowStageInput {
   name: String!
 }
 
+type EffectiveListingCapabilities {
+  assignmentRevision: Int!
+  contractVersion: Int!
+  declarationRevision: Int!
+  operations: [ListingCapability!]!
+
+  """Version 2 supports verified price commands."""
+  priceContractVersion: Int
+
+  """
+  MISSING, READY, WITHDRAWN or DISABLED. A declaration does not prove availability.
+  """
+  status: ListingCapabilityStatus!
+
+  """Version 3 supports verified stock commands."""
+  stockContractVersion: Int
+}
+
 """List of email configurations"""
 type EmailConfigurationListType {
   items: [EmailConfigurationType!]!
@@ -4070,6 +4114,963 @@ type LimitNudge {
   metric: String!
 }
 
+type ListingAttributeSource {
+  field: String!
+  key: String!
+  variant: Boolean!
+}
+
+input ListingAttributeSourceInput {
+  field: String!
+  key: String!
+  variant: Boolean!
+}
+
+type ListingCapability {
+  kinds: [ListingKind!]!
+  operation: ListingOperation!
+}
+
+input ListingCapabilityInput {
+  """SIMPLE, VARIANT"""
+  kinds: [String!]!
+
+  """
+  PUBLISH, UPDATE_CONTENT, UPDATE_PRICE, UPDATE_STOCK, PAUSE, RESUME, END, IMPORT
+  """
+  operation: String!
+}
+
+enum ListingCapabilityStatus {
+  DISABLED
+  MISSING
+  READY
+  WITHDRAWN
+}
+
+type ListingCategories {
+  assignmentRevision: Int!
+  generation: Int!
+  items: [ListingCategory!]!
+  nextCursor: String
+  stale: Boolean!
+  updatedAt: DateTime
+}
+
+type ListingCategory {
+  id: String!
+  name: String!
+  parentId: String
+  schemaVersion: String
+}
+
+type ListingCategoryReceipt {
+  complete: Boolean!
+  generation: Int!
+  page: Int!
+}
+
+type ListingCommandClaim {
+  command: ListingCommandResult!
+
+  """Returned once. Send it back with reportCommand."""
+  leaseToken: String!
+  payload: JSON
+}
+
+type ListingCommandDecision {
+  action: String!
+  actorId: ID!
+  at: DateTime!
+  attempt: Int!
+  effectiveAt: DateTime
+  evidenceRef: String!
+  reportedAt: String
+}
+
+type ListingCommandError {
+  code: String!
+  field: String
+}
+
+type ListingCommandPage {
+  items: [ListingCommandResult!]!
+  nextCursor: String
+}
+
+type ListingCommandResult {
+  accountId: ID!
+  assignmentRevision: Int!
+  attempt: Int!
+  commandId: ID!
+  contractVersion: Int!
+  error: ListingCommandError
+  leaseUntil: DateTime
+  listingId: ID!
+  listingRevision: Int!
+  operation: String!
+  retryAfter: DateTime
+  status: String!
+}
+
+type ListingCommandState {
+  commands: [ListingCommandResult!]!
+  confirmedRevision: Int
+  intent: String!
+  listingRevision: Int!
+  observedAt: DateTime
+  observedState: String
+  syncStatus: String
+}
+
+type ListingCondition {
+  field: String!
+  operator: String!
+  values: [String!]!
+}
+
+type ListingContent {
+  attributes: [ListingContentAttribute!]!
+  contentRevision: String!
+  contractVersion: Int!
+  description: String
+  locale: String!
+  media: [String!]!
+  title: String!
+}
+
+type ListingContentAttribute {
+  key: String!
+  value: String!
+}
+
+input ListingContentInput {
+  accountId: ID!
+  assignmentRevision: Int!
+  attributes: [ListingAttributeSourceInput!]!
+  descriptionField: String
+
+  """Current mapping revision, zero before the first approval."""
+  expectedRevision: Int!
+  locale: String!
+  mediaFields: [String!]!
+  modelId: ID!
+  schemaRevision: String!
+  titleField: String!
+}
+
+type ListingContentMapping {
+  assignmentRevision: Int!
+  attributes: [ListingAttributeSource!]!
+  descriptionField: String
+  locale: String!
+  mappingRevision: Int!
+  mediaFields: [String!]!
+  status: ListingMappingStatus!
+  titleField: String!
+}
+
+type ListingContentModel {
+  attributeFields: [String!]!
+  axes: [String!]!
+  id: ID!
+  locales: [String!]!
+  mapping: ListingContentMapping
+  mediaFields: [String!]!
+  name: String!
+  schemaRevision: String!
+  titleFields: [String!]!
+}
+
+type ListingDraft {
+  listingId: ID!
+  listingRevision: Int!
+  recordId: ID!
+  selection: ListingSelection
+  variantId: String
+}
+
+type ListingFieldBinding {
+  fieldId: String!
+  mode: String!
+  sourceKey: String
+  type: String
+  unit: String
+  values: [String!]
+}
+
+type ListingFieldError {
+  code: String!
+  path: String!
+  source: String!
+}
+
+type ListingFieldValue {
+  fieldId: String!
+  source: String!
+  type: String!
+  unit: String
+  values: [String!]!
+}
+
+type ListingImportItem {
+  """Null while pending, otherwise ACCEPT, MAP or SKIP."""
+  decision: String
+  externalOfferId: String!
+  id: ID!
+  listingId: ID
+
+  """BOUND, SUGGESTED, AMBIGUOUS or UNMATCHED."""
+  match: String!
+  namespace: String!
+  recordId: ID
+  sku: String
+  state: String!
+  variantId: String
+}
+
+input ListingImportOfferInput {
+  externalOfferId: String!
+
+  """Opaque version that changes when the offer changes."""
+  fingerprint: String!
+  namespace: String!
+  price: ListingImportPriceInput
+  sku: String
+
+  """ACTIVE or PAUSED."""
+  state: String!
+}
+
+"""
+Anonymous gross price of one unit as the marketplace shows it. An observation, never a request to change a price.
+"""
+input ListingImportPriceInput {
+  """Positive integer in minor units."""
+  amountMinor: Float!
+
+  """Uppercase code."""
+  currency: String!
+
+  """Time of the readback. For a command this must be at or after claim."""
+  observedAt: DateTime!
+}
+
+type ListingImportReceipt {
+  complete: Boolean!
+  nextPage: Int!
+  pass: Int!
+  sessionId: ID!
+}
+
+type ListingImportSession {
+  accountId: ID!
+  candidateId: ID!
+  expiresAt: DateTime!
+  hasMore: Boolean!
+  id: ID!
+
+  """Mutations return an empty list. Refetch with listing.importSession."""
+  items: [ListingImportItem!]!
+  nextPage: Int!
+
+  """COLLECTING, REVIEW, VERIFYING, READY, ACTIVATED or CANCELED."""
+  phase: String!
+  total: Int!
+  unresolved: Int!
+  version: Int!
+}
+
+enum ListingKind {
+  SIMPLE
+  VARIANT
+}
+
+enum ListingMappingStatus {
+  APPROVED
+  REVOKED
+  STALE
+}
+
+type ListingMoney {
+  """Gross amount per unit in minor units, a whole number."""
+  amountMinor: Float!
+  currency: String!
+}
+
+input ListingMoneyInput {
+  """Gross amount per unit in minor units, a whole number."""
+  amountMinor: Float!
+  currency: String!
+}
+
+type ListingMutations {
+  activateImport(confirm: Boolean!, expectedVersion: Int!, sessionId: ID!): ListingImportSession!
+
+  """
+  Announce the effective set for a single assigned account using listings:schema. Grants no permissions.
+  """
+  announceCapabilities(input: AnnounceListingCapabilitiesInput!): EffectiveListingCapabilities!
+  approveContentMapping(input: ListingContentInput!): ListingContentMapping!
+  cancelImport(expectedVersion: Int!, sessionId: ID!): ListingImportSession!
+
+  """
+  Assigned connector with listings:commands. Leases the command and returns its payload.
+  """
+  claimCommand(accountId: ID!, assignmentRevision: Int!, commandId: ID!, contractVersion: Int!, listingRevision: Int!): ListingCommandClaim!
+  createDraft(accountId: ID!, recordId: ID!, variantId: String): ListingDraft!
+
+  """Create a listing-only destination. The signing secret is shown once."""
+  createSignalEndpoint(integrationId: ID!, url: String!): WebhookEndpointSecret!
+
+  """
+  Operator only. Queues the command for the assigned connector. A repeated clientKey returns the same command.
+  """
+  end(
+    accountId: ID!
+    assignmentRevision: Int!
+    clientKey: String!
+
+    """
+    Approve the exact priceState revision for a version 2 publication or price change.
+    """
+    expectedPriceRevision: String
+    expectedRevision: Int!
+    expectedValidationRevision: String
+    listingId: ID!
+    selection: JSON
+  ): ListingCommandResult!
+
+  """
+  Create once per account and UUID. Reuse the same key and assignment after a lost response. Returns the current draft. A changed request or a draft that left editing conflicts.
+  """
+  ensureDraft(accountId: ID!, assignmentRevision: Int!, clientKey: String!, recordId: ID!, variantId: String): ListingDraft!
+
+  """
+  The operator attests the previous system is stopped and no requests are unsettled. Starts pass 2.
+  """
+  freezeImport(expectedVersion: Int!, previousStopped: Boolean!, sessionId: ID!): ListingImportSession!
+
+  """
+  Assigned connector with listings:commands and stock contract 3. Shares a channel reading no older than 15 minutes for the bound offer, on the first read and after a reconnection. Refused while a stock write is claimed or unknown. salesReconciledThrough states that every sale through that time has been imported. Raising the quantity requires coverage through observedAt.
+  """
+  observeStock(accountId: ID!, assignmentRevision: Int!, externalOfferId: String!, listingId: ID!, namespace: String!, observedStock: ListingStockObservationInput!, salesReconciledThrough: DateTime): Boolean!
+
+  """
+  Operator only. Queues the command for the assigned connector. A repeated clientKey returns the same command.
+  """
+  pause(
+    accountId: ID!
+    assignmentRevision: Int!
+    clientKey: String!
+
+    """
+    Approve the exact priceState revision for a version 2 publication or price change.
+    """
+    expectedPriceRevision: String
+    expectedRevision: Int!
+    expectedValidationRevision: String
+    listingId: ID!
+    selection: JSON
+  ): ListingCommandResult!
+
+  """
+  Operator only. Queues the command for the assigned connector. A repeated clientKey returns the same command.
+  """
+  publish(
+    accountId: ID!
+    assignmentRevision: Int!
+    clientKey: String!
+
+    """
+    Approve the exact priceState revision for a version 2 publication or price change.
+    """
+    expectedPriceRevision: String
+    expectedRevision: Int!
+    expectedValidationRevision: String
+    listingId: ID!
+    selection: JSON
+  ): ListingCommandResult!
+
+  """
+  Operator only. Check the original account before deciding. APPLIED requires an offer reference. Supply the actual effectiveAt (ISO 8601) for publication and end. Use NOT_APPLIED only when no effect is possible. APPLIED on a command of contract version 2 carries observedPrice, nothing else may.
+  """
+  reconcileCommand(
+    accountId: ID!
+    assignmentRevision: Int!
+    attempt: Int!
+    commandId: ID!
+    decision: String!
+    effectiveAt: String
+    evidenceRef: String!
+    externalOfferId: String
+    listingRevision: Int!
+    namespace: String
+
+    """
+    Price the marketplace shows now, read after the command took effect. A different amount is stored as a price conflict.
+    """
+    observedPrice: ListingImportPriceInput
+
+    """Fresh marketplace readback for an applied stock command (v3)."""
+    observedStock: ListingStockObservationInput
+  ): ListingCommandResult!
+  reportCategories(accountId: ID!, assignmentRevision: Int!, contractVersion: Int!, page: JSON!): ListingCategoryReceipt!
+
+  """
+  Assigned connector with listings:commands. Settles a claimed command with its lease token. On success return observedPrice for version 2 or observedStock for version 3. Other outcomes take neither.
+  """
+  reportCommand(
+    accountId: ID!
+    assignmentRevision: Int!
+    commandId: ID!
+    contractVersion: Int!
+    errorCode: String
+    externalOfferId: String
+    field: String
+    leaseToken: String!
+    listingRevision: Int!
+    namespace: String
+
+    """
+    Price the marketplace shows after the write, read after the claim. A different amount is stored as a price conflict.
+    """
+    observedPrice: ListingImportPriceInput
+
+    """Fresh marketplace readback for an applied stock command (v3)."""
+    observedStock: ListingStockObservationInput
+    outcome: String!
+    retryAfterSeconds: Int
+  ): ListingCommandResult!
+  reportSchema(accountId: ID!, assignmentRevision: Int!, categoryId: String!, contractVersion: Int!, requestRevision: Int!, schema: JSON!, version: String!): ListingSchemaReceipt!
+  requestSchema(accountId: ID!, assignmentRevision: Int!, categoryId: String!, version: String!): Boolean!
+
+  """
+  Operator only. Queues the command for the assigned connector. A repeated clientKey returns the same command.
+  """
+  resume(
+    accountId: ID!
+    assignmentRevision: Int!
+    clientKey: String!
+
+    """
+    Approve the exact priceState revision for a version 2 publication or price change.
+    """
+    expectedPriceRevision: String
+    expectedRevision: Int!
+    expectedValidationRevision: String
+    listingId: ID!
+    selection: JSON
+  ): ListingCommandResult!
+
+  """
+  ACCEPT an unambiguous suggestion or exact match, MAP one record and optional variant, SKIP unbound items. At most 200 items.
+  """
+  reviewImport(
+    """ACCEPT, MAP, SKIP."""
+    action: String!
+    expectedVersion: Int!
+    itemIds: [ID!]!
+    recordId: ID
+    sessionId: ID!
+    variantId: String
+  ): ListingImportSession!
+  revokeContentMapping(accountId: ID!, assignmentRevision: Int!, expectedRevision: Int!, modelId: ID!): ListingContentMapping!
+  saveDraft(accountId: ID!, expectedRevision: Int!, listingId: ID!, selection: JSON!): ListingDraft!
+
+  """
+  Operator only. Sets EXTERNAL, INHERIT or OVERRIDE for one listing. OVERRIDE requires override. Only resolveConflict clears a conflict. Never sends a command.
+  """
+  setPricePolicy(accountId: ID!, expectedPriceRevision: String!, listingId: ID!, mode: String!, override: ListingMoneyInput, resolveConflict: Boolean): ListingPriceState!
+
+  """
+  Operator only. Subscribe an integration-owned endpoint to its permitted listing events or remove them.
+  """
+  setSignals(enabled: Boolean!, endpointId: ID!, integrationId: ID!): Boolean!
+
+  """
+  Operator only. Sets EXTERNAL, SHARED or ALLOCATED for one listing. A product or variant has one policy: its listings cannot mix SHARED and ALLOCATED. EXTERNAL takes the listing out of the plan. ALLOCATED is a preview and refuses automatic. Never sends a command.
+  """
+  setStockPolicy(
+    accountId: ID!
+    automatic: Boolean
+
+    """Units held back. Whole units."""
+    buffer: Int
+    expectedStockRevision: String!
+
+    """Most units to show. Whole units."""
+    limit: Int
+    listingId: ID!
+    mode: String!
+
+    """Lower goes first."""
+    priority: Int
+  ): ListingStockState!
+
+  """
+  Start collecting an import for a candidate integration holding listings:import and listings:sync.
+  """
+  startImport(accountId: ID!, candidateId: ID!, expectedRevision: Int!): ListingImportSession!
+
+  """
+  Connector with listings:import. Write-only. Pass 1 and pass 2 send identical ordered pages, zero based, at most 200 offers.
+  """
+  submitImportPage(
+    """Stable for the whole pass."""
+    checkpoint: String!
+    final: Boolean!
+
+    """SIMPLE, VARIANT."""
+    kinds: [String!]!
+    offers: [ListingImportOfferInput!]!
+    page: Int!
+    pass: Int!
+    sessionId: ID!
+  ): ListingImportReceipt!
+
+  """
+  Operator only. Queues the command for the assigned connector. A repeated clientKey returns the same command.
+  """
+  update(
+    accountId: ID!
+    assignmentRevision: Int!
+    clientKey: String!
+
+    """
+    Approve the exact priceState revision for a version 2 publication or price change.
+    """
+    expectedPriceRevision: String
+    expectedRevision: Int!
+    expectedValidationRevision: String
+    listingId: ID!
+    selection: JSON
+  ): ListingCommandResult!
+
+  """
+  Operator only. Queues the command for the assigned connector. A repeated clientKey returns the same command.
+  """
+  updatePrice(
+    accountId: ID!
+    assignmentRevision: Int!
+    clientKey: String!
+
+    """
+    Approve the exact priceState revision for a version 2 publication or price change.
+    """
+    expectedPriceRevision: String
+    expectedRevision: Int!
+    expectedValidationRevision: String
+    listingId: ID!
+    selection: JSON
+  ): ListingCommandResult!
+
+  """
+  Operator only. Queue the approved absolute quantity for a connector implementing stock contract 3.
+  """
+  updateStock(
+    accountId: ID!
+    assignmentRevision: Int!
+    clientKey: String!
+    expectedRevision: Int!
+
+    """Exact revision from stockState."""
+    expectedStockRevision: String!
+    listingId: ID!
+  ): ListingCommandResult!
+}
+
+enum ListingOperation {
+  END
+  IMPORT
+  PAUSE
+  PUBLISH
+  RESUME
+  UPDATE_CONTENT
+  UPDATE_PRICE
+  UPDATE_STOCK
+}
+
+type ListingOption {
+  id: String!
+  label: String!
+}
+
+type ListingOptions {
+  items: [ListingOption!]!
+  nextCursor: String
+}
+
+type ListingPage {
+  """
+  Some data of the listed accounts could not be resolved, so fields of this page or the filtered set can be missing.
+  """
+  incomplete: Boolean!
+  items: [ListingSummary!]!
+  nextCursor: String
+}
+
+type ListingPriceObservation {
+  """Gross amount per unit in minor units, a whole number."""
+  amountMinor: Float!
+  currency: String!
+  observedAt: DateTime!
+}
+
+type ListingPriceState {
+  blockedReason: String
+
+  """
+  Anonymous price of the account's sales channel. Null when the product cannot be priced.
+  """
+  calculatedPrice: ListingMoney
+
+  """Last change detected by a background check."""
+  changedAt: DateTime
+
+  """Last background check of the inherited price."""
+  checkedAt: DateTime
+
+  """
+  The marketplace price changed independently. Writes are refused until setPricePolicy resolves it.
+  """
+  conflict: Boolean!
+  currency: String
+
+  """Price a command would carry. Null for EXTERNAL."""
+  desiredPrice: ListingMoney
+
+  """EXTERNAL, INHERIT or OVERRIDE."""
+  mode: String!
+  nextChangeAt: DateTime
+
+  """Last price reported by the marketplace. A hint only."""
+  observed: ListingPriceObservation
+  override: ListingMoney
+  priceRevision: String!
+  source: String
+  taxRate: Float
+}
+
+type ListingQueries {
+  categories(accountId: ID!, after: String, first: Int, query: String): ListingCategories!
+
+  """
+  Checks only the declared operation and listing kind. For price writes also check priceContractVersion 2 and the current priceState. For stock writes also check stockContractVersion 3 and the current stockState. Never sends a command.
+  """
+  checkCapability(accountId: ID!, kind: String!, operation: String!): Boolean!
+
+  """Assigned connector with listings:commands."""
+  command(accountId: ID!, commandId: ID!): ListingCommandResult!
+  commandDecisions(accountId: ID!, commandId: ID!): [ListingCommandDecision!]!
+
+  """
+  Operator only. Desired state, last observation and unsettled commands including blocked successors.
+  """
+  commandState(accountId: ID!, listingId: ID!): ListingCommandState!
+
+  """Operator only."""
+  commandStatus(accountId: ID!, commandId: ID!): ListingCommandResult!
+
+  """
+  Operator only. Deployment switch for listing commands. Individual operations also require permissions and a capable connection.
+  """
+  commandsEnabled: Boolean!
+
+  """
+  Assigned connector with catalog:content only. Projects published content through the current account and model approval.
+  """
+  content(accountId: ID!, expectedContentRevision: String, listingId: ID!): ListingContent!
+  contentModels(accountId: ID!): [ListingContentModel!]!
+
+  """
+  Operator only. One listing with its calculated price and quantity. Null when the account or the listing does not exist in this workspace.
+  """
+  detail(accountId: ID!, listingId: ID!): ListingSummary
+  draft(accountId: ID!, listingId: ID!): ListingDraft!
+
+  """
+  Capabilities of the current assignment. Requires a session with integrations:view and models:view or the assigned connector with listings:read or listings:schema.
+  """
+  effectiveCapabilities(accountId: ID!): EffectiveListingCapabilities!
+
+  """
+  Latest unexpired import session of the account, items ascending after the cursor. Requires a session with integrations:view, integrations:manage, models:view and models:edit.
+  """
+  importSession(accountId: ID!, after: ID, limit: Int, unresolvedOnly: Boolean): ListingImportSession
+
+  """
+  Operator only. Listings of the workspace in creation order, forward only. Requires a session with integrations:view and models:view.
+  """
+  list(
+    accountId: ID
+
+    """nextCursor of the previous page."""
+    after: String
+    channelId: ID
+
+    """1 to 100, 20 by default."""
+    first: Int
+    recordId: ID
+
+    """Exact SKU of the listed product."""
+    sku: String
+
+    """
+    DRAFT, ACTIVE, PAUSED, ENDED, PENDING, REVIEW, FAILED. DRAFT, ACTIVE, PAUSED and ENDED match the intent, the others the sync status.
+    """
+    status: String
+    variantId: String
+  ): ListingPage!
+
+  """
+  Assigned connector with listings:commands. Unsettled commands by ID. Start a fresh scan after the final page. Only PENDING commands can be claimed.
+  """
+  openCommands(accountId: ID!, after: String, first: Int): ListingCommandPage!
+  options(accountId: ID!, after: String, categoryId: String!, fieldId: String!, first: Int, query: String): ListingOptions!
+
+  """Operator preview of the proposed selection. Does not grant access."""
+  previewContent(input: ListingContentInput!, recordId: ID!, variantId: String): ListingContent!
+
+  """
+  Operator only. Price policy, calculated and last observed price of one listing. Never sends a command.
+  """
+  priceState(accountId: ID!, listingId: ID!): ListingPriceState!
+  requirements(accountId: ID!, categoryId: String!): ListingRequirements!
+  schemaRequests(accountId: ID!, after: String, first: Int): ListingSchemaRequests!
+
+  """
+  Operator only. Attribute keys available to this listing from the approved product projection.
+  """
+  sourceKeys(accountId: ID!, listingId: ID!): [String!]!
+
+  """
+  Operator only. Stock policy, desired and last observed quantity of one listing. Never sends a command.
+  """
+  stockState(accountId: ID!, listingId: ID!): ListingStockState!
+
+  """
+  Operator only. Includes former assignments and live attempts. Blocked successors follow their parent in commandState.
+  """
+  unsettledCommands(accountId: ID!, after: String, first: Int): ListingRecoveryPage!
+  validate(accountId: ID!, expectedValidationRevision: String, listingId: ID!): ListingValidation!
+
+  """
+  Operator only. Validates the proposed selection without saving it or queuing a command.
+  """
+  validateUpdate(accountId: ID!, listingId: ID!, selection: JSON!): ListingUpdateValidation!
+}
+
+type ListingRecoveryPage {
+  items: [ListingCommandResult!]!
+  nextCursor: String
+}
+
+type ListingRequirementField {
+  id: String!
+  label: String!
+  max: Float
+  maxLength: Int
+  min: Float
+  required: Boolean!
+  requiredWhen: ListingCondition
+  type: String!
+  unit: String
+}
+
+type ListingRequirements {
+  assignmentRevision: Int!
+  confirmedAt: DateTime
+  conflict: Boolean!
+  digest: String
+  fields: [ListingRequirementField!]!
+  stale: Boolean!
+  version: String!
+}
+
+type ListingSchemaReceipt {
+  conflict: Boolean!
+  digest: String
+  version: String!
+}
+
+type ListingSchemaRequest {
+  categoryId: String!
+  requestRevision: Int!
+  version: String!
+}
+
+type ListingSchemaRequests {
+  assignmentRevision: Int!
+  generation: Int!
+  items: [ListingSchemaRequest!]!
+  nextCursor: String
+}
+
+type ListingSelection {
+  assignmentRevision: Int!
+  bindings: [ListingFieldBinding!]!
+  categoryId: String!
+  schemaDigest: String!
+  schemaVersion: String!
+}
+
+"""
+Quantity of one offer as the marketplace shows it. An observation, never a request to change a quantity.
+"""
+input ListingStockObservationInput {
+  """Time of the read. For a command this must be at or after claim."""
+  observedAt: DateTime!
+
+  """Whole units, 0 or more."""
+  quantity: Int!
+
+  """
+  Opaque version of the offer quantity on the channel. Changes whenever the quantity does. The next write is conditional on it.
+  """
+  sourceVersion: String!
+}
+
+type ListingStockState {
+  """False for previews and externally managed offers."""
+  active: Boolean!
+
+  """
+  The operator opted in to automatic quantity commands. Always false for EXTERNAL and ALLOCATED.
+  """
+  automatic: Boolean!
+
+  """
+  Product stock free to sell, before buffer and limit. Null when the product has no tracked stock. Whole units.
+  """
+  available: Float
+  blockedReason: String
+
+  """Units held back from the offer. Whole units."""
+  buffer: Float!
+
+  """
+  Units left for checkout under this plan. Hypothetical for previews. Whole units.
+  """
+  checkoutAvailable: Float
+
+  """When the marketplace last confirmed a quantity."""
+  confirmedAt: DateTime
+
+  """
+  Units the marketplace may still sell beyond the stock that covers them. Zero when covered. Whole units.
+  """
+  deficit: Float!
+
+  """
+  Quantity a command would carry. Independent of what the marketplace still shows. Null for EXTERNAL. Preview targets cannot be sent. Whole units.
+  """
+  desiredQuantity: Float
+  epoch: Int!
+
+  """Most units the offer may show. Whole units."""
+  limit: Float!
+
+  """
+  EXTERNAL, SHARED or ALLOCATED. EXTERNAL: the seller manages the offer's stock, the listing is outside the plan. SHARED: the offer follows the product's stock minus buffer. ALLOCATED: the offer gets a quantity of its own.
+  """
+  mode: String!
+
+  """Last quantity reported by the marketplace. Can be stale. Whole units."""
+  observedQuantity: Float
+  owner: String!
+
+  """
+  Order in which listings of one product are served when stock is short. Lower goes first.
+  """
+  priority: Int!
+  stockRevision: String!
+
+  """Whether the marketplace quantity matches the desired one."""
+  syncStatus: String!
+}
+
+"""
+One listing as the operator sees it. The intent is what the workspace asked for, the observed state and the sync status are what the channel last confirmed.
+"""
+type ListingSummary {
+  accountId: ID!
+  accountName: String!
+
+  """
+  PUBLISH, EDIT, PAUSE, RESUME, END, RECOVER. A hint for the current viewer. Every mutation authorizes again.
+  """
+  actions: [String!]!
+
+  """Pass it back with every command for this listing."""
+  assignmentRevision: Int!
+  channelId: ID!
+  channelName: String
+  confirmedAt: DateTime
+
+  """
+  Price a command would carry. list returns only a stored override, detail also calculates an inherited price.
+  """
+  desiredPrice: ListingMoney
+
+  """Whole units. Calculated by detail only, null in list."""
+  desiredQuantity: Float
+
+  """Code of the last refused command while the sync is FAILED."""
+  errorCode: String
+  externalOfferId: String
+
+  """DRAFT, ACTIVE, PAUSED or ENDED."""
+  intent: String!
+  listingId: ID!
+  listingRevision: Int!
+  observedAt: DateTime
+  observedPrice: ListingMoney
+  observedQuantity: Float
+
+  """ACTIVE, PAUSED, ENDED or UNKNOWN. Null before a report."""
+  observedState: String
+  priceObservedAt: DateTime
+  productName: String
+  recordId: ID!
+
+  """
+  The specific unresolved command the operator may review. Never substitute a later command.
+  """
+  recoveryCommandId: ID
+  sku: String
+
+  """EXTERNAL, SHARED or ALLOCATED."""
+  stockMode: String
+
+  """
+  PENDING, SYNCED, FAILED or REVIEW. REVIEW also covers a command whose lease ran out.
+  """
+  syncStatus: String
+  variantId: String
+}
+
+type ListingUpdateError {
+  code: String!
+  path: String!
+  source: String!
+}
+
+type ListingUpdateValidation {
+  errors: [ListingUpdateError!]!
+  status: String!
+  validationRevision: String
+}
+
+type ListingValidation {
+  contentRevision: String
+  errors: [ListingFieldError!]!
+  listingRevision: Int!
+  status: String!
+  validationRevision: String
+  values: [ListingFieldValue!]!
+}
+
 input LoginInput {
   email: String!
   locale: String
@@ -4857,6 +5858,7 @@ type Mutation {
   form: FormMutations!
   integration: IntegrationMutations!
   inventory: InventoryMutations!
+  listing: ListingMutations!
   media: MediaMutations!
   member: MemberMutations!
   model: ModelMutations!
@@ -5421,6 +6423,11 @@ type OrderItem {
   listUnitPrice: Int
   modelId: String
   name: String!
+
+  """
+  The marketplace sale line. Null for a direct order or unavailable sale.
+  """
+  offerSource: SaleOfferSource
 
   """Unit price charged (volume break applied, CMS-910)"""
   price: Int!
@@ -8737,6 +9744,7 @@ type Query {
   health: String!
   integration: IntegrationQueries!
   inventory: InventoryQueries!
+  listing: ListingQueries!
   maintenanceWindow: MaintenanceWindow
   media: MediaQueries!
   model: ModelQueries!
@@ -9516,6 +10524,12 @@ type RoleQueries {
   list: [WorkspaceRoleType!]!
 }
 
+enum SaleChannelHistoryStatus {
+  AMBIGUOUS
+  KNOWN
+  UNKNOWN
+}
+
 type SaleDocumentCheck {
   accountId: ID!
   channelId: ID!
@@ -9547,6 +10561,11 @@ input SaleDocumentInput {
   shipping: SaleShippingInput
   shippingAddress: ShippingAddressInput
   soldAt: DateTime!
+
+  """
+  Use UNKNOWN or omit when the source time is unreliable. SECOND requires a binding valid for the full UTC second.
+  """
+  soldAtPrecision: SaleSoldAtPrecision
   source: SaleSourceInput!
   taxRounding: SaleTaxRounding!
   totals: SaleTotalsInput!
@@ -9586,6 +10605,7 @@ type SaleImportLine {
   lineId: String!
   mappedBy: SaleLineMapping!
   name: String!
+  offerSource: SaleOfferSource!
   problem: SaleLineProblem
   quantity: Int!
   recordId: ID
@@ -9616,6 +10636,7 @@ input SaleLineInput {
   """The line ID on the marketplace, unique in the sale."""
   id: String!
   name: String!
+  offer: SaleOfferInput
   quantity: Int!
 
   """Omit it when the marketplace has none."""
@@ -9678,6 +10699,46 @@ type SaleLineStock {
 }
 
 """
+The seller account's case-sensitive offer key. A listing ID is only a hint and must match its history.
+"""
+input SaleOfferInput {
+  externalOfferId: String!
+  listingId: ID
+  namespace: String!
+}
+
+enum SaleOfferMatchSource {
+  BINDING
+  NONE
+}
+
+"""
+Attribution saved on import. Sales integrations can select only status. Details require a session with orders:view, integrations:view and models:view.
+"""
+type SaleOfferSource {
+  accountId: ID
+  bindingId: ID
+  channelIdAtSale: ID
+  channelStatus: SaleChannelHistoryStatus
+  externalOfferId: String
+  listingId: ID
+  namespace: String
+  source: SaleOfferMatchSource
+  status: SaleOfferStatus!
+}
+
+enum SaleOfferStatus {
+  AMBIGUOUS
+  CONFLICT
+  LEGACY
+  MATCHED
+  MISSING_ID
+  PENDING_MAPPING
+  UNBOUND
+  UNCERTAIN_TIME
+}
+
+"""
 MAPPING: lines without a clear product, fixed with resume. STOCK: orders that the stock does not cover, fixed with repairStock or by canceling the order.
 """
 enum SaleProblemKind {
@@ -9692,6 +10753,12 @@ input SaleShippingInput {
 
   """Percent from 0 to 100, at most 4 decimal places."""
   taxRate: Float!
+}
+
+enum SaleSoldAtPrecision {
+  MILLISECOND
+  SECOND
+  UNKNOWN
 }
 
 input SaleSourceInput {
@@ -9769,12 +10836,19 @@ A seller account on a marketplace. Its marketplace and account never change, so 
 """
 type SalesAccount {
   account: String!
+
+  """Changes when the sales integration changes."""
+  assignmentRevision: Int!
   channelId: ID!
   createdAt: DateTime!
   id: ID!
 
   """The only integration that may import sales of the account."""
   integrationId: ID
+
+  """Generation used for listing operations only."""
+  listingAssignmentRevision: Int!
+  listingIntegrationId: ID
   marketplace: String!
   name: String!
 
@@ -9866,6 +10940,11 @@ type SalesImportMutations {
   Session only, with integrations:view and integrations:manage. Replace the name, channel and integration of an account. Sales imported before keep their identity: the new integration gets the same result for them. The change is written to the audit log.
   """
   assignAccount(assignment: SalesAccountAssignmentInput!, expectedRevision: Int!, id: ID!): SalesAccount!
+
+  """
+  Session only. Assign an empty catalog or explicitly pass null to detach. Existing listings require reviewed takeover.
+  """
+  assignListingIntegration(expectedRevision: Int!, id: ID!, integrationId: ID): SalesAccount!
 
   """
   Session only, with integrations:view and integrations:manage. Register a marketplace account, at most 100 per workspace. CONFLICT when it is already registered.
@@ -11439,6 +12518,9 @@ type WebhookEndpoint {
   events: [String!]!
   id: String!
   integrationId: String
+
+  """Read-only subscriptions managed via listing.setSignals."""
+  listingSignals: [String!]!
   updatedAt: DateTime!
 
   """
@@ -11544,6 +12626,10 @@ type WebhookReplayTarget {
 }
 
 type Workspace {
+  """
+  Whether marketplace listings are rolled out to this workspace. Listing commands also need the platform switch.
+  """
+  channelListingsEnabled: Boolean!
   createdAt: DateTime!
   id: String!
   isOwner: Boolean!
