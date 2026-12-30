@@ -4507,12 +4507,22 @@ type ListingMutations {
   """
   announceCapabilities(input: AnnounceListingCapabilitiesInput!): EffectiveListingCapabilities!
   approveContentMapping(input: ListingContentInput!): ListingContentMapping!
+
+  """
+  Session only. Approves the previewed price and queues one UPDATE_PRICE command. Refused when the preview or the configuration moved.
+  """
+  approvePriceSync(accountId: ID!, clientKey: String!, expectedPriceRevision: String!, expectedRevision: Int!, listingId: ID!): Boolean!
   cancelImport(expectedVersion: Int!, sessionId: ID!): ListingImportSession!
 
   """
   Assigned connector with listings:commands. Leases the command and returns its payload.
   """
   claimCommand(accountId: ID!, assignmentRevision: Int!, commandId: ID!, contractVersion: Int!, listingRevision: Int!): ListingCommandClaim!
+
+  """
+  Session only. Sets the mode and limits of price sync for one listing and approves the observed price as its baseline. OFF stops it and ignores expectedPriceRevision.
+  """
+  configurePriceSync(accountId: ID!, dailyDropBps: Int!, expectedPriceRevision: String!, expectedRevision: Int!, listingId: ID!, maxChangeBps: Int!, minimumMinor: Float!, mode: String!): ListingPriceSync!
 
   """
   Operator only. Approve the exact targets and operation of a draft or publication preview. Repeating confirmation returns the existing job.
@@ -4899,6 +4909,64 @@ type ListingPriceState {
   taxRate: Float
 }
 
+type ListingPriceSync {
+  """
+  AUTO needs a capability verified by the platform for this exact account assignment. A connector declaration is not one.
+  """
+  autoAvailable: Boolean!
+
+  """Marketplace price approved at opt-in or confirmed by a sync command."""
+  baseline: ListingMoney
+
+  """
+  Largest cumulative drop per UTC day in basis points of the price the day opened at. Never below maxChangeBps.
+  """
+  dailyDropBps: Int!
+  desiredPrice: ListingMoney
+  eligibleBaseline: ListingMoney
+
+  """Latest skips and changes, oldest first."""
+  history: [ListingPriceSyncEvent!]!
+
+  """
+  Largest single change in basis points of the lower of the two prices, 1 to 10000.
+  """
+  maxChangeBps: Int!
+
+  """Lowest price sync may send, in minor units."""
+  minimumMinor: Float!
+
+  """OFF, OBSERVE, APPROVAL or AUTO."""
+  mode: String!
+  nextChangeAt: DateTime
+  observed: ListingMoney
+
+  """
+  The marketplace price has differed from the desired price for too long. Monitored after opt-in, including after STOP and never bypasses a limit.
+  """
+  overdue: Boolean!
+  priceRevision: String!
+
+  """
+  Null for a valid proposal. Approval requires APPROVAL or AUTO. Otherwise EXTERNAL, NO_BASELINE, CURRENCY_MISMATCH, PRICE_CONFLICT, CHANNEL_CHANGED, STALE_ASSIGNMENT, BELOW_MINIMUM, CHANGE_LIMIT, DAILY_LIMIT, RATE_LIMIT, UNAVAILABLE, UNCHANGED, DISABLED, PENDING, UNKNOWN, OVERDUE, PROPOSED, REJECTED, CONFIRMED or a blockedReason of priceState.
+  """
+  reason: String
+
+  """Configuration revision. 0 when never configured."""
+  revision: Int!
+}
+
+type ListingPriceSyncEvent {
+  at: DateTime!
+  from: ListingMoney
+
+  """
+  EXTERNAL, NO_BASELINE, CURRENCY_MISMATCH, PRICE_CONFLICT, CHANNEL_CHANGED, STALE_ASSIGNMENT, BELOW_MINIMUM, CHANGE_LIMIT, DAILY_LIMIT, RATE_LIMIT, UNAVAILABLE, UNCHANGED, DISABLED, PENDING, UNKNOWN, OVERDUE, PROPOSED, REJECTED, CONFIRMED or a blockedReason of priceState.
+  """
+  reason: String!
+  to: ListingMoney
+}
+
 type ListingQueries {
   """
   Operator only. Whether bulk listing work is rolled out to this workspace.
@@ -5004,6 +5072,11 @@ type ListingQueries {
   Operator only. Price policy, calculated and last observed price of one listing. Never sends a command.
   """
   priceState(accountId: ID!, listingId: ID!): ListingPriceState!
+
+  """
+  Session only. Price sync configuration and preview of one listing. Never sends a command.
+  """
+  priceSync(accountId: ID!, listingId: ID!): ListingPriceSync!
   requirements(accountId: ID!, categoryId: String!): ListingRequirements!
   schemaRequests(accountId: ID!, after: String, first: Int): ListingSchemaRequests!
 
