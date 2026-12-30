@@ -533,6 +533,11 @@ input AnnounceListingCapabilitiesInput {
   accountId: ID!
   assignmentRevision: Int!
 
+  """
+  Declare FULL or TITLE_ONLY with UPDATE_CONTENT. Omit to disable bulk content changes.
+  """
+  bulkContentMode: String
+
   """Version 1."""
   contractVersion: Int!
 
@@ -1301,6 +1306,24 @@ type BulkUpdateModelRecordsResult {
   """
   unchanged: Int!
   updated: Int!
+}
+
+type BundleComponent {
+  """Available component units before division by quantity."""
+  available: Float!
+  name: String!
+
+  """Units used by one bundle."""
+  quantity: Int!
+  recordId: ID!
+  sku: String
+  variantId: String
+}
+
+input BundleComponentInput {
+  quantity: Int!
+  recordId: ID!
+  variantId: String
 }
 
 """Order of account.catalogPrices by the member's own price."""
@@ -2889,6 +2912,11 @@ input EditorialWorkflowStageInput {
 
 type EffectiveListingCapabilities {
   assignmentRevision: Int!
+
+  """
+  Opt-in bulk content support. FULL or TITLE_ONLY. Absent for legacy connectors.
+  """
+  bulkContentMode: String
   contractVersion: Int!
   declarationRevision: Int!
   operations: [ListingCapability!]!
@@ -4155,6 +4183,20 @@ input ListingAttributeSourceInput {
   variant: Boolean!
 }
 
+"""
+Field groups compared with the last successful submission from Cmssy. The channel may have changed since.
+"""
+type ListingBulkContentChange {
+  accountId: ID!
+  baselineKnown: Boolean!
+  changedFields: [String!]!
+  clearCount: Int!
+  locale: String
+  mode: String
+  overrideCount: Int!
+  productLabel: String!
+}
+
 input ListingBulkExpectedEditInput {
   listingId: ID!
   listingRevision: Int!
@@ -4165,6 +4207,7 @@ input ListingBulkExpectedEditInput {
 """One frozen account and product target of a bulk plan."""
 type ListingBulkItem {
   accountName: String!
+  contentChange: ListingBulkContentChange
 
   """
   Why the target is blocked or failed. Draft creation can block with ACCOUNT_UNASSIGNED, PRODUCT_WITHDRAWN, PRODUCT_UNAVAILABLE or LISTING_EXISTS. MISSING_CATEGORY requires editing the draft before publication.
@@ -4172,11 +4215,13 @@ type ListingBulkItem {
   error: String
   id: ID!
   label: String!
+  lifecycleChange: ListingBulkLifecycleChange
 
   """
   The listing the target produced, or the only existing listing that blocks it.
   """
   listingId: ID
+  priceChange: ListingBulkPriceChange
 
   """
   Frozen publication details. Absent for draft creation and older previews.
@@ -4185,6 +4230,7 @@ type ListingBulkItem {
 
   """READY, BLOCKED, WORKING, SUCCEEDED, FAILED, UNKNOWN or SUBMITTED."""
   status: String!
+  stockChange: ListingBulkStockChange
   variantId: String
 }
 
@@ -4198,7 +4244,9 @@ type ListingBulkJob {
   items: [ListingBulkItem!]!
   nextCursor: String
 
-  """DRAFT or PUBLISH."""
+  """
+  DRAFT, PUBLISH, UPDATE_PRICE, UPDATE_STOCK, UPDATE_CONTENT, PAUSE, RESUME or END.
+  """
   operation: String!
   ready: Int!
 
@@ -4213,12 +4261,45 @@ type ListingBulkJob {
   working: Int!
 }
 
+type ListingBulkLifecycleChange {
+  accountId: ID!
+  after: String!
+  before: String!
+  productLabel: String!
+}
+
+"""
+Frozen gross unit prices in minor units. No price policy or sync mode is changed.
+"""
+type ListingBulkPriceChange {
+  accountId: ID!
+  after: ListingMoney
+  before: ListingMoney
+  mode: String!
+  productLabel: String!
+  syncMode: String!
+  taxRate: Float
+}
+
 type ListingBulkPublication {
   accountId: ID!
   assignmentRevision: Int!
   price: ListingMoney
   productLabel: String!
   recordId: ID!
+}
+
+"""Observed quantity and the frozen target from the shared stock plan."""
+type ListingBulkStockChange {
+  accountId: ID!
+  after: Float
+  available: Float
+  before: Float
+  buffer: Float!
+  limit: Float!
+  mode: String!
+  productLabel: String!
+  risk: Boolean!
 }
 
 type ListingCapability {
@@ -4266,6 +4347,10 @@ type ListingCategoryReceipt {
 }
 
 type ListingCommandClaim {
+  """
+  For TITLE_ONLY, send only the title. Empty fields in the v1 payload are placeholders, never instructions to clear data.
+  """
+  bulkContentMode: String
   command: ListingCommandResult!
 
   """Returned once. Send it back with reportCommand."""
@@ -4517,7 +4602,15 @@ type ListingMutations {
   """
   Assigned connector with listings:commands. Leases the command and returns its payload.
   """
-  claimCommand(accountId: ID!, assignmentRevision: Int!, commandId: ID!, contractVersion: Int!, listingRevision: Int!): ListingCommandClaim!
+  claimCommand(
+    """Opt in only if the worker can restrict TITLE_ONLY writes to the title."""
+    acceptTitleOnly: Boolean
+    accountId: ID!
+    assignmentRevision: Int!
+    commandId: ID!
+    contractVersion: Int!
+    listingRevision: Int!
+  ): ListingCommandClaim!
 
   """
   Session only. Sets the mode and limits of price sync for one listing and approves the observed price as its baseline. OFF stops it and ignores expectedPriceRevision.
@@ -4525,9 +4618,29 @@ type ListingMutations {
   configurePriceSync(accountId: ID!, dailyDropBps: Int!, expectedPriceRevision: String!, expectedRevision: Int!, listingId: ID!, maxChangeBps: Int!, minimumMinor: Float!, mode: String!): ListingPriceSync!
 
   """
-  Operator only. Approve the exact targets and operation of a draft or publication preview. Repeating confirmation returns the existing job.
+  Operator only. Approve a frozen preview once. Repeating confirmation returns the existing job.
   """
-  confirmBulk(jobId: ID!): ListingBulkJob!
+  confirmBulk(
+    """Confirm explicit field clears on ready offers."""
+    acknowledgeContentClear: Boolean
+
+    """
+    Confirm replacing content, including possible manual edits on the channel.
+    """
+    acknowledgeContentOverwrite: Boolean
+
+    """Confirm ending the ready offers permanently."""
+    acknowledgeEnd: Boolean
+
+    """
+    Explicit consent to ready zero or last-unit stock changes in this preview.
+    """
+    acknowledgeStockRisk: Boolean
+
+    """Exact number of ready offers approved for END."""
+    endCount: Int
+    jobId: ID!
+  ): ListingBulkJob!
   createDraft(accountId: ID!, recordId: ID!, variantId: String): ListingDraft!
 
   """Create a listing-only destination. The signing secret is shown once."""
@@ -4611,6 +4724,21 @@ type ListingMutations {
   ): ListingBulkJob!
 
   """
+  Operator only. Compare up to 100 offers with the last successful submission. Confirm before overwriting possible channel edits.
+  """
+  previewBulkContent(listingIds: [ID!]!): ListingBulkJob!
+
+  """
+  Operator only. Preview PAUSE or RESUME for up to 100 offers, or END for up to 10. Job controls are separate.
+  """
+  previewBulkLifecycle(listingIds: [ID!]!, operation: String!): ListingBulkJob!
+
+  """
+  Operator only. Preview a one-time push of current desired prices for up to 100 offers. Confirm the frozen job within 15 minutes. No change to recurring sync.
+  """
+  previewBulkPrice(listingIds: [ID!]!): ListingBulkJob!
+
+  """
   Operator only. Checks each draft like a single publication and stores the approved revisions as a preview job. Queues nothing until the job is confirmed.
   """
   previewBulkPublish(
@@ -4620,6 +4748,11 @@ type ListingMutations {
     expectedEdit: ListingBulkExpectedEditInput
     listingIds: [ID!]!
   ): ListingBulkJob!
+
+  """
+  Operator only. Preview shared inventory for up to 100 offers. Select one offer per product and variant. Zero and last-unit changes require explicit acknowledgement.
+  """
+  previewBulkStock(listingIds: [ID!]!): ListingBulkJob!
 
   """
   Operator only. Queues the command for the assigned connector. A repeated clientKey returns the same command.
@@ -6179,6 +6312,13 @@ type Mutation {
   blockManifest: BlockManifestMutations!
   cart: CartMutations!
   customer: CustomerMutations!
+  defineProductBundle(
+    components: [BundleComponentInput!]!
+
+    """Use zero for the first definition."""
+    expectedRevision: Int!
+    recordId: ID!
+  ): ProductBundle!
   discount: DiscountMutations!
   email: EmailMutations!
   form: FormMutations!
@@ -6601,6 +6741,14 @@ enum OrderBlock {
   STOCK_SHORTAGE
 }
 
+type OrderBundleComponent {
+  """Zero-based index in this order item's saved bundle."""
+  componentIndex: Int!
+  quantity: Int!
+  recordId: ID!
+  variantId: String
+}
+
 """The sales channel an order was placed through, frozen."""
 type OrderChannel {
   id: String!
@@ -6728,6 +6876,10 @@ enum OrderInvoiceKind {
 }
 
 type OrderItem {
+  """
+  Components per unit at purchase. Empty for simple items or without an admin session with orders:view and models:view.
+  """
+  bundleComponents: [OrderBundleComponent!]!
   currency: String!
 
   """Stable line id used by shipments."""
@@ -7363,7 +7515,7 @@ type OrderReturn {
   refundLimitedByPayment: Boolean!
 
   """
-  The imported discount could not be attributed safely. Supply a verified amount.
+  Supply a verified amount for an incomplete bundle receipt or an imported discount that cannot be attributed safely.
   """
   refundRequiresAmount: Boolean!
 
@@ -7383,6 +7535,12 @@ type OrderReturn {
   updatedAt: DateTime!
 }
 
+type OrderReturnComponent {
+  componentIndex: Int!
+  receivedQuantity: Int!
+  restockQuantity: Int!
+}
+
 type OrderReturnEvent {
   actor: ReturnOrigin!
   at: DateTime!
@@ -7394,6 +7552,11 @@ type OrderReturnEvent {
 }
 
 type OrderReturnLine {
+  """
+  Loose parts received in addition to whole units. Same access as OrderItem.bundleComponents.
+  """
+  components: [OrderReturnComponent!]!
+
   """The order line's id."""
   itemId: ID!
   quantity: Int!
@@ -8900,6 +9063,17 @@ input ProductBulkSelectionInput {
   ids: [ID!]
 }
 
+type ProductBundle {
+  available: Float!
+  blockedReason: String
+  components: [BundleComponent!]!
+
+  """Zero-based index of the limiting component, if any."""
+  limitingIndex: Int
+  revision: Int!
+  versionId: ID!
+}
+
 input ProductCatalogFilterInput {
   hasVariants: Boolean
 
@@ -10113,6 +10287,7 @@ type Query {
   pageType: PageTypeQueries!
   priceList: PriceListQueries!
   product: ProductQueries!
+  productBundle(recordId: ID!): ProductBundle
   property: PropertyQueries!
   public: PublicQueries!
   record: RecordQueries!
@@ -10802,8 +10977,25 @@ enum ReturnReason {
   wrong_item
 }
 
+input ReturnReceivedComponentInput {
+  """Index from OrderItem.bundleComponents."""
+  componentIndex: Int!
+
+  """Positive integer number of loose parts."""
+  receivedQuantity: Int!
+
+  """Integer up to the received quantity. Defaults to all received parts."""
+  restockQuantity: Int
+}
+
 input ReturnReceivedLineInput {
+  """
+  Loose parts in addition to whole units. List each index once. Omitted parts count as zero. Requires an admin session with orders:view, orders:manage and models:view.
+  """
+  components: [ReturnReceivedComponentInput!]
   itemId: ID!
+
+  """Whole units received. Use zero for loose components only."""
   receivedQuantity: Int!
 
   """Defaults to the received quantity."""
