@@ -346,16 +346,6 @@ type AiAvailableConfig {
   provider: AiProviderType!
 }
 
-"""AI generation history entry"""
-type AiGenerationHistory {
-  createdAt: DateTime!
-  id: String!
-  model: String!
-  prompt: String!
-  result: String!
-  tokensUsed: Int!
-}
-
 """Result of AI text generation"""
 type AiGenerationResult {
   model: String!
@@ -424,9 +414,6 @@ enum AiProviderType {
 }
 
 type AiQueries {
-  """Get AI generation history for a source"""
-  generationHistory(sourceId: String, sourceType: String!): [AiGenerationHistory!]!
-
   """Get AI provider configuration for the current workspace"""
   provider: AiProvider!
 
