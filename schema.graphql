@@ -240,7 +240,27 @@ type AdminCart {
   itemCount: Int!
   status: String!
   totalValue: Int!
+
+  """
+  Cart value in minor units, including totals above the GraphQL Int range.
+  """
+  totalValueMinor: Float!
   updatedAt: DateTime!
+}
+
+type AdminCartLine {
+  atAddition: Boolean!
+  currency: String!
+  name: String!
+  productMissing: Boolean!
+  quantity: Int!
+  selections: [String!]!
+  sku: String
+
+  """
+  Unit price in minor units at first addition, or last recorded price for older lines.
+  """
+  unitPrice: Float!
 }
 
 type AdminCartList {
@@ -256,6 +276,14 @@ type AdminCartMutations {
   delete(ids: [ID!]!): Int!
 }
 
+type AdminCartPreview {
+  currency: String
+  lines: [AdminCartLine!]!
+  status: String!
+  totalValue: Float!
+  updatedAt: DateTime!
+}
+
 type AdminCartQueries {
   analytics(range: CartAnalyticsRange!): CartAnalytics!
   list(
@@ -267,6 +295,7 @@ type AdminCartQueries {
     skip: Int
     status: String
   ): AdminCartList!
+  preview(cartId: ID!): AdminCartPreview
 }
 
 """
@@ -1449,6 +1478,10 @@ type Cart {
 }
 
 type CartAnalytics {
+  """
+  Carts first added in this UTC window within retained history. Each stage counts a cart once at or after its first addition through the window end.
+  """
+  cohort: CartFunnel!
   conversionRate: Float
   from: DateTime!
   funnel: CartFunnel!
@@ -1463,6 +1496,10 @@ type CartAnalytics {
 }
 
 type CartAnalyticsPeriod {
+  """
+  Carts first added in this UTC window within retained history. Each stage counts a cart once at or after its first addition through the window end.
+  """
+  cohort: CartFunnel!
   conversionRate: Float
   from: DateTime!
   funnel: CartFunnel!
@@ -2269,6 +2306,11 @@ input CreatePriceListInput {
   """
   channels: [String!]
   endsAt: DateTime
+
+  """
+  Optional snapshot of every destination channel after this write. A change to its identity or price access raises VERSION_CONFLICT.
+  """
+  expectedChannels: [PriceListChannelExpectation!]
   name: String!
 
   """
@@ -4126,6 +4168,72 @@ input ListingAttributeSourceInput {
   variant: Boolean!
 }
 
+input ListingBulkExpectedEditInput {
+  listingId: ID!
+  listingRevision: Int!
+  sourceJobId: ID!
+  validationRevision: String!
+}
+
+"""One frozen account and product target of a bulk plan."""
+type ListingBulkItem {
+  accountName: String!
+
+  """
+  Why the target is blocked or failed. Draft creation can block with ACCOUNT_UNASSIGNED, PRODUCT_WITHDRAWN, PRODUCT_UNAVAILABLE or LISTING_EXISTS. MISSING_CATEGORY requires editing the draft before publication.
+  """
+  error: String
+  id: ID!
+  label: String!
+
+  """
+  The listing the target produced, or the only existing listing that blocks it.
+  """
+  listingId: ID
+
+  """
+  Frozen publication details. Absent for draft creation and older previews.
+  """
+  publication: ListingBulkPublication
+
+  """READY, BLOCKED, WORKING, SUCCEEDED, FAILED, UNKNOWN or SUBMITTED."""
+  status: String!
+  variantId: String
+}
+
+"""
+A bulk plan of one operator. The targets are frozen when the plan is created.
+"""
+type ListingBulkJob {
+  blocked: Int!
+  failed: Int!
+  id: ID!
+  items: [ListingBulkItem!]!
+  nextCursor: String
+
+  """DRAFT or PUBLISH."""
+  operation: String!
+  ready: Int!
+
+  """A worker still holds a live lease on this paused job."""
+  settling: Boolean!
+
+  """PREVIEW, RUNNING, PAUSED or DONE."""
+  status: String!
+  succeeded: Int!
+  total: Int!
+  unknown: Int!
+  working: Int!
+}
+
+type ListingBulkPublication {
+  accountId: ID!
+  assignmentRevision: Int!
+  price: ListingMoney
+  productLabel: String!
+  recordId: ID!
+}
+
 type ListingCapability {
   kinds: [ListingKind!]!
   operation: ListingOperation!
@@ -4418,6 +4526,11 @@ type ListingMutations {
   Assigned connector with listings:commands. Leases the command and returns its payload.
   """
   claimCommand(accountId: ID!, assignmentRevision: Int!, commandId: ID!, contractVersion: Int!, listingRevision: Int!): ListingCommandClaim!
+
+  """
+  Operator only. Approve the exact targets and operation of a draft or publication preview. Repeating confirmation returns the existing job.
+  """
+  confirmBulk(jobId: ID!): ListingBulkJob!
   createDraft(accountId: ID!, recordId: ID!, variantId: String): ListingDraft!
 
   """Create a listing-only destination. The signing secret is shown once."""
@@ -4473,6 +4586,43 @@ type ListingMutations {
     listingId: ID!
     selection: JSON
   ): ListingCommandResult!
+
+  """
+  Operator only. Stop claiming new items. Items already in progress finish.
+  """
+  pauseBulk(jobId: ID!): ListingBulkJob!
+
+  """
+  Operator only. Plan empty drafts for the selected products on each selected account. Creates the plan and nothing else. A plan holds at most 2000 targets. Requires a session with integrations:view, models:view, models:edit and media:view.
+  """
+  previewBulk(
+    accountIds: [ID!]!
+
+    """Keep only the selected accounts that sell on these."""
+    channelIds: [ID!]
+    recordIds: [ID!]
+
+    """
+    Catalog search. Alone it selects every match, with IDs it narrows them.
+    """
+    search: String
+
+    """
+    Narrow a product to these variants. A product without a selected variant takes all of its variants.
+    """
+    variantIds: [String!]
+  ): ListingBulkJob!
+
+  """
+  Operator only. Checks each draft like a single publication and stores the approved revisions as a preview job. Queues nothing until the job is confirmed.
+  """
+  previewBulkPublish(
+    """
+    Rebuild an unconfirmed preview. The edited draft must match its validated revision to be ready.
+    """
+    expectedEdit: ListingBulkExpectedEditInput
+    listingIds: [ID!]!
+  ): ListingBulkJob!
 
   """
   Operator only. Queues the command for the assigned connector. A repeated clientKey returns the same command.
@@ -4539,6 +4689,11 @@ type ListingMutations {
 
     """Fresh marketplace readback for an applied stock command (v3)."""
     observedStock: ListingStockObservationInput
+
+    """
+    Optional marketplace creation timestamp for a successful PUBLISH. ISO 8601 with seconds and up to three fractional digits. Omit without verified evidence.
+    """
+    offerCreatedAt: String
     outcome: String!
     retryAfterSeconds: Int
   ): ListingCommandResult!
@@ -4562,6 +4717,11 @@ type ListingMutations {
     listingId: ID!
     selection: JSON
   ): ListingCommandResult!
+
+  """
+  Operator only. Continue a paused job with the current session. Finished items are never repeated.
+  """
+  resumeBulk(jobId: ID!): ListingBulkJob!
 
   """
   ACCEPT an unambiguous suggestion or exact match, MAP one record and optional variant, SKIP unbound items. At most 200 items.
@@ -4753,6 +4913,22 @@ type ListingPriceState {
 }
 
 type ListingQueries {
+  """
+  Operator only. Whether bulk listing work is rolled out to this workspace.
+  """
+  bulkEnabled: Boolean!
+
+  """
+  Operator only. A bulk plan of the caller with one page of its targets, the latest running or paused job before other plans without jobId. Null when the caller has no such plan.
+  """
+  bulkJob(
+    """nextCursor of the previous page."""
+    after: String
+
+    """1 to 200, 50 by default."""
+    first: Int
+    jobId: ID
+  ): ListingBulkJob
   categories(accountId: ID!, after: String, first: Int, query: String): ListingCategories!
 
   """
@@ -4812,6 +4988,11 @@ type ListingQueries {
     """1 to 100, 20 by default."""
     first: Int
     recordId: ID
+
+    """
+    Literal product name or listed SKU, ignoring case. Exact SKUs first. Use instead of sku.
+    """
+    search: String
 
     """Exact SKU of the listed product."""
     sku: String
@@ -4886,6 +5067,70 @@ type ListingRequirements {
   fields: [ListingRequirementField!]!
   stale: Boolean!
   version: String!
+}
+
+"""
+The current order line, including any edits after creation. Its name comes from the order, not the current catalog. Offer attribution uses evidence from the sale.
+"""
+type ListingSalesLine {
+  """
+  Gross value of the line after discounts, in minor units, without shipping. Null when an old import cannot split its discount; the order then carries the value in unallocatedGross.
+  """
+  gross: Float
+  itemId: ID!
+
+  """
+  Opaque report-only reference for a legacy selection without a variant ID.
+  """
+  legacyVariantRef: String
+
+  """
+  The listing the line was sold from. Null unless the import proves it; a SKU or the current account never does.
+  """
+  listingId: ID
+  name: String!
+  productId: ID
+  quantity: Int!
+
+  """
+  Gross value of the received units in minor units. Null when gross is null.
+  """
+  returnedGross: Float
+
+  """Units physically received back."""
+  returnedQuantity: Int!
+  sku: String
+  variantId: ID
+}
+
+"""
+Goods ordered in one order, in one currency. Ordered is not paid. Amounts are never added across currencies.
+"""
+type ListingSalesOrder {
+  accountId: ID
+  canceled: Boolean!
+
+  """
+  The channel at the time of sale. Null when an import does not record it.
+  """
+  channelId: ID
+  currency: String!
+  lines: [ListingSalesLine!]!
+  orderId: ID!
+  orderNumber: Float
+
+  """
+  Money paid back on the order in minor units, shipping included. It belongs to the order, never to a line.
+  """
+  refundedAmount: Float!
+
+  """
+  When the sale happened: the marketplace sale time of an imported order, the creation time of any other.
+  """
+  soldAt: DateTime!
+
+  """Gross value of goods in minor units that no line carries."""
+  unallocatedGross: Float!
 }
 
 type ListingSchemaReceipt {
@@ -5101,6 +5346,27 @@ input ManualOrderItemInput {
   quantity: Int!
   recordId: ID
   variantSelections: JSON
+}
+
+type ManualOrderQuote {
+  currency: String!
+  fingerprint: String!
+  lines: [ManualOrderQuoteLine!]!
+  pricesIncludeTax: Boolean!
+  removedTax: Int!
+  subtotal: Int!
+  tax: Int!
+  total: Int!
+}
+
+type ManualOrderQuoteLine {
+  gross: Int!
+  name: String!
+  net: Int!
+  price: Int!
+  quantity: Int!
+  sku: String
+  tax: Int!
 }
 
 input MarkOrderPaidInput {
@@ -6527,7 +6793,13 @@ type OrderMutations {
 
   """Close a received return without a refund."""
   completeReturn(input: ReturnActionInput!): Order!
-  create(input: CreateManualOrderInput!): Order!
+  create(
+    """
+    Reject a new order with QUOTE_CHANGED if its quote fingerprint changed. A replay with a different quote returns ORDER_ALREADY_PLACED.
+    """
+    expectedQuote: String
+    input: CreateManualOrderInput!
+  ): Order!
   createForIntegration(input: IntegrationOrderInput!): CommerceOperation!
 
   """
@@ -6873,6 +7145,16 @@ type OrderQueries {
   openExternalOperations(after: String, first: Int): ExternalOperationsPage!
   pipeline: OrderPipeline!
   queueCounts: OrderQueueCounts!
+
+  """
+  Current manual order amounts in minor units. No inventory reservation or price lock.
+  """
+  quoteManual(input: CreateManualOrderInput!): ManualOrderQuote!
+
+  """
+  Session only, with orders:view, models:view and integrations:view. Every order sold in the period, with its lines. Both days are inclusive UTC dates (YYYY-MM-DD), at most 93 days, none in the future. A period with more than 100 orders or 500 lines is refused with LIMIT_EXCEEDED and never answered in part.
+  """
+  salesByListing(from: String!, to: String!): [ListingSalesOrder!]!
 
   """
   Order lines of the workspace summed by SKU, company or month, one row per group and currency. Net sales in minor units: line value excluding VAT, before the order discount and shipping; refunds and returns are not deducted. VAT is recomputed per line, so an order rounded per_rate can differ from its invoice by 1 minor unit per line. Unpaid orders count; only canceled orders are left out by default.
@@ -8272,6 +8554,12 @@ type PriceListAssigneePage {
   nextCursor: String
 }
 
+input PriceListChannelExpectation {
+  id: ID!
+  key: String!
+  priceAccess: ChannelPriceAccess!
+}
+
 type PriceListCurrencyCount {
   count: Int!
   currency: String!
@@ -8693,6 +8981,11 @@ type ProductQueries {
     Cursor from the previous page's nextCursor. The page starts after the row it names, in the same sort; it cannot be combined with a non-zero offset.
     """
     after: String
+
+    """
+    Manual order search. Exclude products with only withdrawn variants and ignore withdrawn SKU matches before pagination.
+    """
+    excludeWithdrawn: Boolean
     filter: ProductCatalogFilterInput
     limit: Int
 
@@ -12111,6 +12404,16 @@ input UpdatePriceListInput {
 
   """Pass null to clear; leave out to keep."""
   endsAt: DateTime
+
+  """
+  Optional snapshot of every destination channel after this write. A change to its identity or price access raises VERSION_CONFLICT.
+  """
+  expectedChannels: [PriceListChannelExpectation!]
+
+  """
+  Pass the list's original updatedAt to reject stale edits with VERSION_CONFLICT.
+  """
+  expectedUpdatedAt: DateTime
   name: String
   percentOff: Float
 
