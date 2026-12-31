@@ -1,3 +1,8 @@
+import {
+  count, counter as quantity, digest, list, matching, nullable, oneOf, shape,
+  type Decoder, type Shape,
+} from "./wire-decoder";
+
 // What claimCommand hands over is untyped JSON. Its shape depends on the
 // operation and the contract version of the command, so each pair has one exact
 // decoder. Anything else is refused whole: a connector must never act on a
@@ -104,60 +109,9 @@ export type CmssyListingCommandPayload =
     }
   | { usable: false; reason: CmssyListingCommandPayloadRefusal };
 
-// Undefined means invalid. JSON has no undefined, so it never is a value.
-type Decoder<T> = (value: unknown) => T | undefined;
-type Shape<T> = { [K in keyof T]-?: Decoder<T[K]> };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// Exactly these keys: an extra one is a contract this SDK does not know.
-function shape<T>(fields: Shape<T>): Decoder<T> {
-  const keys = Object.keys(fields) as (keyof T & string)[];
-  return (value) => {
-    if (!isRecord(value) || Object.keys(value).length !== keys.length) return undefined;
-    const decoded: Partial<T> = {};
-    for (const key of keys) {
-      if (!Object.hasOwn(value, key)) return undefined;
-      const field = fields[key](value[key]);
-      if (field === undefined) return undefined;
-      decoded[key] = field;
-    }
-    return decoded as T;
-  };
-}
-
-function list<T>(item: Decoder<T>): Decoder<T[]> {
-  return (value) => {
-    if (!Array.isArray(value)) return undefined;
-    const decoded: T[] = [];
-    for (const entry of value) {
-      const one = item(entry);
-      if (one === undefined) return undefined;
-      decoded.push(one);
-    }
-    return decoded;
-  };
-}
-
-function nullable<T>(inner: Decoder<T>): Decoder<T | null> {
-  return (value) => (value === null ? null : inner(value));
-}
-
-function oneOf<const T extends string>(...allowed: T[]): Decoder<T> {
-  return (value) => allowed.find((entry) => entry === value);
-}
-
-function matching(pattern: RegExp): Decoder<string> {
-  return (value) => (typeof value === "string" && pattern.test(value) ? value : undefined);
-}
-
 const string: Decoder<string> = (value) => (typeof value === "string" ? value : undefined);
 const text: Decoder<string> = (value) =>
   typeof value === "string" && value.length > 0 ? value : undefined;
-const count: Decoder<number> = (value) =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const amount: Decoder<number> = (value) => {
   const whole = count(value);
   return whole === undefined || whole === 0 ? undefined : whole;
@@ -165,7 +119,6 @@ const amount: Decoder<number> = (value) => {
 const rate: Decoder<number> = (value) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 const currency = matching(/^[A-Z]{3}$/);
-const digest = matching(/^[0-9a-f]{64}$/);
 const version1: Decoder<1> = (value) => (value === 1 ? 1 : undefined);
 
 // An external ID is opaque and case-sensitive: one with surrounding whitespace
@@ -190,11 +143,6 @@ const price = shape<CmssyListingCommandPrice>({
   taxRate: nullable(rate),
   observed: nullable(shape({ amountMinor: amount, currency })),
 });
-
-const quantity: Decoder<number> = (value) => {
-  const n = count(value);
-  return n !== undefined && n <= 2147483647 ? n : undefined;
-};
 
 const stock = shape<CmssyListingCommandStock>({
   quantity,

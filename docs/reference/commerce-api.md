@@ -21,8 +21,9 @@ await cmssy.references.bind({
 for await (const order of cmssy.orders.all({ state: "open" })) console.log(order.id);
 ```
 
-The token names its workspace, so there is nothing else to configure. Every
-type comes from the cmssy schema. Amounts are integers in minor units.
+The token names its workspace. GraphQL operations use generated types.
+The SDK also describes the versioned JSON contracts below. Amounts are
+integers in minor units.
 
 ## What it covers
 
@@ -49,6 +50,55 @@ type comes from the cmssy schema. Amounts are integers in minor units.
 `list` reads one page of `first` items and returns `nextCursor`. `all` walks the
 pages for you and takes `maxItems`. For anything else, pass your own
 `typedOperation` to `cmssy.execute`.
+
+## Connector runtime v1 (preview)
+
+Check your server schema before opting in. It must expose `integration.runtimeGeneration`
+and the `claimRuntime`, `pollRuntime` and `reportRuntime` mutations under `integration`.
+The SDK's bundled schema currently lacks those fields. Updating the SDK alone
+does not enable the server operations. Keep the existing key-only flow until
+the server supports all four.
+
+A key-only client can keep using its existing operations. For lifecycle
+control, approve a [manifest](https://github.com/cmssy-io/connectors/tree/main/manifest)
+and a binding with explicit streams. Grant `connector:runtime` to both the
+integration and its worker key, plus the minimum scopes for each stream.
+Keep operator credentials out of the worker.
+
+Use `satisfies CmssyConnectorManifest` for literals. Validate external JSON
+with the manifest validator before use. After claiming the session, decode
+each **worker** reply against your own approval and session state.
+
+```ts
+import {
+  decodeConnectorRuntimeView,
+  type CmssyRuntimePoll,
+  type CmssyConnectorStream,
+} from "@cmssy/core/commerce";
+
+function checkReply(
+  reply: unknown,
+  session: CmssyRuntimePoll,
+  lastVersion: number,
+  approvedStreams: readonly CmssyConnectorStream[],
+) {
+  const view = decodeConnectorRuntimeView(reply, {
+    fingerprint: session.fingerprint,
+    generation: session.generation,
+    minimumVersion: lastVersion,
+    approvedStreams,
+  });
+  if (!view) throw new Error("Stop this worker session");
+  return view;
+}
+```
+
+The decoder checks one snapshot. The [reference worker](https://github.com/cmssy-io/connectors/tree/main/runtime)
+(Node 22.12+) checks transitions, lease deadlines and command acknowledgements.
+Stop on a lost response. A paused worker can drain after stream access is
+removed. `unknown: true` blocks new effects even after a recovery request.
+Only the [server verifier](https://github.com/cmssy-io/connectors/blob/main/channel-connector/WITHDRAWAL.md)
+can confirm a withdrawal. The adapter cannot release units by returning zero.
 
 ## When a write gets no answer
 
