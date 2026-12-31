@@ -5,6 +5,8 @@ export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' |
 export type AnnounceListingCapabilitiesInput = {
   accountId: string;
   assignmentRevision: number;
+  /** Declare FULL or TITLE_ONLY with UPDATE_CONTENT. Omit to disable bulk content changes. */
+  bulkContentMode?: string | null | undefined;
   /** Version 1. */
   contractVersion: number;
   /** Current declarationRevision, zero before the first announcement. */
