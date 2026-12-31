@@ -16,6 +16,24 @@ export type {
   CmssyStockReservation,
   CommerceApi,
 } from "./commerce/client";
+export type {
+  CmssyConnectorCapability,
+  CmssyConnectorManifest,
+  CmssyConnectorStream,
+  CmssyConnectorTarget,
+  CmssyRuntimeClaim,
+  CmssyRuntimeCommand,
+  CmssyRuntimePoll,
+  CmssyRuntimeReport,
+  CmssyRuntimeRequest,
+  CmssyRuntimeSample,
+  CmssyRuntimeStatus,
+  CmssyRuntimeUsage,
+  CmssyRuntimeView,
+  CmssyWithdrawalGuarantee,
+  CmssyWithdrawalResult,
+} from "./commerce/connector-contract";
+export { decodeConnectorRuntimeView } from "./commerce/connector-runtime";
 export { decodeListingCommandPayload } from "./commerce/listing-command-payload";
 export type {
   CmssyListingCommandContent,
